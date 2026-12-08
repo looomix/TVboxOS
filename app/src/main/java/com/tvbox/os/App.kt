@@ -10,7 +10,7 @@ class App : Application() {
         super.onCreate()
         instance = this
         Store.init(this)
-        Repo.init(this)
+        Repo.init()
     }
 
     companion object {

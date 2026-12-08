@@ -79,4 +79,3 @@ data class HistoryItem(
     val updatedAt: Long
 )
 
-data class RepoEntry(val name: String, val url: String)

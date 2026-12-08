@@ -8,9 +8,12 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,12 +24,15 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -49,6 +55,8 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -70,6 +78,9 @@ import com.tvbox.os.data.PlayLine
 import com.tvbox.os.data.Repo
 import com.tvbox.os.data.Resolve
 import com.tvbox.os.data.Store
+import com.tvbox.os.ui.theme.Accent
+import com.tvbox.os.ui.theme.Brand
+import com.tvbox.os.ui.theme.Danger
 import com.tvbox.os.ui.theme.TextMain
 import com.tvbox.os.ui.theme.TextSub
 import com.tvbox.os.ui.theme.TVBoxTheme
@@ -82,13 +93,15 @@ class PlayerActivity : ComponentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         setContent {
-            TVBoxTheme {
-                PlayerScreen(intent)
-            }
+            TVBoxTheme { PlayerScreen(intent) }
         }
     }
 }
 
+private val ASPECT_LABELS = listOf("适应", "裁剪", "拉伸", "铺满")
+private val SPEEDS = listOf(0.75f, 1f, 1.25f, 1.5f, 2f)
+
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
 private fun PlayerScreen(intent: Intent) {
     val ctx = LocalContext.current
@@ -113,6 +126,7 @@ private fun PlayerScreen(intent: Intent) {
     var duration by remember { mutableStateOf(0L) }
     var isPlaying by remember { mutableStateOf(false) }
     var resumed by remember { mutableStateOf(false) }
+    var dragTarget by remember { mutableStateOf<Long?>(null) }
 
     val player = remember {
         val ds = DefaultHttpDataSource.Factory()
@@ -123,8 +137,7 @@ private fun PlayerScreen(intent: Intent) {
             .build()
     }
 
-    fun episodeUrl(li: Int, ei: Int): String? =
-        lines.getOrNull(li)?.episodes?.getOrNull(ei)?.url
+    fun episodeUrl(li: Int, ei: Int): String? = lines.getOrNull(li)?.episodes?.getOrNull(ei)?.url
 
     fun loadEpisode(li: Int, ei: Int) {
         val line = lines.getOrNull(li) ?: return
@@ -155,9 +168,14 @@ private fun PlayerScreen(intent: Intent) {
         err = null
     }
 
-    DisposableEffect(player) {
-        onDispose { player.release() }
+    fun seekBy(ms: Long) {
+        val d = player.duration
+        val target = (player.currentPosition + ms).coerceAtLeast(0).let { if (d > 0) it.coerceAtMost(d) else it }
+        player.seekTo(target)
+        controls = true
     }
+
+    DisposableEffect(player) { onDispose { player.release() } }
 
     DisposableEffect(player) {
         val listener = object : Player.Listener {
@@ -176,6 +194,7 @@ private fun PlayerScreen(intent: Intent) {
                         if (saved > 0 && saved < duration - 5000) player.seekTo(saved)
                     }
                 }
+                if (playbackState == Player.STATE_BUFFERING) loading = true
             }
 
             override fun onPlayerError(error: PlaybackException) {
@@ -187,7 +206,6 @@ private fun PlayerScreen(intent: Intent) {
         onDispose { player.removeListener(listener) }
     }
 
-    // 初始化数据
     LaunchedEffect(Unit) {
         if (mode == "vod") {
             val siteKey = intent.getStringExtra("siteKey").orEmpty()
@@ -243,14 +261,14 @@ private fun PlayerScreen(intent: Intent) {
             position = player.currentPosition.coerceAtLeast(0)
             if (player.duration > 0) duration = player.duration
             if (player.playbackState == Player.STATE_ENDED) {
-                if (mode == "vod") nextEpisode() else if (mode == "live") switchChannel(1)
+                if (mode == "vod") nextEpisode() else switchChannel(1)
             }
             delay(800)
         }
     }
 
-    LaunchedEffect(controls, isPlaying) {
-        if (controls && isPlaying) {
+    LaunchedEffect(controls, isPlaying, dragTarget) {
+        if (controls && isPlaying && dragTarget == null) {
             delay(4500)
             controls = false
         }
@@ -282,6 +300,8 @@ private fun PlayerScreen(intent: Intent) {
 
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
+    var startPos by remember { mutableStateOf(0L) }
+    var dragAcc by remember { mutableStateOf(0f) }
 
     Box(
         Modifier
@@ -289,6 +309,35 @@ private fun PlayerScreen(intent: Intent) {
             .background(Color.Black)
             .focusRequester(focus)
             .focusable()
+            .pointerInput(mode) {
+                detectTapGestures(
+                    onTap = { controls = !controls },
+                    onDoubleTap = { offset ->
+                        if (mode == "vod") seekBy(if (offset.x < size.width / 2) -10_000 else 10_000)
+                    }
+                )
+            }
+            .pointerInput(mode) {
+                if (mode != "vod") return@pointerInput
+                detectHorizontalDragGestures(
+                    onDragStart = {
+                        startPos = player.currentPosition
+                        dragAcc = 0f
+                        controls = true
+                    },
+                    onDragEnd = {
+                        dragTarget?.let { player.seekTo(it) }
+                        dragTarget = null
+                    },
+                    onDragCancel = { dragTarget = null }
+                ) { change, amount ->
+                    change.consume()
+                    if (player.duration <= 0) return@detectHorizontalDragGestures
+                    dragAcc += amount
+                    val delta = (dragAcc / size.width) * player.duration
+                    dragTarget = (startPos + delta.toLong()).coerceIn(0, player.duration)
+                }
+            }
             .onKeyEvent { e ->
                 if (e.type != KeyEventType.KeyDown) return@onKeyEvent false
                 when (e.key) {
@@ -297,18 +346,8 @@ private fun PlayerScreen(intent: Intent) {
                         controls = true
                         true
                     }
-                    Key.DirectionLeft -> {
-                        player.seekTo((player.currentPosition - 10_000).coerceAtLeast(0))
-                        controls = true
-                        true
-                    }
-                    Key.DirectionRight -> {
-                        val d = player.duration
-                        val target = if (d > 0) (player.currentPosition + 10_000).coerceAtMost(d) else player.currentPosition + 10_000
-                        player.seekTo(target)
-                        controls = true
-                        true
-                    }
+                    Key.DirectionLeft -> { seekBy(-10_000); true }
+                    Key.DirectionRight -> { seekBy(10_000); true }
                     Key.DirectionUp -> {
                         if (mode == "live") switchChannel(-1) else prevEpisode()
                         true
@@ -317,10 +356,7 @@ private fun PlayerScreen(intent: Intent) {
                         if (mode == "live") switchChannel(1) else nextEpisode()
                         true
                     }
-                    Key.Menu -> {
-                        controls = !controls
-                        true
-                    }
+                    Key.Menu -> { controls = !controls; true }
                     else -> false
                 }
             }
@@ -345,7 +381,23 @@ private fun PlayerScreen(intent: Intent) {
             modifier = Modifier.fillMaxSize()
         )
 
-        AnimatedVisibility(visible = controls) {
+        // 拖动进度时的浮层
+        dragTarget?.let { target ->
+            Box(
+                Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 80.dp)
+                    .background(Color(0xCC000000), RoundedCornerShape(10.dp))
+                    .padding(horizontal = 18.dp, vertical = 10.dp)
+            ) {
+                Text(
+                    "${formatDuration(target)} / ${formatDuration(duration)}",
+                    color = TextMain, fontSize = 14.sp, fontWeight = FontWeight.Medium
+                )
+            }
+        }
+
+        AnimatedVisibility(visible = controls, enter = fadeIn(), exit = fadeOut()) {
             Box(
                 Modifier
                     .fillMaxSize()
@@ -353,10 +405,9 @@ private fun PlayerScreen(intent: Intent) {
                         Brush.verticalGradient(
                             0f to Color(0xB3000000),
                             0.35f to Color(0x00000000),
-                            1f to Color(0xC9000000)
+                            1f to Color(0xCC000000)
                         )
                     )
-                    .pointerInput(Unit) { detectTapGestures { controls = false } }
             ) {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
@@ -364,14 +415,18 @@ private fun PlayerScreen(intent: Intent) {
                 ) {
                     Box(
                         Modifier
-                            .width(40.dp).height(40.dp)
+                            .size(38.dp)
                             .background(Color(0x66000000), RoundedCornerShape(10.dp))
                             .clickable { (ctx as? Activity)?.finish() },
                         contentAlignment = Alignment.Center
-                    ) { Icon(Icons.Filled.ArrowBack, contentDescription = "返回", tint = TextMain) }
-                    Spacer(Modifier.width(10.dp))
+                    ) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = TextMain) }
+                    Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(title.ifBlank { "正在播放" }, color = TextMain, fontSize = 16.sp, maxLines = 1)
+                        Text(
+                            title.ifBlank { "正在播放" },
+                            color = TextMain, fontSize = 16.sp, fontWeight = FontWeight.Medium,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis
+                        )
                         val sub = if (mode == "live") {
                             channels.getOrNull(channelIndex)?.group.orEmpty()
                         } else {
@@ -379,14 +434,18 @@ private fun PlayerScreen(intent: Intent) {
                         }
                         if (sub.isNotBlank()) Text(sub, color = TextSub, fontSize = 11.sp)
                     }
-                    if (loading) Text("加载中…", color = TextSub, fontSize = 12.sp)
+                    if (loading) {
+                        CircularProgressIndicator(
+                            color = Brand, strokeWidth = 2.dp, modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
 
                 Box(
                     Modifier
                         .align(Alignment.Center)
-                        .width(64.dp).height(64.dp)
-                        .background(Color(0x88000000), RoundedCornerShape(32.dp))
+                        .size(66.dp)
+                        .background(Color(0x8C000000), RoundedCornerShape(50))
                         .clickable { if (player.isPlaying) player.pause() else player.play() },
                     contentAlignment = Alignment.Center
                 ) {
@@ -397,37 +456,35 @@ private fun PlayerScreen(intent: Intent) {
                     Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 14.dp)
+                        .padding(horizontal = 18.dp, vertical = 14.dp)
                 ) {
                     if (mode == "vod" && duration > 0) {
                         Slider(
-                            value = (position.toFloat() / duration).coerceIn(0f, 1f),
+                            value = ((dragTarget ?: position).toFloat() / duration).coerceIn(0f, 1f),
                             onValueChange = { player.seekTo((it * duration).toLong()) },
+                            colors = SliderDefaults.colors(
+                                thumbColor = Brand,
+                                activeTrackColor = Brand,
+                                inactiveTrackColor = Color(0x33FFFFFF)
+                            ),
                             modifier = Modifier.fillMaxWidth()
                         )
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(formatDuration(position), color = TextSub, fontSize = 11.sp)
+                            Text(formatDuration(dragTarget ?: position), color = TextSub, fontSize = 11.sp)
                             Text(formatDuration(duration), color = TextSub, fontSize = 11.sp)
                         }
                     }
                     Row(
-                        Modifier.fillMaxWidth().padding(top = 6.dp),
+                        Modifier.fillMaxWidth().padding(top = 4.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         ControlChip("${speed}x") {
-                            speed = when (speed) {
-                                1f -> 1.25f
-                                1.25f -> 1.5f
-                                1.5f -> 2f
-                                2f -> 0.75f
-                                else -> 1f
-                            }
-                            player.setPlaybackSpeed(speed)
+                            val next = SPEEDS[(SPEEDS.indexOf(speed).let { if (it < 0) 0 else it } + 1) % SPEEDS.size]
+                            speed = next
+                            player.setPlaybackSpeed(next)
                         }
-                        ControlChip(listOf("适应", "裁剪", "拉伸", "铺满")[aspect]) {
-                            aspect = (aspect + 1) % 4
-                        }
+                        ControlChip(ASPECT_LABELS[aspect]) { aspect = (aspect + 1) % ASPECT_LABELS.size }
                         if (mode == "live") {
                             ControlChip("上一个") { switchChannel(-1) }
                             ControlChip("下一个") { switchChannel(1) }
@@ -450,7 +507,7 @@ private fun PlayerScreen(intent: Intent) {
             }
         }
 
-        if (!err.isNullOrBlank()) {
+        err?.let { message ->
             Box(
                 Modifier
                     .align(Alignment.Center)
@@ -458,14 +515,22 @@ private fun PlayerScreen(intent: Intent) {
                     .padding(horizontal = 20.dp, vertical = 16.dp)
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(err!!, color = Color(0xFFFF8A8A), fontSize = 13.sp)
+                    Text(message, color = Danger, fontSize = 13.sp)
                     Spacer(Modifier.height(10.dp))
-                    Box(
-                        Modifier
-                            .background(Color(0x33FFFFFF), RoundedCornerShape(8.dp))
-                            .clickable { (ctx as? Activity)?.finish() }
-                            .padding(horizontal = 14.dp, vertical = 8.dp)
-                    ) { Text("返回换条线路", color = TextMain, fontSize = 12.sp) }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Box(
+                            Modifier
+                                .background(Accent.copy(alpha = 0.18f), RoundedCornerShape(8.dp))
+                                .clickable { controls = true; err = null; rawUrl = rawUrl?.plus("") }
+                                .padding(horizontal = 14.dp, vertical = 8.dp)
+                        ) { Text("重试", color = Accent, fontSize = 12.sp) }
+                        Box(
+                            Modifier
+                                .background(Color(0x33FFFFFF), RoundedCornerShape(8.dp))
+                                .clickable { (ctx as? Activity)?.finish() }
+                                .padding(horizontal = 14.dp, vertical = 8.dp)
+                        ) { Text("返回换线路", color = TextMain, fontSize = 12.sp) }
+                    }
                 }
             }
         }

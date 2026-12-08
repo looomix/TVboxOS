@@ -170,6 +170,108 @@ object Store {
         return n
     }
 
+    // ---------- 备份 / 迁移 ----------
+    /** 导出设置、收藏、历史与直播收藏为一段 JSON，方便换机或重装 */
+    fun exportBackup(): String {
+        val root = JSONObject()
+        root.put("app", "TVboxOS")
+        root.put("version", 1)
+        root.put("configUrl", configUrl)
+        root.put("extraLive", extraLive)
+        root.put("epgUrl", epgUrl)
+        root.put("ua", userAgent)
+        root.put("fav", vodsToArray(favorites()))
+        root.put("liveFav", JSONArray().also { arr ->
+            liveFavorites().forEach {
+                arr.put(JSONObject().apply {
+                    put("name", it.name); put("url", it.url); put("group", it.group)
+                    put("logo", it.logo); put("tvgId", it.tvgId)
+                })
+            }
+        })
+        root.put("history", JSONArray().also { arr ->
+            history().forEach {
+                arr.put(JSONObject().apply {
+                    put("siteKey", it.siteKey); put("vodId", it.vodId); put("name", it.name)
+                    put("pic", it.pic); put("lineIndex", it.lineIndex); put("epIndex", it.epIndex)
+                    put("position", it.position); put("duration", it.duration)
+                    put("updatedAt", it.updatedAt)
+                })
+            }
+        })
+        return root.toString()
+    }
+
+    /** 从备份 JSON 恢复，返回恢复条数，格式不对时抛异常 */
+    fun importBackup(text: String): Int {
+        val root = JSONObject(text)
+        require(root.optInt("version", 0) >= 1 && root.has("fav")) { "不是 TVbox OS 的备份文件" }
+        var n = 0
+
+        val favArr = root.optJSONArray("fav") ?: JSONArray()
+        val favs = (0 until favArr.length()).mapNotNull { i ->
+            favArr.optJSONObject(i)?.let {
+                Vod(
+                    it.optString("siteKey"), it.optString("id"), it.optString("name"),
+                    it.optString("pic"), it.optString("remarks"), it.optString("year"),
+                    it.optString("area"), it.optString("typeName")
+                )
+            }
+        }
+        writeVods("fav.json", favs)
+        n += favs.size
+
+        val liveArr = root.optJSONArray("liveFav") ?: JSONArray()
+        val lives = (0 until liveArr.length()).mapNotNull { i ->
+            liveArr.optJSONObject(i)?.let {
+                LiveChannel(
+                    it.optString("name"), it.optString("url"), it.optString("group"),
+                    it.optString("logo"), it.optString("tvgId")
+                )
+            }
+        }
+        val liveJson = JSONArray().also { arr ->
+            lives.forEach {
+                arr.put(JSONObject().apply {
+                    put("name", it.name); put("url", it.url); put("group", it.group)
+                    put("logo", it.logo); put("tvgId", it.tvgId)
+                })
+            }
+        }
+        runCatching { File(dir, "live_fav.json").writeText(liveJson.toString()) }
+        n += lives.size
+
+        val hisArr = root.optJSONArray("history") ?: JSONArray()
+        val his = (0 until hisArr.length()).mapNotNull { i ->
+            hisArr.optJSONObject(i)?.let {
+                HistoryItem(
+                    it.optString("siteKey"), it.optString("vodId"), it.optString("name"),
+                    it.optString("pic"), it.optInt("lineIndex"), it.optInt("epIndex"),
+                    it.optLong("position"), it.optLong("duration"), it.optLong("updatedAt")
+                )
+            }
+        }
+        clearHistory()
+        his.reversed().forEach { saveHistory(it) }
+        n += his.size
+
+        root.optString("configUrl").takeIf { it.isNotBlank() }?.let { configUrl = it }
+        root.optString("extraLive").takeIf { it.isNotBlank() }?.let { extraLive = it }
+        root.optString("epgUrl").takeIf { it.isNotBlank() }?.let { epgUrl = it }
+        root.optString("ua").takeIf { it.isNotBlank() }?.let { userAgent = it }
+        return n
+    }
+
+    private fun vodsToArray(list: List<Vod>): JSONArray = JSONArray().also { arr ->
+        list.forEach {
+            arr.put(JSONObject().apply {
+                put("siteKey", it.siteKey); put("id", it.id); put("name", it.name)
+                put("pic", it.pic); put("remarks", it.remarks); put("year", it.year)
+                put("area", it.area); put("typeName", it.typeName)
+            })
+        }
+    }
+
     // ---------- 内部 ----------
     private fun readVods(name: String): List<Vod> {
         val f = File(dir, name)

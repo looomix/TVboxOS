@@ -12,14 +12,15 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -30,6 +31,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -83,7 +86,7 @@ fun AppRoot() {
     val ctx = LocalContext.current
     val tv = remember { ctx.isTvUi() }
 
-    // 只在冷启动时显示"加载中"，避免手动导入接口时界面被顶掉、错误提示丢失
+    // 只在冷启动时显示加载态，手动导入接口时界面不被顶掉
     var booting by remember {
         mutableStateOf(Repo.config == null && (Store.configUrl.isNotBlank() || Store.configCache.isNotBlank()))
     }
@@ -97,7 +100,7 @@ fun AppRoot() {
     val config = Repo.config
     when {
         config != null -> MainShell(ctx, tv, config)
-        booting -> com.tvbox.os.ui.LoadingBox("正在加载接口…")
+        booting -> Box(Modifier.fillMaxSize().background(Bg)) { LoadingBox("正在加载接口…") }
         else -> OnboardingScreen(tv = tv)
     }
 }
@@ -127,6 +130,7 @@ private fun MainShell(ctx: Context, tv: Boolean, config: AppConfig) {
                     tv = tv,
                     onOpenSite = ::openSite,
                     onOpenLive = { tab = 1 },
+                    onOpenFav = { tab = 2 },
                     onOpenDetail = ::openDetail,
                     onOpenSearch = { stack = stack + Dest.Search },
                     onOpenSettings = { stack = stack + Dest.Settings }
@@ -137,6 +141,7 @@ private fun MainShell(ctx: Context, tv: Boolean, config: AppConfig) {
                     onSettings = { stack = stack + Dest.Settings }
                 )
                 else -> MineScreen(
+                    tv = tv,
                     onOpenDetail = ::openDetail,
                     onOpenSettings = { stack = stack + Dest.Settings }
                 )
@@ -193,10 +198,7 @@ private fun MainShell(ctx: Context, tv: Boolean, config: AppConfig) {
     } else {
         Column(Modifier.fillMaxSize().background(Bg)) {
             Box(Modifier.weight(1f).fillMaxWidth()) { body() }
-            BottomBar(
-                selected = tab,
-                onSelect = { tab = it; stack = emptyList() }
-            )
+            BottomBar(selected = tab, onSelect = { tab = it; stack = emptyList() })
         }
     }
 }
@@ -206,49 +208,62 @@ private fun NavRail(selected: Int, onSelect: (Int) -> Unit, onSettings: () -> Un
     Column(
         Modifier
             .fillMaxHeight()
-            .width(200.dp)
+            .width(196.dp)
             .background(Surface1)
-            .padding(vertical = 28.dp)
+            .padding(vertical = 26.dp)
     ) {
-        Text(
-            "TVbox OS",
-            modifier = Modifier.padding(start = 24.dp, bottom = 28.dp),
-            color = Brand,
-            fontSize = 22.sp,
-            fontWeight = FontWeight.Bold
-        )
-        RailItem("首页", selected == 0) { onSelect(0) }
-        RailItem("直播", selected == 1) { onSelect(1) }
-        RailItem("我的", selected == 2) { onSelect(2) }
-        Box(Modifier.padding(horizontal = 24.dp, vertical = 12.dp).fillMaxWidth().height(1.dp).background(Line))
-        RailItem("搜索", false) { onSearch() }
-        RailItem("设置", false) { onSettings() }
+        Row(Modifier.padding(start = 22.dp, end = 18.dp, bottom = 26.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier
+                    .size(32.dp)
+                    .background(Brush.linearGradient(listOf(Brand, Color(0xFF7A5CFF))), RoundedCornerShape(9.dp)),
+                contentAlignment = Alignment.Center
+            ) { Text("T", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold) }
+            Spacer(Modifier.width(10.dp))
+            Column {
+                Text("TVbox OS", color = TextMain, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                Text("1.0.0", color = TextSub, fontSize = 9.sp)
+            }
+        }
+        RailItem("⌂", "首页", selected == 0) { onSelect(0) }
+        RailItem("◉", "直播", selected == 1) { onSelect(1) }
+        RailItem("◔", "我的", selected == 2) { onSelect(2) }
+        Box(Modifier.padding(horizontal = 22.dp, vertical = 10.dp).fillMaxWidth().height(1.dp).background(Line))
+        RailItem("⌕", "搜索", false) { onSearch() }
+        RailItem("⚙", "设置", false) { onSettings() }
     }
 }
 
 @Composable
-private fun RailItem(label: String, selected: Boolean, onClick: () -> Unit) {
+private fun RailItem(glyph: String, label: String, selected: Boolean, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
-    Box(
+    Row(
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 4.dp)
-            .background(if (selected) Surface2 else Surface1, RoundedCornerShape(10.dp))
+            .padding(horizontal = 12.dp, vertical = 3.dp)
+            .background(if (selected) Surface2 else Color.Transparent, RoundedCornerShape(10.dp))
             .border(
                 if (focused) 2.dp else 0.dp,
-                if (focused) Brand else Surface1,
+                if (focused) Brand else Color.Transparent,
                 RoundedCornerShape(10.dp)
             )
             .onFocusChanged { focused = it.isFocused }
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
+        Text(glyph, color = if (selected || focused) Brand else TextSub, fontSize = 15.sp)
+        Spacer(Modifier.width(12.dp))
         Text(
             label,
             color = if (selected || focused) TextMain else TextSub,
-            fontSize = 15.sp,
+            fontSize = 14.sp,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
         )
+        if (selected) {
+            Spacer(Modifier.weight(1f))
+            Box(Modifier.size(5.dp).background(Brand, RoundedCornerShape(50)))
+        }
     }
 }
 
@@ -257,10 +272,11 @@ private fun BottomBar(selected: Int, onSelect: (Int) -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
-            .height(58.dp)
+            .height(60.dp)
             .background(Surface1)
+            .border(1.dp, Line.copy(alpha = 0.6f))
     ) {
-        listOf("首页" to 0, "直播" to 1, "我的" to 2).forEach { (label, index) ->
+        listOf(Triple("⌂", "首页", 0), Triple("◉", "直播", 1), Triple("◔", "我的", 2)).forEach { (glyph, label, index) ->
             Box(
                 Modifier
                     .weight(1f)
@@ -268,12 +284,19 @@ private fun BottomBar(selected: Int, onSelect: (Int) -> Unit) {
                     .clickable { onSelect(index) },
                 contentAlignment = Alignment.Center
             ) {
-                Text(
-                    label,
-                    color = if (selected == index) Brand else TextSub,
-                    fontSize = 15.sp,
-                    fontWeight = if (selected == index) FontWeight.SemiBold else FontWeight.Normal
-                )
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        glyph,
+                        color = if (selected == index) Brand else TextSub,
+                        fontSize = 17.sp
+                    )
+                    Text(
+                        label,
+                        color = if (selected == index) TextMain else TextSub,
+                        fontSize = 11.sp,
+                        fontWeight = if (selected == index) FontWeight.Medium else FontWeight.Normal
+                    )
+                }
             }
         }
     }

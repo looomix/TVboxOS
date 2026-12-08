@@ -23,6 +23,9 @@ jobs:
       - name: Grant execute permission
         run: chmod +x gradlew
 
+      - name: Unit tests
+        run: ./gradlew :app:testTvDebugUnitTest --no-daemon
+
       - name: Build TV + Mobile APK
         run: ./gradlew :app:assembleTvRelease :app:assembleMobileRelease --no-daemon
 

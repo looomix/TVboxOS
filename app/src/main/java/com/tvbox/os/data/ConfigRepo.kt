@@ -1,6 +1,5 @@
 package com.tvbox.os.data
 
-import android.net.Uri
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -49,10 +48,10 @@ object ConfigRepo {
     private fun loadSingle(url: String): AppConfig {
         val text = Repo.net.get(url)
         val root = JSONObject(text)
-        return parse(root, url)
+        return parse(root)
     }
 
-    fun parse(root: JSONObject, from: String = ""): AppConfig {
+    fun parse(root: JSONObject): AppConfig {
         val sites = mutableListOf<Site>()
         root.optJSONArray("sites")?.let { arr ->
             for (i in 0 until arr.length()) {
@@ -98,7 +97,7 @@ object ConfigRepo {
                     name = o.optString("name").ifBlank { "解析 ${i + 1}" },
                     type = o.optInt("type", 1),
                     url = u,
-                    ext = if (o.opt("ext") is JSONObject) o.optJSONObject("ext").toString() else o.optString("ext")
+                    ext = o.optJSONObject("ext")?.toString() ?: o.optString("ext")
                 )
             }
         }
@@ -130,7 +129,6 @@ object ConfigRepo {
         return (config.lives + extra).distinctBy { it.url }
     }
 
-    fun encodeUrl(url: String): String = Uri.encode(url)
 
     /** 把解析结果序列化回配置 JSON，用于离线启动 */
     fun toJson(cfg: AppConfig): String {

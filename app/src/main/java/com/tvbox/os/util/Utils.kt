@@ -3,9 +3,9 @@ package com.tvbox.os.util
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Bitmap
-import android.net.ConnectivityManager
 import android.os.Build
-import androidx.core.content.ContextCompat
+import java.net.Inet4Address
+import java.net.NetworkInterface
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
@@ -26,12 +26,14 @@ fun formatDuration(ms: Long): String {
     return if (h > 0) String.format("%d:%02d:%02d", h, m, s) else String.format("%02d:%02d", m, s)
 }
 
-fun localIpAddress(ctx: Context): String? {
+/** 取本机局域网 IPv4。用 NetworkInterface 枚举，兼容 API 21，也不依赖额外权限 */
+fun localIpAddress(): String? {
     return try {
-        val cm = ContextCompat.getSystemService(ctx, ConnectivityManager::class.java) ?: return null
-        val lp = cm.getLinkProperties(cm.activeNetwork) ?: return null
-        lp.linkAddresses.firstOrNull { it.address.address.size == 4 && !it.address.isLoopbackAddress }
-            ?.address?.hostAddress
+        NetworkInterface.getNetworkInterfaces()?.toList()?.asSequence()
+            ?.filter { it.isUp && !it.isLoopback }
+            ?.flatMap { it.inetAddresses.asSequence() }
+            ?.firstOrNull { !it.isLoopbackAddress && it is Inet4Address }
+            ?.hostAddress
     } catch (e: Exception) {
         null
     }

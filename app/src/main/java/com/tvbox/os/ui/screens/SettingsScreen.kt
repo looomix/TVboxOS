@@ -19,6 +19,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -34,6 +35,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -41,12 +43,16 @@ import com.tvbox.os.data.AppConfig
 import com.tvbox.os.data.Epg
 import com.tvbox.os.data.Repo
 import com.tvbox.os.data.Store
+import com.tvbox.os.ui.Panel
 import com.tvbox.os.ui.TextButtonSmall
 import com.tvbox.os.ui.TopBar
+import com.tvbox.os.ui.theme.Accent
 import com.tvbox.os.ui.theme.Bg
 import com.tvbox.os.ui.theme.Brand
+import com.tvbox.os.ui.theme.Danger
 import com.tvbox.os.ui.theme.Line
 import com.tvbox.os.ui.theme.Surface1
+import com.tvbox.os.ui.theme.Surface2
 import com.tvbox.os.ui.theme.TextMain
 import com.tvbox.os.ui.theme.TextSub
 import com.tvbox.os.util.LanConfigServer
@@ -55,9 +61,44 @@ import com.tvbox.os.util.deviceName
 import com.tvbox.os.util.localIpAddress
 import kotlinx.coroutines.launch
 
+private const val DEMO_LIVE = "https://iptv-org.github.io/iptv/countries/cn.m3u"
+
+@Composable
+private fun Field(
+    value: String,
+    onValueChange: (String) -> Unit,
+    label: String,
+    modifier: Modifier = Modifier,
+    singleLine: Boolean = true,
+    textSize: Int = 13
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        modifier = modifier.fillMaxWidth(),
+        singleLine = singleLine,
+        label = { Text(label, fontSize = 11.sp) },
+        shape = RoundedCornerShape(10.dp),
+        textStyle = TextStyle(color = TextMain, fontSize = textSize.sp),
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = Brand,
+            unfocusedBorderColor = Line,
+            focusedLabelColor = TextSub,
+            unfocusedLabelColor = TextSub,
+            cursorColor = Brand,
+            focusedTextColor = TextMain,
+            unfocusedTextColor = TextMain
+        )
+    )
+}
+
+@Composable
+private fun Hint(text: String, color: Color = TextSub) {
+    Text(text, color = color, fontSize = 11.sp, lineHeight = 17.sp, modifier = Modifier.padding(top = 8.dp))
+}
+
 @Composable
 fun SettingsScreen(config: AppConfig, onBack: () -> Unit, onReload: () -> Unit) {
-    val ctx = LocalContext.current
     val clip = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
 
@@ -66,9 +107,15 @@ fun SettingsScreen(config: AppConfig, onBack: () -> Unit, onReload: () -> Unit) 
     var epg by remember { mutableStateOf(Store.epgUrl) }
     var ua by remember { mutableStateOf(Store.userAgent) }
     var msg by remember { mutableStateOf<String?>(null) }
+    var msgOk by remember { mutableStateOf(true) }
     var busy by remember { mutableStateOf(false) }
     var showLan by remember { mutableStateOf(false) }
-    var cacheText by remember { mutableStateOf("缓存 ${"%.1f".format(Store.cacheSize() / 1024f / 1024f)} MB") }
+    var cacheText by remember { mutableStateOf("占用 ${"%.1f".format(Store.cacheSize() / 1024f / 1024f)} MB") }
+
+    fun say(text: String, ok: Boolean = true) {
+        msg = text
+        msgOk = ok
+    }
 
     Column(Modifier.fillMaxSize()) {
         TopBar("设置", onBack)
@@ -77,135 +124,153 @@ fun SettingsScreen(config: AppConfig, onBack: () -> Unit, onReload: () -> Unit) 
                 .weight(1f)
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 18.dp)
+                .padding(bottom = 30.dp)
         ) {
-            SectionLabel("配置接口")
-            OutlinedTextField(
-                value = url,
-                onValueChange = { url = it.trim() },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                label = { Text("TVBox JSON 接口地址") },
-                textStyle = androidx.compose.ui.text.TextStyle(color = TextMain, fontSize = 13.sp)
-            )
-            Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButtonSmall(if (busy) "加载中…" else "保存并重新加载") {
-                    if (busy) return@TextButtonSmall
-                    scope.launch {
-                        busy = true
-                        msg = null
-                        val ok = Repo.loadFromUrl(url)
-                        busy = false
-                        if (ok) {
-                            msg = "加载成功：${Repo.config?.playableSites?.size ?: 0} 个站点"
-                            onReload()
+            Panel("配置接口") {
+                Field(url, { url = it.trim() }, "TVBox JSON 接口地址")
+                Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButtonSmall(if (busy) "加载中…" else "保存并加载") {
+                        if (busy) return@TextButtonSmall
+                        scope.launch {
+                            busy = true
+                            val ok = Repo.loadFromUrl(url)
+                            busy = false
+                            if (ok) {
+                                say("加载成功：${Repo.config?.playableSites?.size ?: 0} 个站点")
+                                onReload()
+                            } else say(Repo.error ?: "加载失败", false)
+                        }
+                    }
+                    TextButtonSmall("粘贴剪贴板 JSON") {
+                        val err = Repo.loadFromText(clip.getText()?.text.orEmpty())
+                        if (err == null) { say("已从剪贴板导入"); onReload() } else say(err, false)
+                    }
+                }
+                Hint(
+                    "当前：${config.playableSites.size} 个站点 · ${config.lives.size} 个直播源" +
+                        if (config.unsupportedCount > 0) " · ${config.unsupportedCount} 个 JS 站点不支持" else ""
+                )
+            }
+
+            Panel("直播源") {
+                Field(
+                    extraLive, { extraLive = it },
+                    "补充直播源，每行一个 m3u / txt 地址",
+                    singleLine = false, textSize = 12
+                )
+                Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButtonSmall("保存") {
+                        Store.extraLive = extraLive
+                        say("已保存，回直播页刷新即可")
+                    }
+                    TextButtonSmall("添加公开演示源") {
+                        if (extraLive.contains(DEMO_LIVE)) {
+                            say("已经加过了", false)
                         } else {
-                            msg = Repo.error ?: "加载失败"
+                            extraLive = listOf(extraLive.trim(), DEMO_LIVE).filter { it.isNotBlank() }.joinToString("\n")
+                            Store.extraLive = extraLive
+                            say("已添加 iptv-org 公开直播源")
                         }
                     }
                 }
-                TextButtonSmall("粘贴剪贴板 JSON") {
-                    val text = clip.getText()?.text.orEmpty()
-                    val err = Repo.loadFromText(text)
-                    msg = if (err == null) "已从剪贴板导入" else err
-                }
-            }
-            msg?.let {
-                Text(
-                    it,
-                    modifier = Modifier.padding(top = 8.dp),
-                    color = if (it.contains("成功") || it.contains("导入")) Color(0xFF57C3A7) else Color(0xFFFF6B6B),
-                    fontSize = 12.sp
-                )
-            }
-            Text(
-                "当前：${config.playableSites.size} 个站点 · ${config.lives.size} 个直播源" +
-                    if (config.unsupportedCount > 0) " · ${config.unsupportedCount} 个 JS 站点不支持" else "",
-                color = TextSub, fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp)
-            )
-
-            SectionLabel("直播源")
-            OutlinedTextField(
-                value = extraLive,
-                onValueChange = { extraLive = it },
-                modifier = Modifier.fillMaxWidth().height(96.dp),
-                label = { Text("补充直播源，每行一个 m3u / txt 地址") },
-                textStyle = androidx.compose.ui.text.TextStyle(color = TextMain, fontSize = 12.sp)
-            )
-            Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButtonSmall("保存直播源") {
-                    Store.extraLive = extraLive
-                    msg = "已保存，回到直播页刷新即可"
-                }
+                Hint("演示源为 iptv-org 开源频道列表，仅用于验证播放链路。")
             }
 
-            SectionLabel("节目单（EPG）")
-            OutlinedTextField(
-                value = epg,
-                onValueChange = { epg = it.trim() },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                label = { Text("XMLTV 地址（选填）") },
-                textStyle = androidx.compose.ui.text.TextStyle(color = TextMain, fontSize = 13.sp)
-            )
-            Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButtonSmall("保存并拉取") {
-                    Store.epgUrl = epg
-                    scope.launch {
-                        val ok = runCatching { Epg.load(epg, true) }.getOrDefault(false)
-                        msg = if (ok) "节目单已加载" else "节目单没拉到，检查地址"
+            Panel("节目单（EPG）") {
+                Field(epg, { epg = it.trim() }, "XMLTV 地址（选填）")
+                Row(Modifier.padding(top = 12.dp)) {
+                    TextButtonSmall("保存并拉取") {
+                        Store.epgUrl = epg
+                        scope.launch {
+                            val ok = runCatching { Epg.load(epg, true) }.getOrDefault(false)
+                            say(if (ok) "节目单已加载" else "节目单没拉到，检查地址", ok)
+                        }
+                    }
+                }
+                Hint("只显示「正在播」，不做完整节目单，省内存。")
+            }
+
+            Panel("网络") {
+                Field(ua, { ua = it }, "请求 User-Agent", singleLine = false, textSize = 11)
+                Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButtonSmall("保存") {
+                        Store.userAgent = ua.trim().ifBlank { Store.DEFAULT_UA }
+                        say("UA 已保存")
+                    }
+                    TextButtonSmall("恢复默认") {
+                        ua = Store.DEFAULT_UA
+                        Store.userAgent = ua
                     }
                 }
             }
 
-            SectionLabel("网络")
-            OutlinedTextField(
-                value = ua,
-                onValueChange = { ua = it },
-                modifier = Modifier.fillMaxWidth().height(84.dp),
-                label = { Text("请求 User-Agent") },
-                textStyle = androidx.compose.ui.text.TextStyle(color = TextMain, fontSize = 11.sp)
-            )
-            Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButtonSmall("保存 UA") {
-                    Store.userAgent = ua.trim().ifBlank { Store.DEFAULT_UA }
-                    msg = "UA 已保存"
-                }
-                TextButtonSmall("恢复默认") {
-                    ua = Store.DEFAULT_UA
-                    Store.userAgent = ua
+            Panel("手机配置电视") {
+                Text(
+                    "电视上打开二维码，手机扫码后在网页里填接口地址，电视立刻生效——不用拿遥控器敲字母。",
+                    color = TextSub, fontSize = 12.sp, lineHeight = 18.sp
+                )
+                Row(Modifier.padding(top = 12.dp)) {
+                    TextButtonSmall("打开手机配置页") { showLan = true }
                 }
             }
 
-            SectionLabel("用手机配置电视（推荐）")
-            Text(
-                "电视上点开下面这个按钮，会出现一个二维码。手机扫码后在网页里填接口地址，电视立刻生效——省得用遥控器一个字母一个字母敲。",
-                color = TextSub, fontSize = 12.sp, lineHeight = 18.sp
-            )
-            Row(Modifier.padding(top = 10.dp)) {
-                TextButtonSmall("打开手机配置页") { showLan = true }
-            }
-
-            SectionLabel("存储")
-            Text(cacheText, color = TextSub, fontSize = 12.sp)
-            Row(Modifier.padding(top = 10.dp)) {
-                TextButtonSmall("清理缓存与历史") {
-                    val n = Store.clearCache()
-                    cacheText = "缓存 0.0 MB"
-                    msg = "已清理 $n 项本地数据（设置保留）"
+            Panel("备份与迁移") {
+                Text(
+                    "把设置、收藏、观看记录打包成一段 JSON，换机或重装后可原样恢复。",
+                    color = TextSub, fontSize = 12.sp, lineHeight = 18.sp
+                )
+                Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButtonSmall("备份到剪贴板") {
+                        clip.setText(androidx.compose.ui.text.AnnotatedString(Store.exportBackup()))
+                        say("已复制备份内容，粘贴到备忘录保存即可")
+                    }
+                    TextButtonSmall("从剪贴板恢复") {
+                        val text = clip.getText()?.text.orEmpty()
+                        if (text.isBlank()) say("剪贴板是空的", false)
+                        else runCatching { Store.importBackup(text) }
+                            .onSuccess { n -> say("已恢复 $n 条数据"); onReload() }
+                            .onFailure { say(it.message ?: "备份格式不对", false) }
+                    }
                 }
             }
 
-            SectionLabel("关于")
-            Text(
-                "TVbox OS · v1.0.0\n" +
-                    "开源（GPL-3.0），只提供播放能力，不含任何影视内容与直播源。\n" +
-                    "支持：TVBox 单仓 / 多仓 JSON 接口、XML/JSON CMS 站点、m3u/txt 直播源、XMLTV 节目单。\n" +
-                    "暂不支持：JS/JAR 爬虫站点（type=3）、WebView 嗅探解析（parse type=0）。\n" +
-                    "设备：${deviceName()}",
-                color = TextSub, fontSize = 11.sp, lineHeight = 17.sp
-            )
-            Spacer(Modifier.height(40.dp))
+            Panel("存储") {
+                Text(cacheText, color = TextSub, fontSize = 12.sp)
+                Row(Modifier.padding(top = 12.dp)) {
+                    TextButtonSmall("清理缓存与历史") {
+                        val n = Store.clearCache()
+                        cacheText = "占用 0.0 MB"
+                        say("已清理 $n 项本地数据（设置保留）")
+                    }
+                }
+            }
+
+            Panel("关于") {
+                Text(
+                    "TVbox OS 1.0.0 · 开源（MIT）",
+                    color = TextMain, fontSize = 13.sp, fontWeight = FontWeight.SemiBold
+                )
+                Hint(
+                    "只提供播放能力，不含任何影视内容与直播源。\n" +
+                        "支持：TVBox 单仓 / 多仓 JSON 接口、XML / JSON CMS 站点、m3u / txt 直播源、XMLTV 节目单。\n" +
+                        "不支持：JS / JAR 爬虫站点、WebView 嗅探解析。\n" +
+                        "设备：${deviceName()}"
+                )
+            }
+        }
+
+        msg?.let {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .background(Surface1)
+                    .padding(horizontal = 18.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(Modifier.size(6.dp).background(if (msgOk) Accent else Danger, RoundedCornerShape(50)))
+                Spacer(Modifier.width(8.dp))
+                Text(it, color = if (msgOk) TextMain else Danger, fontSize = 12.sp)
+            }
         }
     }
 
@@ -216,7 +281,7 @@ fun SettingsScreen(config: AppConfig, onBack: () -> Unit, onReload: () -> Unit) 
                 Store.configUrl = newUrl
                 scope.launch {
                     val ok = Repo.reload()
-                    msg = if (ok) "手机推送的接口已生效" else (Repo.error ?: "推送的接口加载失败")
+                    say(if (ok) "手机推送的接口已生效" else (Repo.error ?: "推送的接口加载失败"), ok)
                     if (ok) onReload()
                 }
             },
@@ -226,18 +291,9 @@ fun SettingsScreen(config: AppConfig, onBack: () -> Unit, onReload: () -> Unit) 
 }
 
 @Composable
-private fun SectionLabel(text: String) {
-    Text(
-        text,
-        modifier = Modifier.padding(top = 22.dp, bottom = 8.dp),
-        color = Brand, fontSize = 13.sp, fontWeight = FontWeight.SemiBold
-    )
-}
-
-@Composable
 private fun LanDialog(current: String, onSubmit: (String) -> Unit, onDismiss: () -> Unit) {
     val ctx = LocalContext.current
-    val ip = remember { localIpAddress(ctx) }
+    val ip = remember { localIpAddress() }
     val url = if (ip != null) "http://$ip:8899" else ""
     val qr = remember(url) { if (url.isBlank()) null else Qr.bitmap(url, 480) }
     val server = remember { LanConfigServer() }
@@ -259,7 +315,7 @@ private fun LanDialog(current: String, onSubmit: (String) -> Unit, onDismiss: ()
                     Image(
                         bitmap = qr.asImageBitmap(),
                         contentDescription = "配置二维码",
-                        modifier = Modifier.size(220.dp)
+                        modifier = Modifier.size(220.dp).background(Color.White, RoundedCornerShape(8.dp))
                     )
                     Text(url, color = TextMain, fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp))
                     Text(
@@ -267,7 +323,7 @@ private fun LanDialog(current: String, onSubmit: (String) -> Unit, onDismiss: ()
                         color = TextSub, fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp)
                     )
                 } else {
-                    Text("没拿到局域网 IP，请确认电视已连 WiFi/网线", color = Color(0xFFFF6B6B), fontSize = 12.sp)
+                    Text("没拿到局域网 IP，请确认电视已连 WiFi / 网线", color = Danger, fontSize = 12.sp)
                 }
             }
         },
@@ -284,30 +340,28 @@ fun OnboardingScreen(tv: Boolean) {
     var busy by remember { mutableStateOf(false) }
     var msg by remember { mutableStateOf<String?>(null) }
 
-    Box(Modifier.fillMaxSize().background(Bg), contentAlignment = Alignment.Center) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Bg),
+        contentAlignment = Alignment.Center
+    ) {
         Column(
-            if (tv) Modifier.width(720.dp) else Modifier.fillMaxWidth().padding(20.dp)
+            if (tv) Modifier.width(680.dp)
+            else Modifier.fillMaxWidth().padding(22.dp)
         ) {
-            Text("TVbox OS", color = Brand, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+            Box(
+                Modifier.size(46.dp).background(Brand.copy(alpha = 0.15f), RoundedCornerShape(13.dp)),
+                contentAlignment = Alignment.Center
+            ) { Text("TV", color = Brand, fontSize = 16.sp, fontWeight = FontWeight.Bold) }
+            Spacer(Modifier.height(16.dp))
+            Text("TVbox OS", color = TextMain, fontSize = 26.sp, fontWeight = FontWeight.Bold)
             Text(
-                "一个空壳。导入接口后才有内容。",
-                color = TextMain, fontSize = 15.sp, modifier = Modifier.padding(top = 6.dp)
-            )
-            Text(
-                "支持 TVBox 单仓 / 多仓 JSON 接口，自带 m3u / txt 直播与 EPG 节目单。\n" +
-                    "本应用不提供任何影视资源，请使用你有权访问的源。",
-                color = TextSub, fontSize = 12.sp, lineHeight = 18.sp,
-                modifier = Modifier.padding(top = 14.dp)
+                "一个空壳，导入接口后才有内容。",
+                color = TextSub, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp)
             )
 
-            OutlinedTextField(
-                value = url,
-                onValueChange = { url = it.trim() },
-                modifier = Modifier.fillMaxWidth().padding(top = 18.dp),
-                singleLine = true,
-                label = { Text("接口地址（JSON）") },
-                textStyle = androidx.compose.ui.text.TextStyle(color = TextMain, fontSize = 13.sp)
-            )
+            Field(url, { url = it.trim() }, "TVBox JSON 接口地址", Modifier.padding(top = 22.dp))
             Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 TextButtonSmall(if (busy) "加载中…" else "加载接口") {
                     if (busy) return@TextButtonSmall
@@ -319,39 +373,25 @@ fun OnboardingScreen(tv: Boolean) {
                         if (!ok) msg = Repo.error
                     }
                 }
-                TextButtonSmall("粘贴剪贴板 JSON") {
-                    val text = clip.getText()?.text.orEmpty()
-                    msg = Repo.loadFromText(text)
+                TextButtonSmall("粘贴 JSON") {
+                    msg = Repo.loadFromText(clip.getText()?.text.orEmpty())
                 }
             }
 
-            Text("或者，先只放一个直播源", color = TextSub, fontSize = 12.sp, modifier = Modifier.padding(top = 22.dp))
-            OutlinedTextField(
-                value = liveUrl,
-                onValueChange = { liveUrl = it.trim() },
-                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                singleLine = true,
-                label = { Text("m3u / txt 直播源地址") },
-                textStyle = androidx.compose.ui.text.TextStyle(color = TextMain, fontSize = 13.sp)
-            )
-            Row(Modifier.padding(top = 10.dp)) {
+            Text("或者先只放一个直播源", color = TextSub, fontSize = 12.sp, modifier = Modifier.padding(top = 26.dp))
+            Field(liveUrl, { liveUrl = it.trim() }, "m3u / txt 直播源地址", Modifier.padding(top = 8.dp))
+            Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 TextButtonSmall("只看直播") {
                     if (liveUrl.startsWith("http")) {
-                        val json = """{"lives":[{"name":"默认直播源","url":"$liveUrl"}]}"""
-                        msg = Repo.loadFromText(json)
-                    } else {
-                        msg = "先填一个以 http 开头的直播源地址"
-                    }
+                        msg = Repo.loadFromText("""{"lives":[{"name":"默认直播源","url":"$liveUrl"}]}""")
+                    } else msg = "先填一个以 http 开头的直播源地址"
+                }
+                TextButtonSmall("用公开演示源") {
+                    liveUrl = DEMO_LIVE
                 }
             }
 
-            msg?.let {
-                Text(
-                    it,
-                    color = Color(0xFFFF6B6B), fontSize = 12.sp,
-                    modifier = Modifier.padding(top = 10.dp)
-                )
-            }
+            msg?.let { Text(it, color = Danger, fontSize = 12.sp, modifier = Modifier.padding(top = 10.dp)) }
 
             if (busy) {
                 Row(Modifier.padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -360,6 +400,12 @@ fun OnboardingScreen(tv: Boolean) {
                     Text("正在拉取接口…", color = TextSub, fontSize = 12.sp)
                 }
             }
+
+            Text(
+                "本应用不提供任何影视资源，请使用你有权访问的源。",
+                color = TextSub.copy(alpha = 0.7f), fontSize = 11.sp,
+                modifier = Modifier.padding(top = 28.dp)
+            )
         }
     }
 }

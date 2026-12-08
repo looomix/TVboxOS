@@ -1,6 +1,5 @@
 package com.tvbox.os.data
 
-import android.content.Context
 import androidx.compose.runtime.mutableStateOf
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -18,7 +17,7 @@ object Repo {
     val loading: Boolean get() = _loading.value
     val error: String? get() = _error.value
 
-    fun init(c: Context) {
+    fun init() {
         net = Net()
     }
 
@@ -63,10 +62,6 @@ object Repo {
         } catch (e: Exception) {
             e.message ?: "解析失败"
         }
-    }
-
-    fun clear() {
-        _config.value = null
     }
 
     /** 冷启动：有地址就拉，没地址就用上次缓存 */
