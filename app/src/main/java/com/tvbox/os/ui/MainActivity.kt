@@ -38,6 +38,7 @@ import androidx.core.view.WindowCompat
 import com.tvbox.os.data.AppConfig
 import com.tvbox.os.data.Repo
 import com.tvbox.os.data.Site
+import com.tvbox.os.data.Store
 import com.tvbox.os.data.Vod
 import com.tvbox.os.ui.screens.BrowseScreen
 import com.tvbox.os.ui.screens.DetailScreen
@@ -82,14 +83,21 @@ fun AppRoot() {
     val ctx = LocalContext.current
     val tv = remember { ctx.isTvUi() }
 
+    // 只在冷启动时显示"加载中"，避免手动导入接口时界面被顶掉、错误提示丢失
+    var booting by remember {
+        mutableStateOf(Repo.config == null && (Store.configUrl.isNotBlank() || Store.configCache.isNotBlank()))
+    }
     LaunchedEffect(Unit) {
-        if (Repo.config == null) Repo.boot()
+        if (Repo.config == null && booting) {
+            Repo.boot()
+            booting = false
+        }
     }
 
     val config = Repo.config
     when {
         config != null -> MainShell(ctx, tv, config)
-        Repo.loading -> com.tvbox.os.ui.LoadingBox("正在加载接口…")
+        booting -> com.tvbox.os.ui.LoadingBox("正在加载接口…")
         else -> OnboardingScreen(tv = tv)
     }
 }

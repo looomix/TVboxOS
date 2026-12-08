@@ -51,8 +51,8 @@ fun MineScreen(onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> Unit) {
     val ctx = LocalContext.current
     var tab by remember { mutableStateOf(0) }
     var refresh by remember { mutableStateOf(0) }
-    val favorites = remember(refresh) { Store.favorites() }
-    val history = remember(refresh) { Store.history() }
+    val favorites = Store.favorites()
+    val history = Store.history()
 
     Column(Modifier.fillMaxSize()) {
         Row(
