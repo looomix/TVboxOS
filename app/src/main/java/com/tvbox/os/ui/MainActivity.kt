@@ -222,7 +222,7 @@ private fun NavRail(selected: Int, onSelect: (Int) -> Unit, onSettings: () -> Un
             Spacer(Modifier.width(10.dp))
             Column {
                 Text("TVbox OS", color = TextMain, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                Text("1.0.0", color = TextSub, fontSize = 9.sp)
+                Text("1.1.0", color = TextSub, fontSize = 9.sp)
             }
         }
         RailItem("⌂", "首页", selected == 0) { onSelect(0) }
