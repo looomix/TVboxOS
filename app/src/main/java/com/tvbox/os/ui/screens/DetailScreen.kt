@@ -342,21 +342,22 @@ fun DetailScreen(
                         }
                     }
 
-                    items(pageItems.chunked(perRow).withIndex().toList(), key = { it.index }) { row ->
+                    items(pageItems.chunked(perRow), key = { it.first().name + it.first().url }) { row ->
                         Row(
                             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            row.value.forEach { ep ->
-                                val idx = ordered.indexOf(ep)
-                                val realIndex = if (reversed) eps.size - 1 - idx else idx
+                            row.forEach { ep ->
+                                val posInPage = pageItems.indexOf(ep)
+                                val absIndex = epPage * pageSize + posInPage
+                                val realIndex = if (reversed) eps.size - 1 - absIndex else absIndex
                                 Box(Modifier.weight(1f)) {
                                     EpisodeCell(ep, realIndex == continueEp) {
-                                        onPlay(site!!.key, d.vod.id, lineIndex, realIndex)
+                                        if (realIndex in eps.indices) onPlay(site!!.key, d.vod.id, lineIndex, realIndex)
                                     }
                                 }
                             }
-                            repeat(perRow - row.value.size) { Spacer(Modifier.weight(1f)) }
+                            repeat(perRow - row.size) { Spacer(Modifier.weight(1f)) }
                         }
                     }
 

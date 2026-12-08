@@ -167,7 +167,7 @@ fun HomeScreen(
     onOpenSearch: () -> Unit,
     onOpenSettings: () -> Unit
 ) {
-    val history = remember { Store.history() }
+    val history = Store.history()
     val sites = config.playableSites
     val columns = if (tv) 4 else 2
 
