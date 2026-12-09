@@ -17,8 +17,8 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items as gridItems
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItems
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -96,6 +96,7 @@ fun BrowseScreen(
         scope.launch {
             loading = true
             error = null
+            list = emptyList()
             runCatching { CmsApi.list(site, id, 1) }
                 .onSuccess {
                     list = it.items
@@ -126,7 +127,7 @@ fun BrowseScreen(
                 item {
                     Pill("全部", selected.first.isEmpty()) { switchType("", "全部") }
                 }
-                items(categories, key = { it.first }) { (id, name) ->
+                itemsIndexed(categories, key = { i, _ -> "c$i" }) { _, (id, name) ->
                     Pill(name, selected.first == id) { switchType(id, name) }
                 }
             }
@@ -143,7 +144,7 @@ fun BrowseScreen(
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
-                    gridItems(list, key = { it.id + it.name }) { vod ->
+                    gridItems(list, key = { i, _ -> "v$i" }) { _, vod ->
                         PosterCard(vod, width = if (tv) 150.dp else 132.dp) { onOpenDetail(vod) }
                     }
                     item(span = { GridItemSpan(maxLineSpan) }) {
@@ -161,7 +162,7 @@ fun BrowseScreen(
                                             more = true
                                             runCatching { CmsApi.list(site, selected.first, page + 1) }
                                                 .onSuccess {
-                                                    list = list + it.items
+                                                    list = (list + it.items).distinctBy { v -> v.id + v.name }
                                                     page += 1
                                                     pageCount = it.pageCount
                                                 }

@@ -126,8 +126,8 @@ object ConfigRepo {
         }
 
         return AppConfig(
-            sites = sites,
-            lives = lives,
+            sites = sites.distinctBy { it.key },
+            lives = lives.distinctBy { it.url },
             parses = parses,
             wallpaper = root.optString("wallpaper"),
             spider = root.optString("spider")

@@ -322,7 +322,7 @@ fun SettingsScreen(config: AppConfig, onBack: () -> Unit, onReload: () -> Unit) 
                 Row(Modifier.padding(top = 12.dp)) {
                     TextButtonSmall("清理图片缓存") {
                         val n = Store.clearCache()
-                        cacheText = "占用 0.0 MB"
+                        cacheText = "占用 ${"%.1f".format(Store.cacheSize() / 1024f / 1024f)} MB"
                         say("已清理 $n 个缓存文件，收藏、历史、设置都保留")
                     }
                 }

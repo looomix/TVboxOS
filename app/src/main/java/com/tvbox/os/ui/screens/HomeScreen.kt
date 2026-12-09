@@ -19,7 +19,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -220,7 +220,7 @@ fun HomeScreen(
                     contentPadding = PaddingValues(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    items(history.take(20), key = { it.siteKey + it.vodId }) { h ->
+                    itemsIndexed(history.take(20), key = { i, _ -> "h$i" }) { _, h ->
                         PosterCard(
                             vod = Vod(h.siteKey, h.vodId, h.name, h.pic, "第 ${h.epIndex + 1} 集"),
                             width = if (tv) 132.dp else 112.dp,
@@ -233,7 +233,7 @@ fun HomeScreen(
 
         if (Store.homeSites) {
             item { SectionHeader("站点", "共 ${sites.size} 个") }
-            items(sites.chunked(columns), key = { row -> row.joinToString(",") { it.key } }) { row ->
+            itemsIndexed(sites.chunked(columns), key = { i, _ -> "row$i" }) { _, row ->
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)

@@ -20,7 +20,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items as gridItems
+import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItems
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -95,7 +95,7 @@ fun MineScreen(tv: Boolean, onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> U
             }
         }
 
-        val shownFavs = remember(favorites, favFilter) {
+        val shownFavs = remember(favorites, favFilter, refresh) {
             if (favFilter == "全部") favorites
             else favorites.filter { Store.favGroup(it.siteKey, it.id) == favFilter }
         }
@@ -115,7 +115,7 @@ fun MineScreen(tv: Boolean, onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> U
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
-                    gridItems(shownFavs, key = { it.siteKey + it.id }) { vod ->
+                    gridItems(shownFavs, key = { i, _ -> "f$i" }) { _, vod ->
                         PosterCard(vod, width = if (tv) 140.dp else 104.dp) { onOpenDetail(vod) }
                     }
                 }

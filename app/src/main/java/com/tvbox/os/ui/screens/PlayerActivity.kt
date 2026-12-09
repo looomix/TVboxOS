@@ -76,7 +76,6 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.datasource.DefaultHttpDataSource
-import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
@@ -87,6 +86,7 @@ import com.tvbox.os.data.LiveApi
 import com.tvbox.os.data.LiveChannel
 import com.tvbox.os.data.LiveSource
 import com.tvbox.os.data.PlayLine
+import com.tvbox.os.data.PlayerTuning
 import com.tvbox.os.data.Repo
 import com.tvbox.os.data.Resolve
 import com.tvbox.os.data.Store
@@ -177,7 +177,8 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
     var err by remember { mutableStateOf<String?>(null) }
     var controls by remember { mutableStateOf(true) }
     val siteKey = intent.getStringExtra("siteKey").orEmpty()
-    val vodKey = siteKey + "|" + intent.getStringExtra("vodId").orEmpty()
+    val vodId = intent.getStringExtra("vodId").orEmpty()
+    val vodKey = siteKey + "|" + vodId
     var speed by remember {
         mutableStateOf(
             (if (mode == "vod") Store.speedFor(siteKey) else Store.speed)
@@ -204,6 +205,7 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
     var audioPick by remember { mutableStateOf(-1) }
     var mark by remember { mutableStateOf(Store.markFor(vodKey)) }
     var outroArmed by remember { mutableStateOf(false) }
+    var introSeekDone by remember { mutableStateOf(false) }
     var countdown by remember { mutableStateOf<Int?>(null) }
     var boost by remember { mutableStateOf(false) }
     var holdKey by remember { mutableStateOf<Key?>(null) }
@@ -214,8 +216,6 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
     // 断点位置只在进页面读一次；线路/集数变化后不再续播旧位置
     val resumeAt = remember {
         if (mode != "vod") null else runCatching {
-            val siteKey = intent.getStringExtra("siteKey").orEmpty()
-            val vodId = intent.getStringExtra("vodId").orEmpty()
             Store.history().firstOrNull {
                 it.siteKey == siteKey && it.vodId == vodId &&
                     it.lineIndex == lineIndex && it.epIndex == epIndex
@@ -228,21 +228,11 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
             .setUserAgent(Store.userAgent)
             .setAllowCrossProtocolRedirects(true)
         val lowLatency = mode == "live" && Store.liveBuffer == 1
-        val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(
-                if (lowLatency) 1_500 else 5_000,
-                if (lowLatency) 10_000 else 30_000,
-                if (lowLatency) 800 else 3_000,
-                if (lowLatency) 1_200 else 6_000
-            )
-            .build()
         ExoPlayer.Builder(ctx)
             .setMediaSourceFactory(DefaultMediaSourceFactory(ds))
-            .setLoadControl(loadControl)
+            .setLoadControl(PlayerTuning.loadControl(lowLatency))
             .build()
     }
-
-    fun episodeUrl(li: Int, ei: Int): String? = lines.getOrNull(li)?.episodes?.getOrNull(ei)?.url
 
     fun loadEpisode(li: Int, ei: Int) {
         val line = lines.getOrNull(li) ?: return
@@ -252,6 +242,8 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
         rawUrl = line.episodes[epIndex].url
         playUrl = null
         err = null
+        position = 0L
+        duration = 0L
     }
 
     fun nextEpisode() {
@@ -274,6 +266,8 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
         rawUrl = channels[next].url
         playUrl = null
         err = null
+        position = 0L
+        duration = 0L
     }
 
     fun refreshAudio(tracks: androidx.media3.common.Tracks) {
@@ -318,6 +312,8 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
         rawUrl = channels[idx].url
         playUrl = null
         err = null
+        position = 0L
+        duration = 0L
     }
 
     fun seekBy(ms: Long) {
@@ -376,14 +372,19 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                 if (player.duration > 0) duration = player.duration
                 if (playbackState == Player.STATE_READY) {
                     loading = false
-                    if (mode == "vod" && !resumed) {
-                        resumed = true
-                        when {
-                            mark.skip && mark.introEndMs > 1_000 && player.currentPosition < mark.introEndMs ->
-                                player.seekTo(mark.introEndMs)
-                            resumeAt != null && resumeAt > 1_000 && resumeAt < duration - 5_000 ->
+                    if (mode == "vod") {
+                        if (!introSeekDone && mark.skip && mark.introEndMs > 1_000 &&
+                            mark.introEndMs < duration - 1_000 &&
+                            player.currentPosition < mark.introEndMs
+                        ) {
+                            introSeekDone = true
+                            player.seekTo(mark.introEndMs)
+                        } else if (!resumed) {
+                            if (resumeAt != null && resumeAt > 1_000 && resumeAt < duration - 5_000) {
                                 player.seekTo(resumeAt)
+                            }
                         }
+                        resumed = true
                     }
                 }
                 if (playbackState == Player.STATE_BUFFERING) loading = true
@@ -410,22 +411,25 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
     }
 
     LaunchedEffect(Unit) {
+      runCatching {
         if (mode == "vod") {
-            val siteKey = intent.getStringExtra("siteKey").orEmpty()
-            val vodId = intent.getStringExtra("vodId").orEmpty()
             val site = Repo.siteByKey(siteKey)
             if (site != null) {
                 val detail = runCatching { CmsApi.detail(site, vodId) }.getOrNull()
-                if (detail != null && detail.lines.isNotEmpty()) {
-                    lines = detail.lines
-                    title = detail.vod.name
+                val playable = detail?.lines.orEmpty()
+                    .map { it.copy(episodes = it.episodes.filter { e -> e.url.isNotBlank() }) }
+                    .filter { it.episodes.isNotEmpty() }
+                if (detail != null && playable.isNotEmpty()) {
+                    lines = playable
+                    if (detail.vod.name.isNotBlank()) title = detail.vod.name
                     picUrl = detail.vod.pic
-                    val li = lineIndex.coerceIn(0, detail.lines.size - 1)
+                    // Intent 里的线路可能正好是空线路，回落到第一条有内容的线路
+                    val li = lineIndex.takeIf { it in playable.indices } ?: 0
                     lineIndex = li
-                    epIndex = epIndex.coerceIn(0, detail.lines[li].episodes.size - 1)
-                    rawUrl = episodeUrl(li, epIndex)
+                    epIndex = epIndex.coerceIn(0, playable[li].episodes.size - 1)
+                    rawUrl = playable[li].episodes[epIndex].url
                 } else {
-                    err = "没拿到播放地址"
+                    err = if (detail == null) "没拿到播放地址" else "这部片没有可播放的线路"
                 }
             } else {
                 err = "站点信息丢失，返回重新打开"
@@ -433,16 +437,24 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
         } else {
             val sourceUrl = intent.getStringExtra("sourceUrl").orEmpty()
             val channelUrl = intent.getStringExtra("channelUrl").orEmpty()
-            channels = runCatching { LiveApi.load(LiveSource("直播", sourceUrl)) }.getOrDefault(emptyList())
+            val loaded = if (sourceUrl.isBlank()) emptyList()
+            else runCatching { LiveApi.load(LiveSource("直播", sourceUrl)) }.getOrDefault(emptyList())
+            // 收藏里的频道可能不属于当前源，直接按传入的频道地址补一条，避免播错台或空列表
+            channels = if (channelUrl.isNotBlank() && loaded.none { it.url == channelUrl }) {
+                loaded + LiveChannel(title.ifBlank { "直播" }, channelUrl, "", "", "")
+            } else {
+                loaded
+            }
             channelIndex = channels.indexOfFirst { it.url == channelUrl }.coerceAtLeast(0)
             title = channels.getOrNull(channelIndex)?.name ?: title
             rawUrl = channels.getOrNull(channelIndex)?.url
             if (rawUrl == null) err = "这个频道没取到地址"
         }
+      }.onFailure { err = it.message ?: "加载失败" }
         loading = false
     }
 
-    LaunchedEffect(rawUrl) {
+    LaunchedEffect(rawUrl, lineIndex, epIndex) {
         val raw = rawUrl ?: return@LaunchedEffect
         loading = true
         err = null
@@ -457,7 +469,10 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
             player.setPlaybackSpeed(speed)
             player.prepare()
             player.playWhenReady = true
-        }.onFailure { err = it.message }
+        }.onFailure {
+            loading = false
+            err = it.message ?: "播放失败"
+        }
     }
 
     LaunchedEffect(Unit) {
@@ -472,7 +487,10 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                     } else if (err == null) {
                         err = "已经是最后一集"
                     }
-                } else switchChannel(1)
+                } else if (err == null) {
+                    // 直播流结束不再自动循环换台，避免 800ms 一次无限切源
+                    err = "直播已结束，按「下一个」换台"
+                }
             } else if (
                 mode == "vod" && mark.skip && mark.outroMs > 0 && duration > 0 &&
                 position >= duration - mark.outroMs && countdown == null && !outroArmed
@@ -488,6 +506,7 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
         cues = emptyList()
         subText = ""
         outroArmed = false
+        introSeekDone = false
         countdown = null
         val url = playUrl ?: return@LaunchedEffect
         if (mode != "vod" || !url.startsWith("http")) return@LaunchedEffect
@@ -519,8 +538,10 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
     }
 
     val canPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !ctx.isTvUi() && isPlaying && err == null
-    BackHandler(enabled = subPanel) { subPanel = false }
-    BackHandler(enabled = !subPanel && canPip) {
+    BackHandler(enabled = subPanel || morePanel) {
+        if (subPanel) subPanel = false else morePanel = false
+    }
+    BackHandler(enabled = !subPanel && !morePanel && canPip) {
         controls = false
         enterPip()
     }
@@ -546,8 +567,6 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
     DisposableEffect(Unit) {
         onDispose {
             if (mode == "vod") {
-                val siteKey = intent.getStringExtra("siteKey").orEmpty()
-                val vodId = intent.getStringExtra("vodId").orEmpty()
                 if (vodId.isNotBlank()) {
                     Store.saveHistory(
                         HistoryItem(
@@ -557,8 +576,8 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                             pic = picUrl,
                             lineIndex = lineIndex,
                             epIndex = epIndex,
-                            position = player.currentPosition,
-                            duration = player.duration.coerceAtLeast(0),
+                            position = position,
+                            duration = duration.coerceAtLeast(0),
                             updatedAt = System.currentTimeMillis()
                         )
                     )
@@ -568,9 +587,12 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
     }
 
     val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { focus.requestFocus() }
+    // 等第一帧布局完成再抢焦点，避免 FocusRequester 未挂载时抛异常
+    LaunchedEffect(Unit) {
+        delay(80)
+        runCatching { focus.requestFocus() }
+    }
     var startPos by remember { mutableStateOf(0L) }
-    var lastSeekAt by remember { mutableStateOf(0L) }
     var dragAcc by remember { mutableStateOf(0f) }
 
     Box(
@@ -833,9 +855,10 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                             ControlChip("下一集") { nextEpisode() }
                             if (lines.size > 1) {
                                 ControlChip("换线路") {
-                                    lineIndex = (lineIndex + 1) % lines.size
-                                    epIndex = epIndex.coerceAtMost(lines[lineIndex].episodes.size - 1)
-                                    rawUrl = lines[lineIndex].episodes.getOrNull(epIndex)?.url
+                                    val next = lines.indices.firstOrNull { it != lineIndex } ?: lineIndex
+                                    lineIndex = next
+                                    epIndex = epIndex.coerceIn(0, lines[next].episodes.size - 1)
+                                    rawUrl = lines[next].episodes[epIndex].url
                                     playUrl = null
                                     autoRetry = 0
                                 }

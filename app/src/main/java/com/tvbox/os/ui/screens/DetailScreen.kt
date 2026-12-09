@@ -18,7 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -230,6 +230,8 @@ fun DetailScreen(
         runCatching { CmsApi.detail(site, vodId) }
             .onSuccess {
                 detail = it
+                lineIndex = 0
+                epPage = 0
                 if (it == null) error = "详情加载失败"
                 favorite = Store.isFavorite(site.key, vodId)
                 continueEp = local.firstOrNull { h -> h.siteKey == site.key && h.vodId == vodId }?.epIndex ?: -1
@@ -250,7 +252,10 @@ fun DetailScreen(
         }
         else -> {
             val d = detail!!
-            val eps = d.lines.getOrNull(lineIndex)?.episodes.orEmpty()
+            val playLines = d.lines
+                .map { line -> line.copy(episodes = line.episodes.filter { it.url.isNotBlank() }) }
+                .filter { it.episodes.isNotEmpty() }
+            val eps = playLines.getOrNull(lineIndex)?.episodes.orEmpty()
             val ordered = if (reversed) eps.reversed() else eps
             val perRow = if (tv) 9 else 5
             val pageSize = perRow * 6
@@ -270,7 +275,7 @@ fun DetailScreen(
                             if (canContinue) "▶  继续第 ${continueEp + 1} 集" else "▶  立即播放",
                             true, Modifier.weight(1f)
                         ) {
-                            if (d.lines.isNotEmpty()) {
+                            if (playLines.isNotEmpty()) {
                                 val ep = if (canContinue) continueEp else 0
                                 site?.let { onPlay(it.key, d.vod.id, lineIndex, ep) }
                             }
@@ -326,7 +331,7 @@ fun DetailScreen(
                     }
                 }
 
-                if (d.lines.isNotEmpty()) {
+                if (playLines.isNotEmpty()) {
                     item {
                         Row(
                             Modifier.fillMaxWidth().padding(start = 18.dp, end = 16.dp, top = 16.dp, bottom = 8.dp),
@@ -354,8 +359,7 @@ fun DetailScreen(
                             contentPadding = PaddingValues(horizontal = 16.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            items(d.lines, key = { it.name + it.episodes.size }) { line ->
-                                val idx = d.lines.indexOf(line)
+                            itemsIndexed(playLines, key = { i, line -> "$i:${line.name}" }) { idx, line ->
                                 Pill("${line.name}（${line.episodes.size}）", lineIndex == idx) {
                                     lineIndex = idx
                                     epPage = 0
@@ -364,14 +368,13 @@ fun DetailScreen(
                         }
                     }
 
-                    items(pageItems.chunked(perRow), key = { it.first().name + it.first().url }) { row ->
+                    itemsIndexed(pageItems.chunked(perRow), key = { i, _ -> "$epPage:$i" }) { rowIdx, row ->
                         Row(
                             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            row.forEach { ep ->
-                                val posInPage = pageItems.indexOf(ep)
-                                val absIndex = epPage * pageSize + posInPage
+                            row.forEachIndexed { col, ep ->
+                                val absIndex = epPage * pageSize + rowIdx * perRow + col
                                 val realIndex = if (reversed) eps.size - 1 - absIndex else absIndex
                                 Box(Modifier.weight(1f)) {
                                     EpisodeCell(ep, realIndex == continueEp) {

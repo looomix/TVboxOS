@@ -21,7 +21,9 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
+import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -96,6 +98,10 @@ fun LiveScreen(config: AppConfig, tv: Boolean, onSettings: () -> Unit) {
         val s = source ?: run { loading = false; return@LaunchedEffect }
         loading = true
         error = null
+        filter = "全部"
+        onlyOk = false
+        sortByLatency = false
+        latency = emptyMap()
         channels = runCatching { LiveApi.load(s) }.getOrElse {
             error = it.message
             emptyList()
@@ -103,7 +109,10 @@ fun LiveScreen(config: AppConfig, tv: Boolean, onSettings: () -> Unit) {
         if (channels.isEmpty() && error == null) error = "这个源没解析出频道"
         loading = false
         val epg = Store.epgUrl
-        if (epg.isNotBlank()) runCatching { Epg.load(epg) }
+        if (epg.isNotBlank()) {
+            val ok = runCatching { Epg.load(epg) }.getOrDefault(false)
+            if (ok) epgReady = true
+        }
     }
 
     val favorites = remember(favVersion) { Store.liveFavorites() }
@@ -137,14 +146,14 @@ fun LiveScreen(config: AppConfig, tv: Boolean, onSettings: () -> Unit) {
                     if (testing) return@TextButtonSmall
                     testing = true
                     scope.launch {
-                        withContext(Dispatchers.IO) {
-                            channels.take(400).chunked(10).forEach { chunk ->
-                                val pairs = chunk.map { ch ->
-                                    async { ch.url to Repo.net.probe(ch.url) }
-                                }.awaitAll()
-                                latency = latency + pairs.toMap()
+                        // 在 IO 线程只收集结果，回到主线程再写 Compose 状态
+                        val pairs = withContext(Dispatchers.IO) {
+                            channels.take(200).chunked(20).flatMap { chunk ->
+                                chunk.map { ch -> async { ch.url to Repo.net.probe(ch.url) } }
+                                    .awaitAll()
                             }
                         }
+                        latency = latency + pairs.toMap()
                         testing = false
                     }
                 }
@@ -158,7 +167,7 @@ fun LiveScreen(config: AppConfig, tv: Boolean, onSettings: () -> Unit) {
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                items(sources.indices.toList(), key = { sources[it].url }) { i ->
+                items(sources.indices.toList(), key = { "src:$it" }) { i ->
                     Pill(sources[i].name, selectedSource == i) { selectedSource = i }
                 }
             }
@@ -169,7 +178,7 @@ fun LiveScreen(config: AppConfig, tv: Boolean, onSettings: () -> Unit) {
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                items(groups, key = { it }) { g -> Pill(g, filter == g) { filter = g } }
+                itemsIndexed(groups, key = { i, _ -> "g:$i" }) { _, g -> Pill(g, filter == g) { filter = g } }
                 if (latency.isNotEmpty()) {
                     item { Pill("仅看可用", onlyOk) { onlyOk = !onlyOk } }
                     item { Pill("按延迟排序", sortByLatency) { sortByLatency = !sortByLatency } }
@@ -190,7 +199,7 @@ fun LiveScreen(config: AppConfig, tv: Boolean, onSettings: () -> Unit) {
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
-                    gridItems(shown, key = { it.url + it.name }) { ch ->
+                    gridItemsIndexed(shown, key = { i, _ -> "ch:$i" }) { _, ch ->
                         ChannelCard(
                             ch = ch,
                             isFav = favorites.any { it.url == ch.url },

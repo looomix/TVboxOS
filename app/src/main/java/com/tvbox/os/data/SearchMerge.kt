@@ -28,7 +28,7 @@ object SearchMerge {
             .map { group ->
                 val first = group.first()
                 Merged(
-                    vod = first.vod.copy(remarks = first.vod.remarks.ifBlank { "" }),
+                    vod = first.vod,
                     sources = group.map { it.siteName }.filter { it.isNotBlank() }.distinct()
                 )
             }

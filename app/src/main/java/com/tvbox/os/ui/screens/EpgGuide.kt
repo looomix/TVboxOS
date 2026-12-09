@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -155,7 +156,7 @@ fun EpgGuide(channels: List<LiveChannel>, epgReady: Boolean, onClose: () -> Unit
             val labelPx = with(LocalDensity.current) { NAME_W.toPx() }
             val gridPx = (constraints.maxWidth - labelPx).coerceAtLeast(1f)
             LazyColumn(Modifier.fillMaxSize()) {
-                items(rows, key = { it.url + it.name }) { ch ->
+                itemsIndexed(rows, key = { i, _ -> "epg:$i" }) { _, ch ->
                     val segs = remember(ch, from) { segments(Epg.slice(Epg.programmes(ch), from, to), from, to) }
                     Row(
                         Modifier.fillMaxWidth().height(ROW_H).padding(vertical = 2.dp),

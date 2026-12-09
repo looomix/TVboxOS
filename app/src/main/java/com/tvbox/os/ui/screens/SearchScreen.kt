@@ -13,8 +13,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items as gridItems
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItems
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextFieldDefaults
@@ -110,7 +110,7 @@ fun SearchScreen(
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                items(history, key = { it }) { kw ->
+                itemsIndexed(history, key = { i, _ -> "kw$i" }) { _, kw ->
                     Pill(kw, false) { keyword = kw; doSearch() }
                 }
                 item {
@@ -133,7 +133,7 @@ fun SearchScreen(
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
-                    gridItems(results, key = { it.vod.siteKey + it.vod.id }) { item ->
+                    gridItems(results, key = { i, _ -> "r$i" }) { _, item ->
                         PosterCard(
                             vod = item.vod,
                             width = if (tv) 150.dp else 132.dp,

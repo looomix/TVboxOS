@@ -48,10 +48,6 @@ object Store {
         get() = sp.getString("config_cache", "") ?: ""
         set(v) = sp.edit().putString("config_cache", v).apply()
 
-    var lastSiteKey: String
-        get() = sp.getString("last_site", "") ?: ""
-        set(v) = sp.edit().putString("last_site", v).apply()
-
     /** 播放器上次用的倍速与画幅，换集/换设备后仍沿用 */
     var speed: Float
         get() = sp.getFloat("speed", 1f)
@@ -297,18 +293,18 @@ object Store {
         sp.edit().remove("site_fail").apply()
     }
 
-    fun cacheSize(): Long {
+    fun cacheSize(): Long = runCatching {
         val cache = File("${dir.parentFile}/cache")
-        return (dir.walkTopDown().sumOf { it.length() }) + (cache.walkTopDown().sumOf { it.length() })
-    }
+        (dir.walkTopDown().sumOf { it.length() }) + (cache.walkTopDown().sumOf { it.length() })
+    }.getOrDefault(0L)
 
     /** 清图片/网络缓存，不动收藏、历史、配置与设置 */
-    fun clearCache(): Int {
+    fun clearCache(): Int = runCatching {
         val c = File(dir.parentFile, "cache")
         val n = c.walkTopDown().count { it.isFile }
         c.deleteRecursively()
-        return n
-    }
+        n
+    }.getOrDefault(0)
 
     // ---------- 导出历史 ----------
     /** CSV，Excel 可直接打开；字段里带逗号/引号会转义 */
