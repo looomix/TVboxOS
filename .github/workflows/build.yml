@@ -26,6 +26,21 @@ jobs:
           yes | "$SDKMANAGER" --licenses > /dev/null || true
           "$SDKMANAGER" --install "platform-tools" "platforms;android-34" "build-tools;34.0.0"
 
+      - name: Restore release keystore
+        env:
+          STORE_BASE64: ${{ secrets.TVBOX_STORE_BASE64 }}
+        run: |
+          if [ -n "$STORE_BASE64" ]; then
+            echo "$STORE_BASE64" | base64 -d > "$GITHUB_WORKSPACE/tvboxos-release.jks"
+            echo "TVBOX_STORE_FILE=$GITHUB_WORKSPACE/tvboxos-release.jks" >> "$GITHUB_ENV"
+            echo "TVBOX_STORE_PASSWORD=${{ secrets.TVBOX_STORE_PASSWORD }}" >> "$GITHUB_ENV"
+            echo "TVBOX_KEY_ALIAS=${{ secrets.TVBOX_KEY_ALIAS }}" >> "$GITHUB_ENV"
+            echo "TVBOX_KEY_PASSWORD=${{ secrets.TVBOX_KEY_PASSWORD }}" >> "$GITHUB_ENV"
+            echo "Keystore restored, release will be signed."
+          else
+            echo "No keystore secret, release falls back to debug signing."
+          fi
+
       - name: Unit tests
         run: ./gradlew :app:testTvDebugUnitTest --no-daemon
 

@@ -4,7 +4,7 @@ Android 影视播放壳，Kotlin + Jetpack Compose 一套代码，同时产出**
 
 只提供播放能力，不内置、不托管、不推荐任何影视内容、直播源或接口地址；导入你自己的 TVBox 接口 / m3u 后才有内容。
 
-官网与下载：https://looomix.github.io/TVboxOS/ ｜ 当前版本 1.4.3 ｜ MIT License
+官网与下载：https://looomix.github.io/TVboxOS/ ｜ 当前版本 1.6.0 ｜ MIT License
 
 ## 功能详解
 
@@ -117,11 +117,24 @@ Release 提供两个包：
 - `TVboxOS-TV-*.apk`：电视 / 盒子，Leanback 启动，横屏 + 遥控。
 - `TVboxOS-Mobile-*.apk`：手机 / 平板，普通启动，竖屏 + 手势。
 
-两个包同一套数据层与播放器，功能一致，只是清单与布局不同。均为 debug 签名，可直接侧载；覆盖安装即可升级（versionCode 递增），不需要先卸载。首次安装需允许「安装未知来源应用」。
+两个包同一套数据层与播放器，功能一致，只是清单与布局不同。均为**正式签名**（release keystore），可直接侧载。
+
+> 从 v1.5.0 及更早的 debug 签名版本升级到 v1.6.0 正式签名版时，因签名变更**必须先卸载旧版**再安装，否则系统会提示签名冲突。之后同签名版本可直接覆盖升级。首次安装需允许「安装未知来源应用」。
 
 ## 构建与测试
 
-需要 JDK 17、Android SDK 34：
+需要 JDK 17、Android SDK 34。
+
+本地构建 release 包若要正式签名，先设置 4 个环境变量（CI 用同名 Secrets）：
+
+```bash
+export TVBOX_STORE_FILE="/绝对路径/tvboxos-release.jks"
+export TVBOX_STORE_PASSWORD="keystore 密码"
+export TVBOX_KEY_ALIAS="tvboxos"
+export TVBOX_KEY_PASSWORD="key 密码"
+```
+
+不设置这些变量时，release 会回退到 debug 签名以便本地调试。构建命令：
 
 ```bash
 ./gradlew :app:assembleTvRelease :app:assembleMobileRelease

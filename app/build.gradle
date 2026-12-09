@@ -11,8 +11,8 @@ android {
         applicationId "com.tvbox.os"
         minSdk 21
         targetSdk 34
-        versionCode 8
-        versionName "1.4.3"
+        versionCode 9
+        versionName "1.6.0"
         resValue "string", "app_name", "TVbox OS"
     }
 
@@ -31,13 +31,31 @@ android {
         }
     }
 
+    // 正式签名：密钥与密码只从环境变量/CI Secrets 读取，绝不写入仓库
+    def releaseStorePath = System.getenv("TVBOX_STORE_FILE")
+    def hasReleaseKey = releaseStorePath != null &&
+        System.getenv("TVBOX_STORE_PASSWORD") != null &&
+        System.getenv("TVBOX_KEY_PASSWORD") != null &&
+        System.getenv("TVBOX_KEY_ALIAS") != null
+
+    signingConfigs {
+        release {
+            if (hasReleaseKey) {
+                storeFile file(releaseStorePath)
+                storePassword System.getenv("TVBOX_STORE_PASSWORD")
+                keyAlias System.getenv("TVBOX_KEY_ALIAS")
+                keyPassword System.getenv("TVBOX_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // 没有实机回归前不开 R8，避免混淆导致运行时问题；要瘦身时改成 true
+            // 未开 R8，避免混淆导致运行时问题；要瘦身时改成 true
             minifyEnabled false
             shrinkResources false
-            // 个人项目：用 debug 签名，保证 CI 产物能直接安装；上架请替换成正式签名
-            signingConfig signingConfigs.debug
+            // 有正式签名凭据时用正式签名；否则回退 debug，保证本地无凭据也能构建
+            signingConfig hasReleaseKey ? signingConfigs.release : signingConfigs.debug
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
         debug {
