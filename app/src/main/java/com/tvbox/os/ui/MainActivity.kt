@@ -24,6 +24,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,6 +44,8 @@ import com.tvbox.os.data.Repo
 import com.tvbox.os.data.Site
 import com.tvbox.os.data.Store
 import com.tvbox.os.data.Vod
+import com.tvbox.os.util.RemoteBus
+import com.tvbox.os.util.UiMemory
 import com.tvbox.os.ui.BrandMark
 import com.tvbox.os.BuildConfig
 import com.tvbox.os.ui.screens.BrowseScreen
@@ -68,7 +71,7 @@ import kotlinx.coroutines.delay
 sealed interface Dest {
     data class Browse(val siteKey: String) : Dest
     data class Detail(val siteKey: String, val vodId: String) : Dest
-    data object Search : Dest
+    data class Search(val initialKeyword: String = "") : Dest
     data object Settings : Dest
 }
 
@@ -124,6 +127,18 @@ private fun MainShell(ctx: Context, tv: Boolean, config: AppConfig) {
 
     BackHandler(enabled = stack.isNotEmpty()) { stack = stack.dropLast(1) }
 
+    // 手机扫码发来的搜索词：无论当前在哪个页面都切到搜索页并自动开搜
+    DisposableEffect(Unit) {
+        val handler: (String) -> Unit = { msg ->
+            if (msg.startsWith("search:")) {
+                val kw = msg.removePrefix("search:").trim()
+                if (kw.isNotBlank()) stack = listOf(Dest.Search(kw))
+            }
+        }
+        RemoteBus.register(handler)
+        onDispose { RemoteBus.unregister(handler) }
+    }
+
     fun openSite(site: Site) {
         stack = stack + Dest.Browse(site.key)
     }
@@ -133,7 +148,15 @@ private fun MainShell(ctx: Context, tv: Boolean, config: AppConfig) {
     }
 
     val current = stack.lastOrNull()
-    val homeListState = rememberLazyListState()
+    val homeSaved = remember { UiMemory.scroll("home") }
+    val homeListState = rememberLazyListState(homeSaved.first, homeSaved.second)
+    LaunchedEffect(homeListState.firstVisibleItemIndex, homeListState.firstVisibleItemScrollOffset) {
+        UiMemory.saveScroll(
+            "home",
+            homeListState.firstVisibleItemIndex,
+            homeListState.firstVisibleItemScrollOffset
+        )
+    }
 
     val body: @Composable () -> Unit = {
         when (current) {
@@ -145,7 +168,7 @@ private fun MainShell(ctx: Context, tv: Boolean, config: AppConfig) {
                     onOpenLive = { tab = 1 },
                     onOpenFav = { tab = 2 },
                     onOpenDetail = ::openDetail,
-                    onOpenSearch = { stack = stack + Dest.Search },
+                    onOpenSearch = { stack = stack + Dest.Search() },
                     onOpenSettings = { stack = stack + Dest.Settings },
                     listState = homeListState
                 )
@@ -183,9 +206,10 @@ private fun MainShell(ctx: Context, tv: Boolean, config: AppConfig) {
                     )
                 }
             )
-            Dest.Search -> SearchScreen(
+            is Dest.Search -> SearchScreen(
                 sites = config.playableSites,
                 tv = tv,
+                initialKeyword = current.initialKeyword,
                 onBack = { stack = stack.dropLast(1) },
                 onOpenDetail = ::openDetail
             )
@@ -203,7 +227,7 @@ private fun MainShell(ctx: Context, tv: Boolean, config: AppConfig) {
                 selected = tab,
                 onSelect = { tab = it; stack = emptyList() },
                 onSettings = { stack = stack + Dest.Settings },
-                onSearch = { stack = stack + Dest.Search }
+                onSearch = { stack = stack + Dest.Search() }
             )
             Box(Modifier.weight(1f).fillMaxHeight()) { body() }
         }
@@ -220,22 +244,22 @@ private fun NavRail(selected: Int, onSelect: (Int) -> Unit, onSettings: () -> Un
     Column(
         Modifier
             .fillMaxHeight()
-            .width(196.dp)
+            .width(208.dp)
             .background(Surface1)
-            .padding(vertical = 26.dp)
+            .padding(vertical = 28.dp)
     ) {
-        Row(Modifier.padding(start = 22.dp, end = 18.dp, bottom = 26.dp), verticalAlignment = Alignment.CenterVertically) {
-            BrandMark(32.dp)
-            Spacer(Modifier.width(10.dp))
+        Row(Modifier.padding(start = 20.dp, end = 18.dp, bottom = 30.dp), verticalAlignment = Alignment.CenterVertically) {
+            BrandMark(38.dp)
+            Spacer(Modifier.width(11.dp))
             Column {
-                Text("TVbox OS", color = TextMain, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                Text(BuildConfig.VERSION_NAME.removeSuffix("-tv"), color = TextSub, fontSize = 9.sp)
+                Text("TVbox OS", color = TextMain, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Text("v" + BuildConfig.VERSION_NAME.removeSuffix("-tv"), color = TextSub, fontSize = 10.sp)
             }
         }
         RailItem("⌂", "首页", selected == 0) { onSelect(0) }
         RailItem("◉", "直播", selected == 1) { onSelect(1) }
         RailItem("◔", "我的", selected == 2) { onSelect(2) }
-        Box(Modifier.padding(horizontal = 22.dp, vertical = 10.dp).fillMaxWidth().height(1.dp).background(Line))
+        Box(Modifier.padding(horizontal = 22.dp, vertical = 14.dp).fillMaxWidth().height(1.dp).background(Line))
         RailItem("⌕", "搜索", false) { onSearch() }
         RailItem("⚙", "设置", false) { onSettings() }
     }
@@ -259,12 +283,12 @@ private fun RailItem(glyph: String, label: String, selected: Boolean, onClick: (
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(glyph, color = if (selected || focused) Brand else TextSub, fontSize = 15.sp)
-        Spacer(Modifier.width(12.dp))
+        Text(glyph, color = if (selected || focused) Brand else TextSub, fontSize = 17.sp)
+        Spacer(Modifier.width(13.dp))
         Text(
             label,
             color = if (selected || focused) TextMain else TextSub,
-            fontSize = 14.sp,
+            fontSize = 15.sp,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
         )
         if (selected) {

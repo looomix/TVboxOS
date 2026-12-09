@@ -96,14 +96,23 @@ private fun Hero(config: AppConfig, tv: Boolean, onOpenSearch: () -> Unit, onOpe
         }
         Box(
             Modifier
-                .size(210.dp)
+                .size(240.dp)
                 .align(Alignment.TopEnd)
                 .background(
-                    Brush.radialGradient(listOf(Brand.copy(alpha = 0.30f), Color.Transparent)),
+                    Brush.radialGradient(listOf(Brand.copy(alpha = 0.35f), Color.Transparent)),
                     RoundedCornerShape(50)
                 )
         )
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0x22000000), Color(0xE607090D)))))
+        Box(
+            Modifier
+                .size(200.dp)
+                .align(Alignment.BottomStart)
+                .background(
+                    Brush.radialGradient(listOf(com.tvbox.os.ui.theme.Accent.copy(alpha = 0.18f), Color.Transparent)),
+                    RoundedCornerShape(50)
+                )
+        )
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0x1A000000), Color(0xF0070A14)))))
         Column(
             Modifier
                 .align(Alignment.BottomStart)
@@ -224,6 +233,7 @@ fun HomeScreen(
                         PosterCard(
                             vod = Vod(h.siteKey, h.vodId, h.name, h.pic, "第 ${h.epIndex + 1} 集"),
                             width = if (tv) 132.dp else 112.dp,
+                            focusKey = "home:${h.vodId}",
                             onClick = { onOpenDetail(Vod(h.siteKey, h.vodId, h.name, h.pic, "")) }
                         )
                     }
@@ -280,10 +290,13 @@ private fun SiteCard(site: Site, modifier: Modifier, warning: Int, onClick: () -
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
-                Modifier.size(32.dp).background(Brand.copy(alpha = 0.14f), RoundedCornerShape(9.dp)),
+                Modifier.size(34.dp).background(
+                    Brush.linearGradient(listOf(Brand.copy(alpha = 0.28f), com.tvbox.os.ui.theme.Accent.copy(alpha = 0.18f))),
+                    RoundedCornerShape(10.dp)
+                ),
                 contentAlignment = Alignment.Center
             ) {
-                Text(site.name.take(1), color = Brand, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                Text(site.name.take(1), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
             }
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
@@ -297,7 +310,7 @@ private fun SiteCard(site: Site, modifier: Modifier, warning: Int, onClick: () -
                         append(if (site.type == 1) "JSON 采集" else "XML 采集")
                         if (warning > 0) append(" · 请求失败 ").append(warning).append(" 次")
                     },
-                    color = if (warning > 0) Color(0xFFE0B24A) else TextSub,
+                    color = if (warning > 0) com.tvbox.os.ui.theme.Warning else TextSub,
                     fontSize = 10.sp
                 )
             }

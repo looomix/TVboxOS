@@ -31,6 +31,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -38,6 +39,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -45,7 +48,6 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -56,6 +58,7 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.tvbox.os.data.Vod
 import com.tvbox.os.ui.theme.Accent
+import com.tvbox.os.util.UiMemory
 import com.tvbox.os.ui.theme.Brand
 import com.tvbox.os.ui.theme.Line
 import com.tvbox.os.ui.theme.Surface1
@@ -86,54 +89,36 @@ fun MediaCard(
     )
 }
 
-/** 与桌面图标同源的品牌标记：电视外框 + 播放三角 */
+/** 与桌面图标同源的品牌标记：圆角徽章 + 青蓝渐变播放三角 */
 @Composable
 fun BrandMark(size: Dp = 32.dp) {
     Box(
         Modifier
             .size(size)
             .background(
-                Brush.linearGradient(listOf(Color(0xFF3474F8), Color(0xFF7056FF))),
+                Brush.linearGradient(listOf(Brand, Color(0xFF2F5FE0))),
                 RoundedCornerShape(size * 0.28f)
             ),
         contentAlignment = Alignment.Center
     ) {
         Canvas(Modifier.fillMaxSize()) {
             val w = this.size.width
-            val stroke = w * 0.055f
-            val left = w * 0.14f
-            val right = w * 0.86f
-            val top = w * 0.24f
-            val bottom = w * 0.62f
+            // 玻璃卡片
             drawRoundRect(
-                color = Color.White,
-                topLeft = Offset(left, top),
-                size = Size(right - left, bottom - top),
-                cornerRadius = CornerRadius(w * 0.06f, w * 0.06f),
-                style = Stroke(width = stroke)
+                color = Color(0xFF10182B),
+                topLeft = Offset(w * 0.18f, w * 0.20f),
+                size = Size(w * 0.64f, w * 0.60f),
+                cornerRadius = CornerRadius(w * 0.14f, w * 0.14f)
             )
-            // 底座
-            drawRoundRect(
-                color = Color.White,
-                topLeft = Offset(w * 0.38f, w * 0.68f),
-                size = Size(w * 0.24f, w * 0.035f),
-                cornerRadius = CornerRadius(w * 0.02f, w * 0.02f)
-            )
-            drawRoundRect(
-                color = Color.White,
-                topLeft = Offset(w * 0.475f, w * 0.62f),
-                size = Size(w * 0.05f, w * 0.07f),
-                cornerRadius = CornerRadius(w * 0.012f, w * 0.012f)
-            )
-            // 播放三角
-            val cx = w * 0.5f
-            val cy = (top + bottom) / 2
+            // 播放三角（青绿到蓝）
+            val cx = w * 0.50f
+            val cy = w * 0.49f
             val tw = w * 0.22f
             val th = w * 0.26f
             val path = Path().apply {
-                moveTo(cx - tw / 2, cy - th / 2)
-                lineTo(cx - tw / 2, cy + th / 2)
-                lineTo(cx + tw / 2, cy)
+                moveTo(cx - tw * 0.42f, cy - th / 2)
+                lineTo(cx - tw * 0.42f, cy + th / 2)
+                lineTo(cx + tw * 0.58f, cy)
                 close()
             }
             drawPath(path, color = Accent)
@@ -142,14 +127,32 @@ fun BrandMark(size: Dp = 32.dp) {
 }
 
 @Composable
-fun PosterCard(vod: Vod, width: Dp = 140.dp, source: String? = null, onClick: () -> Unit) {
+fun PosterCard(
+    vod: Vod,
+    width: Dp = 140.dp,
+    source: String? = null,
+    focusKey: String? = null,
+    onClick: () -> Unit
+) {
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(if (focused && !Perf.reduceMotion) 1.04f else 1f, tween(140))
+    val requester = remember { FocusRequester() }
+    LaunchedEffect(focusKey) {
+        // 只在返回该页面时请求一次，避免重组时反复抢焦点
+        if (focusKey != null && UiMemory.focus("last") == focusKey) {
+            runCatching { requester.requestFocus() }
+            UiMemory.saveFocus("last", "")
+        }
+    }
     Column(
         Modifier
+            .focusRequester(requester)
+            .onFocusChanged {
+                focused = it.isFocused
+                if (it.isFocused && focusKey != null) UiMemory.saveFocus("last", focusKey)
+            }
             .width(width)
             .graphicsLayer { scaleX = scale; scaleY = scale }
-            .onFocusChanged { focused = it.isFocused }
             .clip(RoundedCornerShape(12.dp))
             .background(if (focused) Surface2 else Surface1)
             .border(if (focused) 2.dp else 1.dp, if (focused) Brand else Line, RoundedCornerShape(12.dp))

@@ -1,54 +1,117 @@
 package com.tvbox.os.util
 
-import android.net.Uri
 import fi.iki.elonen.NanoHTTPD
+import java.util.UUID
 
 /**
- * 局域网配置页：电视上开启后显示二维码，手机扫码打开网页填接口地址，电视端立刻生效。
- * 只监听本机、仅用于局域网，不对外提供服务。
+ * 局域网遥控 + 配置页：电视上开启后显示二维码，手机扫码后既可推送接口地址，
+ * 也可当遥控器（方向/确认/返回/数字选台）和搜索输入法。
+ * 仅监听局域网，随机 token + 5 分钟会话，降低同网段误触风险。
  */
 class LanConfigServer(port: Int = 8899) : NanoHTTPD(port) {
 
     var onSubmit: ((String) -> Unit)? = null
     var current: () -> String = { "" }
 
+    private val token: String = UUID.randomUUID().toString().replace("-", "").take(12)
+    private val startedAt = System.currentTimeMillis()
+
+    /** 二维码应指向的地址（带 token） */
+    fun qrUrl(ip: String): String = "http://$ip:$listeningPort/?t=$token"
+
+    private fun expired(): Boolean = System.currentTimeMillis() - startedAt > SESSION_MS
+
+    private fun valid(session: IHTTPSession): Boolean =
+        !expired() && session.parameters["t"]?.firstOrNull() == token
+
     override fun serve(session: IHTTPSession): Response {
         val uri = session.uri ?: "/"
-        val params: Map<String, List<String>> = session.parameters
-        if (uri == "/save") {
-            val url = params["url"]?.firstOrNull()?.trim().orEmpty()
-            if (url.startsWith("http")) {
-                onSubmit?.invoke(url)
-                return page("<p class='ok'>已发送给电视，请回到电视查看。</p>", "")
+        if (uri == "/ping") return newFixedLengthResponse(Response.Status.OK, "text/plain", "ok")
+        if (expired()) return page("<p class='err'>会话已过期，请在电视上重新打开二维码。</p>", "", "")
+
+        when (uri) {
+            "/save" -> {
+                if (!valid(session)) return forbidden()
+                val url = session.parameters["url"]?.firstOrNull()?.trim().orEmpty()
+                if (url.startsWith("https://") || url.startsWith("http://")) {
+                    onSubmit?.invoke(url)
+                    return page("<p class='ok'>已发送给电视，请回到电视查看。</p>", url, token)
+                }
+                return page("<p class='err'>地址要以 http(s) 开头。</p>", url, token)
             }
-            return page("<p class='err'>地址要以 http 开头。</p>", url)
+            "/cmd" -> {
+                if (!valid(session)) return forbidden()
+                val key = session.parameters["key"]?.firstOrNull().orEmpty()
+                if (key.isNotBlank()) RemoteBus.send("key:$key")
+                return newFixedLengthResponse(Response.Status.OK, "text/plain", "ok")
+            }
+            "/search" -> {
+                if (!valid(session)) return forbidden()
+                val kw = session.parameters["kw"]?.firstOrNull()?.trim().orEmpty()
+                if (kw.isNotBlank()) RemoteBus.send("search:$kw")
+                return page(
+                    if (kw.isBlank()) "<p class='err'>先输入片名。</p>" else "<p class='ok'>已发送「${escape(kw)}」到电视。</p>",
+                    "", token
+                )
+            }
+            else -> return page("", current(), token)
         }
-        if (uri == "/ping") {
-            return newFixedLengthResponse(Response.Status.OK, "text/plain", "ok")
-        }
-        return page("", current())
     }
 
-    private fun page(extra: String, value: String): Response {
+    private fun forbidden(): Response =
+        newFixedLengthResponse(Response.Status.FORBIDDEN, "text/plain", "invalid session")
+
+    private fun page(extra: String, value: String, token: String): Response {
+        val t = if (token.isBlank()) "" else "&t=$token"
+        val digits = (1..9).joinToString("") { "<button onclick=\"cmd('$it')\">$it</button>" } +
+            "<button onclick=\"cmd('0')\">0</button>"
         val html = """
 <!doctype html><html lang="zh"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>TVbox OS 配置</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>TVbox OS 遥控</title>
 <style>
-body{margin:0;background:#0b0d12;color:#edeff5;font-family:-apple-system,system-ui,sans-serif;padding:24px}
-h1{font-size:20px;margin:0 0 6px}p.sub{color:#9aa4b8;font-size:13px;margin:0 0 22px}
-input{width:100%;box-sizing:border-box;background:#141822;border:1px solid #262e3e;color:#edeff5;
-border-radius:10px;padding:14px;font-size:15px}
-button{margin-top:14px;width:100%;background:#2e7bff;color:#fff;border:0;border-radius:10px;padding:14px;font-size:16px}
+*{box-sizing:border-box}body{margin:0;background:#0b0d12;color:#edeff5;font-family:-apple-system,system-ui,sans-serif;padding:20px;max-width:520px;margin:0 auto}
+h1{font-size:20px;margin:0 0 4px}h2{font-size:14px;margin:24px 0 8px;color:#9aa4b8;font-weight:600}
+p.sub{color:#9aa4b8;font-size:13px;margin:0 0 18px}
+input{width:100%;background:#141822;border:1px solid #262e3e;color:#edeff5;border-radius:10px;padding:13px;font-size:15px}
+button{background:#1b2330;color:#edeff5;border:1px solid #2b3648;border-radius:10px;padding:12px;font-size:15px;cursor:pointer}
+button:active{background:#2e7bff}
+.primary{background:#2e7bff;border-color:#2e7bff;width:100%;margin-top:12px}
+.pad{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:8px}
+.pad button{min-height:52px;font-size:18px}
+.num{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.num button{min-height:44px;font-size:15px}
 .ok{color:#57c3a7;font-size:14px;margin-top:14px}.err{color:#ff6b6b;font-size:14px;margin-top:14px}
-.tip{color:#6c778c;font-size:12px;line-height:1.6;margin-top:26px}
+.tip{color:#6c778c;font-size:12px;line-height:1.6;margin-top:22px}
+hr{border:0;border-top:1px solid #202736;margin:22px 0}
 </style></head><body>
-<h1>TVbox OS 接口配置</h1><p class="sub">把 TVBox 单仓 / 多仓接口地址填进来，点一下就能推到电视。</p>
+<h1>TVbox OS 遥控</h1><p class="sub">手机与电视同一 WiFi。会话 5 分钟后自动失效。</p>
+$extra
+<h2>搜索片名（发到电视搜索框）</h2>
+<form method="get" action="/search" onsubmit="return kw.value.trim().length>0">
+<input type="hidden" name="t" value="$token">
+<input name="kw" placeholder="输入片名，点发送" autocomplete="off">
+<button class="primary" type="submit">发送到电视搜索</button>
+</form>
+<h2>遥控器</h2>
+<div class="pad">
+<button onclick="cmd('back')">返回</button><button onclick="cmd('up')">↑</button><button onclick="cmd('menu')">菜单</button>
+<button onclick="cmd('left')">←</button><button onclick="cmd('ok')">OK</button><button onclick="cmd('right')">→</button>
+<button onclick="cmd('prev')">上一个</button><button onclick="cmd('down')">↓</button><button onclick="cmd('next')">下一个</button>
+</div>
+<h2>数字选台 / 集数</h2>
+<div class="num">$digits</div>
+<hr>
+<h2>推送接口地址</h2>
 <form method="get" action="/save">
+<input type="hidden" name="t" value="$token">
 <input name="url" placeholder="https://example.com/tvbox.json" value="${escape(value)}">
-<button type="submit">推送到电视</button>
-</form>$extra
-<p class="tip">提示：只能填 JSON 接口地址，不是 m3u 直播源。<br>直播源请在电视的“设置 - 直播源”里单独添加。</p>
+<button class="primary" type="submit">推送到电视</button>
+</form>
+<p class="tip">遥控器在播放器/搜索页生效；接口地址在任何页面都可推送。</p>
+<script>
+function cmd(k){fetch('/cmd?key='+encodeURIComponent(k)+'$t').catch(function(){})}
+</script>
 </body></html>
 """.trimIndent()
         return newFixedLengthResponse(Response.Status.OK, "text/html; charset=utf-8", html)
@@ -59,4 +122,9 @@ button{margin-top:14px;width:100%;background:#2e7bff;color:#fff;border:0;border-
         .replace("<", "&lt;")
         .replace(">", "&gt;")
         .replace("\"", "&quot;")
+        .replace("'", "&#39;")
+
+    private companion object {
+        const val SESSION_MS = 5 * 60 * 1000L
+    }
 }

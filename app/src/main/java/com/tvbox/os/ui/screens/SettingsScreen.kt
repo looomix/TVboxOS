@@ -450,9 +450,9 @@ private fun SitesDialog(config: AppConfig, onDismiss: () -> Unit) {
 @Composable
 private fun LanDialog(current: String, onSubmit: (String) -> Unit, onDismiss: () -> Unit) {
     val ip = remember { localIpAddress() }
-    val url = if (ip != null) "http://$ip:8899" else ""
-    val qr = remember(url) { if (url.isBlank()) null else Qr.bitmap(url, 480) }
     val server = remember { LanConfigServer() }
+    val url = if (ip != null) server.qrUrl(ip) else ""
+    val qr = remember(url) { if (url.isBlank()) null else Qr.bitmap(url, 480) }
 
     DisposableEffect(Unit) {
         server.onSubmit = { onSubmit(it) }
@@ -475,7 +475,7 @@ private fun LanDialog(current: String, onSubmit: (String) -> Unit, onDismiss: ()
                     )
                     Text(url, color = TextMain, fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp))
                     Text(
-                        "手机和电视连同一个 WiFi，扫码打开网页，填接口地址即可。",
+                        "手机和电视连同一个 WiFi，扫码后可当遥控器、远程输入搜索词、推送接口地址。会话 5 分钟有效。",
                         color = TextSub, fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp)
                     )
                 } else {

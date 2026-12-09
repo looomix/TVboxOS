@@ -2,9 +2,6 @@ package com.tvbox.os.data
 
 import android.content.Context
 import android.content.SharedPreferences
-import com.tvbox.os.data.HistoryItem
-import com.tvbox.os.data.LiveChannel
-import com.tvbox.os.data.Vod
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File

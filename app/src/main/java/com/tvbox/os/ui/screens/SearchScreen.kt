@@ -19,6 +19,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -56,10 +57,11 @@ import kotlinx.coroutines.withContext
 fun SearchScreen(
     sites: List<Site>,
     tv: Boolean,
+    initialKeyword: String = "",
     onBack: () -> Unit,
     onOpenDetail: (Vod) -> Unit
 ) {
-    var keyword by remember { mutableStateOf("") }
+    var keyword by remember { mutableStateOf(initialKeyword) }
     var results by remember { mutableStateOf<List<SearchMerge.Merged>>(emptyList()) }
     var searching by remember { mutableStateOf(false) }
     var searched by remember { mutableStateOf(false) }
@@ -86,6 +88,10 @@ fun SearchScreen(
             results = SearchMerge.merge(hits, kw, 300)
             searching = false
         }
+    }
+
+    LaunchedEffect(initialKeyword) {
+        if (initialKeyword.isNotBlank() && keyword == initialKeyword) doSearch()
     }
 
     Column(Modifier.fillMaxSize()) {
@@ -137,7 +143,8 @@ fun SearchScreen(
                         PosterCard(
                             vod = item.vod,
                             width = if (tv) 150.dp else 132.dp,
-                            source = item.sourceLabel
+                            source = item.sourceLabel,
+                            focusKey = "search:${item.vod.id}"
                         ) { onOpenDetail(item.vod) }
                     }
                 }

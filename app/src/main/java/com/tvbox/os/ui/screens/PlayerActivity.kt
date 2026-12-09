@@ -1,7 +1,11 @@
 package com.tvbox.os.ui.screens
 
 import android.app.Activity
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.res.Configuration
 import android.graphics.Color as AndroidColor
 import android.os.Build
@@ -18,8 +22,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -53,6 +58,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
@@ -72,12 +78,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.session.MediaSession
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.tvbox.os.data.CmsApi
@@ -100,6 +110,7 @@ import com.tvbox.os.ui.theme.Surface2
 import com.tvbox.os.ui.theme.TextMain
 import com.tvbox.os.ui.theme.TextSub
 import com.tvbox.os.ui.theme.TVBoxTheme
+import com.tvbox.os.util.RemoteBus
 import com.tvbox.os.util.formatDuration
 import com.tvbox.os.util.isTvUi
 import kotlinx.coroutines.Dispatchers
@@ -231,7 +242,39 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
         ExoPlayer.Builder(ctx)
             .setMediaSourceFactory(DefaultMediaSourceFactory(ds))
             .setLoadControl(PlayerTuning.loadControl(lowLatency))
+            // 音频焦点：来电/耳机断开/其他应用播放时自动暂停与恢复
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(C.USAGE_MEDIA)
+                    .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+                    .build(),
+                true
+            )
             .build()
+    }
+
+    // MediaSession：系统媒体通知、蓝牙/耳机按键、语音助手与电视输入源切换都通过它控制播放
+    val session = remember(player) {
+        val pi = PendingIntent.getActivity(
+            ctx, 0, Intent(ctx, PlayerActivity::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        MediaSession.Builder(ctx, player)
+            .setId("com.tvbox.os.player")
+            .setSessionActivity(pi)
+            .build()
+    }
+    DisposableEffect(session) { onDispose { session.release() } }
+
+    // 熄屏时暂停，避免电视关屏后仍在后台解码耗电
+    DisposableEffect(player) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                if (player.isPlaying) player.pause()
+            }
+        }
+        runCatching { ctx.registerReceiver(receiver, IntentFilter(Intent.ACTION_SCREEN_OFF)) }
+        onDispose { runCatching { ctx.unregisterReceiver(receiver) } }
     }
 
     fun loadEpisode(li: Int, ei: Int) {
@@ -465,7 +508,17 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
     LaunchedEffect(playUrl, retryTick) {
         val url = playUrl ?: return@LaunchedEffect
         runCatching {
-            player.setMediaItem(MediaItem.fromUri(url))
+            val subtitle = if (mode == "live") {
+                channels.getOrNull(channelIndex)?.group.orEmpty()
+            } else {
+                "第 ${epIndex + 1} 集 · ${lines.getOrNull(lineIndex)?.name.orEmpty()}"
+            }
+            val metadata = MediaMetadata.Builder()
+                .setTitle(title.ifBlank { "正在播放" })
+                .setSubtitle(subtitle.ifBlank { null })
+                .setArtworkUri(if (picUrl.isNotBlank()) android.net.Uri.parse(picUrl) else null)
+                .build()
+            player.setMediaItem(MediaItem.Builder().setUri(url).setMediaMetadata(metadata).build())
             player.setPlaybackSpeed(speed)
             player.prepare()
             player.playWhenReady = true
@@ -594,6 +647,51 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
     }
     var startPos by remember { mutableStateOf(0L) }
     var dragAcc by remember { mutableStateOf(0f) }
+    // 手机手势状态：亮度 -1 表示跟随系统；锁定时只响应单击解锁
+    var bright by remember { mutableStateOf(-1f) }
+    var volumeGesture by remember { mutableStateOf(1f) }
+    var gestureHint by remember { mutableStateOf<String?>(null) }
+    var locked by remember { mutableStateOf(false) }
+    var zoom by remember { mutableStateOf(1f) }
+
+    fun applyBrightness(v: Float) {
+        val a = ctx as? Activity ?: return
+        val lp = a.window.attributes
+        lp.screenBrightness = v.coerceIn(0.01f, 1f)
+        a.window.attributes = lp
+        bright = v.coerceIn(0.01f, 1f)
+    }
+
+    LaunchedEffect(gestureHint) {
+        if (gestureHint != null) {
+            delay(1200)
+            gestureHint = null
+        }
+    }
+
+    // 手机遥控：把网页按钮映射成与遥控器一致的播放器动作
+    val remoteHandler = remember { mutableStateOf<(String) -> Unit>({}) }
+    remoteHandler.value = { cmd ->
+        when (cmd) {
+            "up" -> if (mode == "live") switchChannel(-1) else prevEpisode()
+            "down" -> if (mode == "live") switchChannel(1) else nextEpisode()
+            "left" -> seekBy(-10_000)
+            "right" -> seekBy(10_000)
+            "ok" -> { if (player.isPlaying) player.pause() else player.play(); controls = true }
+            "menu" -> controls = !controls
+            "back" -> (ctx as? Activity)?.finish()
+            "prev" -> if (mode == "live") switchChannel(-1) else prevEpisode()
+            "next" -> if (mode == "live") switchChannel(1) else nextEpisode()
+            else -> cmd.toIntOrNull()?.let { if (mode == "live") jumpChannel(it) }
+        }
+    }
+    DisposableEffect(Unit) {
+        val handler: (String) -> Unit = { msg ->
+            if (msg.startsWith("key:")) remoteHandler.value(msg.removePrefix("key:"))
+        }
+        RemoteBus.register(handler)
+        onDispose { RemoteBus.unregister(handler) }
+    }
 
     Box(
         Modifier
@@ -601,33 +699,70 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
             .background(Color.Black)
             .focusRequester(focus)
             .focusable()
-            .pointerInput(mode) {
+            .pointerInput(mode, locked) {
                 detectTapGestures(
-                    onTap = { controls = !controls },
+                    onTap = {
+                        if (locked) gestureHint = "已锁定 · 长按解锁" else controls = !controls
+                    },
                     onDoubleTap = { offset ->
-                        if (mode == "vod") seekBy(if (offset.x < size.width / 2) -10_000 else 10_000)
+                        if (!locked && mode == "vod") seekBy(if (offset.x < size.width / 2) -10_000 else 10_000)
+                    },
+                    onLongPress = {
+                        locked = !locked
+                        controls = true
+                        gestureHint = if (locked) "触控已锁定 · 长按解锁" else "触控已解锁"
                     }
                 )
             }
-            .pointerInput(mode) {
-                if (mode != "vod") return@pointerInput
-                detectHorizontalDragGestures(
+            .pointerInput(mode, locked) {
+                if (locked) return@pointerInput
+                var axis = 0 // 0 待定 1 横向进度 2 纵向亮度/音量
+                detectDragGestures(
                     onDragStart = {
                         startPos = player.currentPosition
                         dragAcc = 0f
+                        axis = 0
                         controls = true
                     },
                     onDragEnd = {
-                        dragTarget?.let { player.seekTo(it) }
+                        if (axis == 1) dragTarget?.let { player.seekTo(it) }
                         dragTarget = null
                     },
                     onDragCancel = { dragTarget = null }
                 ) { change, amount ->
                     change.consume()
-                    if (player.duration <= 0) return@detectHorizontalDragGestures
-                    dragAcc += amount
-                    val delta = (dragAcc / size.width) * player.duration
-                    dragTarget = (startPos + delta.toLong()).coerceIn(0, player.duration)
+                    if (axis == 0) {
+                        axis = if (kotlin.math.abs(amount.x) >= kotlin.math.abs(amount.y)) 1 else 2
+                    }
+                    when {
+                        axis == 1 && mode == "vod" -> {
+                            if (player.duration <= 0) return@detectDragGestures
+                            dragAcc += amount.x
+                            val delta = (dragAcc / size.width) * player.duration
+                            dragTarget = (startPos + delta.toLong()).coerceIn(0, player.duration)
+                        }
+                        axis == 2 -> {
+                            val ratio = -amount.y / size.height
+                            if (change.position.x < size.width / 2) {
+                                val next = (if (bright < 0) 0.5f else bright) + ratio
+                                applyBrightness(next)
+                                gestureHint = "亮度 ${(bright * 100).toInt()}%"
+                            } else {
+                                volumeGesture = (volumeGesture + ratio).coerceIn(0f, 1f)
+                                player.volume = volumeGesture
+                                gestureHint = "音量 ${(volumeGesture * 100).toInt()}%"
+                            }
+                        }
+                    }
+                }
+            }
+            .pointerInput(locked) {
+                if (locked) return@pointerInput
+                detectTransformGestures { _, _, zoomChange, _ ->
+                    if (zoomChange > 1f) {
+                        zoom = (zoom * zoomChange).coerceIn(1f, 2.5f)
+                        gestureHint = "缩放 ${String.format(Locale.US, "%.1f", zoom)}x"
+                    }
                 }
             }
             .onKeyEvent { e ->
@@ -706,8 +841,23 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                     else -> AspectRatioFrameLayout.RESIZE_MODE_FIT
                 }
             },
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier.fillMaxSize().graphicsLayer {
+                scaleX = zoom; scaleY = zoom
+            }
         )
+
+        // 手势提示 / 锁定状态
+        if (gestureHint != null || locked) {
+            Box(
+                Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 56.dp)
+                    .background(Color(0xC4000000), RoundedCornerShape(20.dp))
+                    .padding(horizontal = 14.dp, vertical = 7.dp)
+            ) {
+                Text(gestureHint ?: "触控已锁定", color = TextMain, fontSize = 12.sp)
+            }
+        }
 
         // 拖动进度时的浮层
         dragTarget?.let { target ->

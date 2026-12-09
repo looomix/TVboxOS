@@ -116,7 +116,11 @@ fun MineScreen(tv: Boolean, onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> U
                     modifier = Modifier.fillMaxSize()
                 ) {
                     gridItems(shownFavs, key = { i, _ -> "f$i" }) { _, vod ->
-                        PosterCard(vod, width = if (tv) 140.dp else 104.dp) { onOpenDetail(vod) }
+                        PosterCard(
+                            vod,
+                            width = if (tv) 140.dp else 104.dp,
+                            focusKey = "fav:${vod.id}"
+                        ) { onOpenDetail(vod) }
                     }
                 }
                 history.isEmpty() ->

@@ -9,17 +9,19 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
-val Bg = Color(0xFF07090D)
-val Surface1 = Color(0xFF10141C)
-val Surface2 = Color(0xFF171C26)
-val Surface3 = Color(0xFF1E2430)
-val Line = Color(0xFF232B38)
-val Brand = Color(0xFF3E7BFA)
-val BrandSoft = Color(0x333E7BFA)
-val Accent = Color(0xFF22C3A6)
-val TextMain = Color(0xFFF2F5FA)
-val TextSub = Color(0xFF98A3B8)
-val Danger = Color(0xFFFF6B6B)
+/** 与桌面图标同源的深蓝紫 + 青绿配色体系 */
+val Bg = Color(0xFF070A14)
+val Surface1 = Color(0xFF0F1626)
+val Surface2 = Color(0xFF182239)
+val Surface3 = Color(0xFF222E49)
+val Line = Color(0xFF2A3956)
+val Brand = Color(0xFF4A82FF)
+val BrandSoft = Color(0x334A82FF)
+val Accent = Color(0xFF2DD4BF)
+val TextMain = Color(0xFFF5F7FC)
+val TextSub = Color(0xFF9AA8C2)
+val Danger = Color(0xFFFF6B7A)
+val Warning = Color(0xFFE8B45A)
 
 private val scheme = darkColorScheme(
     primary = Brand,

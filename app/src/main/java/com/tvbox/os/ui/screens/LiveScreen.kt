@@ -72,7 +72,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private val Warn = Color(0xFFE0B24A)
+private val Warn = com.tvbox.os.ui.theme.Warning
 
 @Composable
 fun LiveScreen(config: AppConfig, tv: Boolean, onSettings: () -> Unit) {
