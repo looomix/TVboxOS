@@ -66,7 +66,7 @@ import com.tvbox.os.util.isTvUi
 import kotlinx.coroutines.delay
 
 sealed interface Dest {
-    data class Browse(val siteKey: String, val typeId: String, val typeName: String) : Dest
+    data class Browse(val siteKey: String) : Dest
     data class Detail(val siteKey: String, val vodId: String) : Dest
     data object Search : Dest
     data object Settings : Dest
@@ -125,7 +125,7 @@ private fun MainShell(ctx: Context, tv: Boolean, config: AppConfig) {
     BackHandler(enabled = stack.isNotEmpty()) { stack = stack.dropLast(1) }
 
     fun openSite(site: Site) {
-        stack = stack + Dest.Browse(site.key, "", "")
+        stack = stack + Dest.Browse(site.key)
     }
 
     fun openDetail(vod: Vod) {
@@ -162,8 +162,6 @@ private fun MainShell(ctx: Context, tv: Boolean, config: AppConfig) {
             }
             is Dest.Browse -> BrowseScreen(
                 site = Repo.siteByKey(current.siteKey),
-                initialTypeId = current.typeId,
-                initialTypeName = current.typeName,
                 tv = tv,
                 onBack = { stack = stack.dropLast(1) },
                 onOpenDetail = ::openDetail

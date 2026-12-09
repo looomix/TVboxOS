@@ -51,8 +51,6 @@ import kotlinx.coroutines.launch
 @Composable
 fun BrowseScreen(
     site: Site?,
-    initialTypeId: String,
-    initialTypeName: String,
     tv: Boolean,
     onBack: () -> Unit,
     onOpenDetail: (Vod) -> Unit
@@ -66,7 +64,7 @@ fun BrowseScreen(
     }
 
     var categories by remember(site.key) { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
-    var selected by remember(site.key) { mutableStateOf(initialTypeId to initialTypeName.ifBlank { "全部" }) }
+    var selected by remember(site.key) { mutableStateOf("" to "全部") }
     var list by remember(site.key) { mutableStateOf<List<Vod>>(emptyList()) }
     var page by remember(site.key) { mutableStateOf(1) }
     var pageCount by remember(site.key) { mutableStateOf(1) }
