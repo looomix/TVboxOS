@@ -41,6 +41,31 @@ class ConfigRepoTest {
     }
 
     @Test
+    fun `丢弃没有 http 地址的站点`() {
+        val json = """
+        {"sites":[
+          {"key":"ok","name":"正常","type":1,"api":"https://a/api.php"},
+          {"key":"ftp","name":"坏地址","type":1,"api":"ftp://a/api.php"},
+          {"key":"empty","name":"空地址","type":0},
+          {"key":"spider","name":"爬虫","type":3,"api":"csp_X"}
+        ]}
+        """.trimIndent()
+        val cfg = ConfigRepo.parse(JSONObject(json))
+        assertEquals(2, cfg.sites.size)
+        assertEquals(1, cfg.playableSites.size)
+        assertEquals("ok", cfg.playableSites[0].key)
+        assertEquals(1, cfg.unsupportedCount)
+    }
+
+    @Test
+    fun `可播站点必须带 http 地址`() {
+        val cfg = ConfigRepo.parse(JSONObject(single))
+        val json = ConfigRepo.toJson(cfg)
+        val back = ConfigRepo.parse(JSONObject(json))
+        back.playableSites.forEach { assertTrue(it.api.startsWith("http")) }
+    }
+
+    @Test
     fun `序列化后可再解析`() {
         val cfg = ConfigRepo.parse(JSONObject(single))
         val json = ConfigRepo.toJson(cfg)

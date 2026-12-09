@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -39,6 +40,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.tvbox.os.BuildConfig
 import com.tvbox.os.data.AppConfig
 import com.tvbox.os.data.Epg
 import com.tvbox.os.data.Repo
@@ -55,6 +57,7 @@ import com.tvbox.os.ui.theme.Surface1
 import com.tvbox.os.ui.theme.Surface2
 import com.tvbox.os.ui.theme.TextMain
 import com.tvbox.os.ui.theme.TextSub
+import com.tvbox.os.util.Crash
 import com.tvbox.os.util.LanConfigServer
 import com.tvbox.os.util.Qr
 import com.tvbox.os.util.deviceName
@@ -111,6 +114,9 @@ fun SettingsScreen(config: AppConfig, onBack: () -> Unit, onReload: () -> Unit) 
     var busy by remember { mutableStateOf(false) }
     var showLan by remember { mutableStateOf(false) }
     var cacheText by remember { mutableStateOf("占用 ${"%.1f".format(Store.cacheSize() / 1024f / 1024f)} MB") }
+    val ctx = LocalContext.current
+    var crashText by remember { mutableStateOf(Crash.read(ctx)) }
+    var showCrash by remember { mutableStateOf(false) }
 
     fun say(text: String, ok: Boolean = true) {
         msg = text
@@ -234,6 +240,34 @@ fun SettingsScreen(config: AppConfig, onBack: () -> Unit, onReload: () -> Unit) 
                 }
             }
 
+            Panel("运行状态") {
+                val failures = Store.siteFailures()
+                if (failures.isEmpty()) {
+                    Text("本次运行没有站点请求失败。", color = TextSub, fontSize = 12.sp)
+                } else {
+                    Text(
+                        "有 ${failures.size} 个站点请求失败，优先换源或稍后重试：",
+                        color = TextMain, fontSize = 12.sp
+                    )
+                    failures.entries.sortedByDescending { it.value }.take(6).forEach { (key, count) ->
+                        Text(
+                            "$key · $count 次",
+                            color = TextSub, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp)
+                        )
+                    }
+                }
+                Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButtonSmall("清除失败记录") {
+                        Store.clearSiteFailures()
+                        say("已清除")
+                    }
+                    if (crashText != null) {
+                        TextButtonSmall("查看上次异常") { showCrash = true }
+                    }
+                }
+                Hint("异常只存在本机 files/last_crash.txt，不会上传。")
+            }
+
             Panel("存储") {
                 Text(cacheText, color = TextSub, fontSize = 12.sp)
                 Row(Modifier.padding(top = 12.dp)) {
@@ -247,7 +281,7 @@ fun SettingsScreen(config: AppConfig, onBack: () -> Unit, onReload: () -> Unit) 
 
             Panel("关于") {
                 Text(
-                    "TVbox OS 1.1.0 · 开源（MIT）",
+                    "TVbox OS ${BuildConfig.VERSION_NAME} · 开源（MIT）",
                     color = TextMain, fontSize = 13.sp, fontWeight = FontWeight.SemiBold
                 )
                 Hint(
@@ -272,6 +306,29 @@ fun SettingsScreen(config: AppConfig, onBack: () -> Unit, onReload: () -> Unit) 
                 Text(it, color = if (msgOk) TextMain else Danger, fontSize = 12.sp)
             }
         }
+    }
+
+    if (showCrash) {
+        AlertDialog(
+            onDismissRequest = { showCrash = false },
+            confirmButton = {
+                TextButton(onClick = { showCrash = false }) { Text("关闭") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    Crash.clear(ctx)
+                    crashText = null
+                    showCrash = false
+                }) { Text("清除记录") }
+            },
+            title = { Text("上次异常", color = TextMain) },
+            text = {
+                Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+                    Text(crashText.orEmpty(), color = TextSub, fontSize = 11.sp, lineHeight = 16.sp)
+                }
+            },
+            containerColor = Surface1
+        )
     }
 
     if (showLan) {
@@ -350,10 +407,7 @@ fun OnboardingScreen(tv: Boolean) {
             if (tv) Modifier.width(680.dp)
             else Modifier.fillMaxWidth().padding(22.dp)
         ) {
-            Box(
-                Modifier.size(46.dp).background(Brand.copy(alpha = 0.15f), RoundedCornerShape(13.dp)),
-                contentAlignment = Alignment.Center
-            ) { Text("TV", color = Brand, fontSize = 16.sp, fontWeight = FontWeight.Bold) }
+            com.tvbox.os.ui.BrandMark(46.dp)
             Spacer(Modifier.height(16.dp))
             Text("TVbox OS", color = TextMain, fontSize = 26.sp, fontWeight = FontWeight.Bold)
             Text(

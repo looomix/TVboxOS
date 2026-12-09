@@ -54,12 +54,6 @@ object Epg {
         return currentTitle(list, System.currentTimeMillis())
     }
 
-    fun next(channel: LiveChannel): String {
-        val list = lookup(channel) ?: return ""
-        val t = System.currentTimeMillis()
-        return list.firstOrNull { it.start > t }?.title ?: ""
-    }
-
     /** 纯函数，便于测试 */
     fun currentTitle(list: List<Programme>, time: Long): String =
         list.firstOrNull { time in it.start..it.stop }?.title ?: ""

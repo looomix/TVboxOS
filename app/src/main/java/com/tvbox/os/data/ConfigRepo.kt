@@ -1,5 +1,11 @@
 package com.tvbox.os.data
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -9,10 +15,14 @@ import org.json.JSONObject
  */
 object ConfigRepo {
 
+    /** 单个子仓的超时：首页不能等，8 秒拿不到就先跳过 */
+    private const val SUB_TIMEOUT_MS = 8000L
+
     suspend fun load(
-        url: String
-    ): AppConfig = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-        val text = Repo.net.get(url)
+        url: String,
+        timeoutSec: Long = 12
+    ): AppConfig = withContext(Dispatchers.IO) {
+        val text = Repo.net.get(url, timeoutSec = timeoutSec)
         val root = JSONObject(text)
         val urlsArr = root.optJSONArray("urls")
         if (urlsArr != null && urlsArr.length() > 0) {
@@ -22,11 +32,16 @@ object ConfigRepo {
             val parses = mutableListOf<ParseBean>()
             var wallpaper = ""
             var spider = ""
-            for (i in 0 until minOf(urlsArr.length(), 12)) {
-                val entry = urlsArr.optJSONObject(i) ?: continue
-                val u = entry.optString("url")
-                if (!u.startsWith("http")) continue
-                val sub = runCatching { loadSingle(u) }.getOrNull() ?: continue
+            // 多仓并行拉取：串行十来个仓会把首屏拖到十几秒
+            val subs = coroutineScope {
+                (0 until minOf(urlsArr.length(), 12)).mapNotNull { i ->
+                    val u = urlsArr.optJSONObject(i)?.optString("url").orEmpty()
+                    if (!u.startsWith("http")) null else async(Dispatchers.IO) {
+                        withTimeoutOrNull(SUB_TIMEOUT_MS) { runCatching { loadSingle(u) }.getOrNull() }
+                    }
+                }.awaitAll()
+            }
+            subs.filterNotNull().forEach { sub ->
                 sites += sub.sites
                 lives += sub.lives
                 parses += sub.parses
@@ -51,6 +66,12 @@ object ConfigRepo {
         return parse(root)
     }
 
+    /** 只收 http(s) 且字段完整的站点，脏数据直接丢掉，避免点进去必然空屏 */
+    private fun validApi(raw: String): Boolean {
+        val u = raw.trim()
+        return u.startsWith("https://") || u.startsWith("http://")
+    }
+
     fun parse(root: JSONObject): AppConfig {
         val sites = mutableListOf<Site>()
         root.optJSONArray("sites")?.let { arr ->
@@ -59,12 +80,14 @@ object ConfigRepo {
                 val key = o.optString("key").ifBlank { "site_$i" }
                 val api = o.optString("api")
                 val name = o.optString("name").ifBlank { key }
-                if (api.isBlank() && o.optInt("type") != 3) continue
+                val type = o.optInt("type", 0)
+                // 只收自己能播的站点：CMS 必须给 http 地址，爬虫站交给「不支持」提示
+                if (type != 3 && !validApi(api)) continue
                 sites += Site(
                     key = key,
                     name = name,
-                    type = o.optInt("type", 0),
-                    api = api,
+                    type = type,
+                    api = api.trim(),
                     searchable = o.optInt("searchable", 1) == 1,
                     quickSearch = o.optInt("quickSearch", 0) == 1,
                     ext = o.optString("ext")

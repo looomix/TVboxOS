@@ -30,21 +30,35 @@ object Repo {
         _loading.value = true
         _error.value = null
         try {
-            val cfg = ConfigRepo.load(url)
+            // 首屏最多等 12 秒，超时就回落到上次缓存
+            val cfg = ConfigRepo.load(url, timeoutSec = 12)
             if (cfg.playableSites.isEmpty() && cfg.lives.isEmpty()) {
-                _error.value = "接口里没有可用的站点或直播源"
+                if (!useCache("接口里没有可用的站点或直播源")) _error.value = "接口里没有可用的站点或直播源"
                 _loading.value = false
-                return@withContext false
+                return@withContext _config.value != null
             }
             _config.value = cfg
             Store.configCache = ConfigRepo.toJson(cfg)
             _loading.value = false
             true
         } catch (e: Exception) {
-            _error.value = e.message ?: "配置加载失败"
+            val reason = e.message ?: "配置加载失败"
+            val ok = useCache(reason)
+            if (!ok) _error.value = reason
             _loading.value = false
-            false
+            ok
         }
+    }
+
+    /** 拉取失败时用上次缓存顶上，并保留错误提示，避免直接空白 */
+    private fun useCache(reason: String): Boolean {
+        val cache = Store.configCache
+        if (cache.isBlank()) return false
+        val cfg = runCatching { ConfigRepo.parse(JSONObject(cache)) }.getOrNull() ?: return false
+        if (cfg.playableSites.isEmpty() && cfg.lives.isEmpty()) return false
+        _config.value = cfg
+        _error.value = "$reason（已使用上次缓存）"
+        return true
     }
 
     suspend fun loadFromUrl(url: String): Boolean {
@@ -56,8 +70,9 @@ object Repo {
     fun loadFromText(text: String): String? {
         return try {
             val cfg = ConfigRepo.parseText(text)
-            if (cfg.playableSites.isEmpty() && cfg.lives.isEmpty()) return "配置里没有站点"
+            if (cfg.playableSites.isEmpty() && cfg.lives.isEmpty()) return "配置里没有可用的站点或直播源"
             _config.value = cfg
+            Store.configCache = ConfigRepo.toJson(cfg)
             null
         } catch (e: Exception) {
             e.message ?: "解析失败"

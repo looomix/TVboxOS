@@ -120,8 +120,10 @@ private fun PlayerScreen(intent: Intent) {
     var loading by remember { mutableStateOf(true) }
     var err by remember { mutableStateOf<String?>(null) }
     var controls by remember { mutableStateOf(true) }
-    var speed by remember { mutableStateOf(1f) }
-    var aspect by remember { mutableStateOf(0) }
+    var speed by remember { mutableStateOf(Store.speed.takeIf { it in SPEEDS } ?: 1f) }
+    var aspect by remember { mutableStateOf(Store.aspect.coerceIn(0, ASPECT_LABELS.size - 1)) }
+    var retryTick by remember { mutableStateOf(0) }
+    var autoRetry by remember { mutableStateOf(0) }
     var position by remember { mutableStateOf(0L) }
     var duration by remember { mutableStateOf(0L) }
     var isPlaying by remember { mutableStateOf(false) }
@@ -151,10 +153,12 @@ private fun PlayerScreen(intent: Intent) {
 
     fun nextEpisode() {
         val line = lines.getOrNull(lineIndex) ?: return
+        autoRetry = 0
         if (epIndex + 1 < line.episodes.size) loadEpisode(lineIndex, epIndex + 1) else err = "已经是最后一集"
     }
 
     fun prevEpisode() {
+        autoRetry = 0
         if (epIndex > 0) loadEpisode(lineIndex, epIndex - 1)
     }
 
@@ -162,6 +166,7 @@ private fun PlayerScreen(intent: Intent) {
         if (channels.isEmpty()) return
         val next = (channelIndex + delta + channels.size) % channels.size
         channelIndex = next
+        autoRetry = 0
         title = channels[next].name
         rawUrl = channels[next].url
         playUrl = null
@@ -189,9 +194,14 @@ private fun PlayerScreen(intent: Intent) {
                     loading = false
                     if (mode == "vod" && !resumed) {
                         resumed = true
-                        val saved = Store.history()
-                            .firstOrNull { it.vodId == intent.getStringExtra("vodId") }?.position ?: 0L
-                        if (saved > 0 && saved < duration - 5000) player.seekTo(saved)
+                        val siteKey = intent.getStringExtra("siteKey").orEmpty()
+                        val vodId = intent.getStringExtra("vodId").orEmpty()
+                        val saved = Store.history().firstOrNull { it.siteKey == siteKey && it.vodId == vodId }
+                        if (saved != null && saved.lineIndex == lineIndex && saved.epIndex == epIndex &&
+                            saved.position > 1000 && saved.position < duration - 5000
+                        ) {
+                            player.seekTo(saved.position)
+                        }
                     }
                 }
                 if (playbackState == Player.STATE_BUFFERING) loading = true
@@ -199,6 +209,16 @@ private fun PlayerScreen(intent: Intent) {
 
             override fun onPlayerError(error: PlaybackException) {
                 loading = false
+                // 同集换下一条线路再试，最多两次；仍失败才把错误交给用户
+                if (mode == "vod" && autoRetry < 2 && lines.size > 1) {
+                    val next = (lineIndex + 1) % lines.size
+                    if (next != lineIndex && lines[next].episodes.isNotEmpty()) {
+                        autoRetry += 1
+                        err = null
+                        loadEpisode(next, epIndex.coerceAtMost(lines[next].episodes.size - 1))
+                        return
+                    }
+                }
                 err = "播放失败：${error.errorCodeName}"
             }
         }
@@ -247,10 +267,11 @@ private fun PlayerScreen(intent: Intent) {
         playUrl = real
     }
 
-    LaunchedEffect(playUrl) {
+    LaunchedEffect(playUrl, retryTick) {
         val url = playUrl ?: return@LaunchedEffect
         runCatching {
             player.setMediaItem(MediaItem.fromUri(url))
+            player.setPlaybackSpeed(speed)
             player.prepare()
             player.playWhenReady = true
         }.onFailure { err = it.message }
@@ -301,6 +322,7 @@ private fun PlayerScreen(intent: Intent) {
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
     var startPos by remember { mutableStateOf(0L) }
+    var lastSeekAt by remember { mutableStateOf(0L) }
     var dragAcc by remember { mutableStateOf(0f) }
 
     Box(
@@ -340,14 +362,24 @@ private fun PlayerScreen(intent: Intent) {
             }
             .onKeyEvent { e ->
                 if (e.type != KeyEventType.KeyDown) return@onKeyEvent false
+                val now = System.currentTimeMillis()
+                val repeat = now - lastSeekAt < 170
                 when (e.key) {
                     Key.DirectionCenter, Key.Enter -> {
                         if (player.isPlaying) player.pause() else player.play()
                         controls = true
                         true
                     }
-                    Key.DirectionLeft -> { seekBy(-10_000); true }
-                    Key.DirectionRight -> { seekBy(10_000); true }
+                    Key.DirectionLeft -> {
+                        lastSeekAt = now
+                        seekBy(if (repeat) -3_000 else -10_000)
+                        true
+                    }
+                    Key.DirectionRight -> {
+                        lastSeekAt = now
+                        seekBy(if (repeat) 3_000 else 10_000)
+                        true
+                    }
                     Key.DirectionUp -> {
                         if (mode == "live") switchChannel(-1) else prevEpisode()
                         true
@@ -482,9 +514,13 @@ private fun PlayerScreen(intent: Intent) {
                         ControlChip("${speed}x") {
                             val next = SPEEDS[(SPEEDS.indexOf(speed).let { if (it < 0) 0 else it } + 1) % SPEEDS.size]
                             speed = next
+                            Store.speed = next
                             player.setPlaybackSpeed(next)
                         }
-                        ControlChip(ASPECT_LABELS[aspect]) { aspect = (aspect + 1) % ASPECT_LABELS.size }
+                        ControlChip(ASPECT_LABELS[aspect]) {
+                            aspect = (aspect + 1) % ASPECT_LABELS.size
+                            Store.aspect = aspect
+                        }
                         if (mode == "live") {
                             ControlChip("上一个") { switchChannel(-1) }
                             ControlChip("下一个") { switchChannel(1) }
@@ -497,6 +533,7 @@ private fun PlayerScreen(intent: Intent) {
                                     epIndex = epIndex.coerceAtMost(lines[lineIndex].episodes.size - 1)
                                     rawUrl = lines[lineIndex].episodes.getOrNull(epIndex)?.url
                                     playUrl = null
+                                    autoRetry = 0
                                 }
                             }
                         }
@@ -521,7 +558,7 @@ private fun PlayerScreen(intent: Intent) {
                         Box(
                             Modifier
                                 .background(Accent.copy(alpha = 0.18f), RoundedCornerShape(8.dp))
-                                .clickable { controls = true; err = null; rawUrl = rawUrl?.plus("") }
+                                .clickable { controls = true; err = null; autoRetry = 0; retryTick += 1 }
                                 .padding(horizontal = 14.dp, vertical = 8.dp)
                         ) { Text("重试", color = Accent, fontSize = 12.sp) }
                         Box(

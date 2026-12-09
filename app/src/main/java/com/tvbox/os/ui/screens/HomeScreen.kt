@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -165,13 +167,15 @@ fun HomeScreen(
     onOpenFav: () -> Unit,
     onOpenDetail: (Vod) -> Unit,
     onOpenSearch: () -> Unit,
-    onOpenSettings: () -> Unit
+    onOpenSettings: () -> Unit,
+    listState: LazyListState = rememberLazyListState()
 ) {
     val history = Store.history()
     val sites = config.playableSites
+    val failures = Store.siteFailures()
     val columns = if (tv) 4 else 2
 
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 20.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = 20.dp)) {
         item { Hero(config, tv, onOpenSearch, onOpenSettings) }
 
         item {
@@ -217,7 +221,12 @@ fun HomeScreen(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 row.forEach { site ->
-                    SiteCard(site, Modifier.weight(1f), onClick = { onOpenSite(site) })
+                    SiteCard(
+                        site = site,
+                        modifier = Modifier.weight(1f),
+                        warning = failures[site.key] ?: 0,
+                        onClick = { onOpenSite(site) }
+                    )
                 }
                 repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
             }
@@ -236,7 +245,7 @@ fun HomeScreen(
 }
 
 @Composable
-private fun SiteCard(site: Site, modifier: Modifier, onClick: () -> Unit) {
+private fun SiteCard(site: Site, modifier: Modifier, warning: Int, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     Box(
         modifier
@@ -264,7 +273,14 @@ private fun SiteCard(site: Site, modifier: Modifier, onClick: () -> Unit) {
                     color = TextMain, fontSize = 13.sp, fontWeight = FontWeight.Medium,
                     maxLines = 1, overflow = TextOverflow.Ellipsis
                 )
-                Text(if (site.type == 1) "JSON 采集" else "XML 采集", color = TextSub, fontSize = 10.sp)
+                Text(
+                    buildString {
+                        append(if (site.type == 1) "JSON 采集" else "XML 采集")
+                        if (warning > 0) append(" · 请求失败 ").append(warning).append(" 次")
+                    },
+                    color = if (warning > 0) Color(0xFFE0B24A) else TextSub,
+                    fontSize = 10.sp
+                )
             }
         }
     }

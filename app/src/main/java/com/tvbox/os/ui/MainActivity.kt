@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -31,7 +32,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -43,6 +43,8 @@ import com.tvbox.os.data.Repo
 import com.tvbox.os.data.Site
 import com.tvbox.os.data.Store
 import com.tvbox.os.data.Vod
+import com.tvbox.os.ui.BrandMark
+import com.tvbox.os.BuildConfig
 import com.tvbox.os.ui.screens.BrowseScreen
 import com.tvbox.os.ui.screens.DetailScreen
 import com.tvbox.os.ui.screens.HomeScreen
@@ -121,6 +123,7 @@ private fun MainShell(ctx: Context, tv: Boolean, config: AppConfig) {
     }
 
     val current = stack.lastOrNull()
+    val homeListState = rememberLazyListState()
 
     val body: @Composable () -> Unit = {
         when (current) {
@@ -133,7 +136,8 @@ private fun MainShell(ctx: Context, tv: Boolean, config: AppConfig) {
                     onOpenFav = { tab = 2 },
                     onOpenDetail = ::openDetail,
                     onOpenSearch = { stack = stack + Dest.Search },
-                    onOpenSettings = { stack = stack + Dest.Settings }
+                    onOpenSettings = { stack = stack + Dest.Settings },
+                    listState = homeListState
                 )
                 1 -> LiveScreen(
                     config = config,
@@ -213,16 +217,11 @@ private fun NavRail(selected: Int, onSelect: (Int) -> Unit, onSettings: () -> Un
             .padding(vertical = 26.dp)
     ) {
         Row(Modifier.padding(start = 22.dp, end = 18.dp, bottom = 26.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier
-                    .size(32.dp)
-                    .background(Brush.linearGradient(listOf(Brand, Color(0xFF7A5CFF))), RoundedCornerShape(9.dp)),
-                contentAlignment = Alignment.Center
-            ) { Text("T", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold) }
+            BrandMark(32.dp)
             Spacer(Modifier.width(10.dp))
             Column {
                 Text("TVbox OS", color = TextMain, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                Text("1.1.0", color = TextSub, fontSize = 9.sp)
+                Text(BuildConfig.VERSION_NAME, color = TextSub, fontSize = 9.sp)
             }
         }
         RailItem("⌂", "首页", selected == 0) { onSelect(0) }

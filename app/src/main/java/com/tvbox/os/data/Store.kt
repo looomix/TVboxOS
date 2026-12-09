@@ -20,7 +20,12 @@ object Store {
     fun init(c: Context) {
         sp = c.getSharedPreferences("tvbox_os", Context.MODE_PRIVATE)
         dir = File(c.filesDir, "data").apply { mkdirs() }
+        ready = true
     }
+
+    /** 单测里不会 init，写站点健康度前先看这里 */
+    @Volatile
+    private var ready = false
 
     // ---------- 设置 ----------
     var configUrl: String
@@ -47,13 +52,14 @@ object Store {
         get() = sp.getString("last_site", "") ?: ""
         set(v) = sp.edit().putString("last_site", v).apply()
 
-    var gridColumns: Int
-        get() = sp.getInt("grid_columns", 0)
-        set(v) = sp.edit().putInt("grid_columns", v).apply()
+    /** 播放器上次用的倍速与画幅，换集/换设备后仍沿用 */
+    var speed: Float
+        get() = sp.getFloat("speed", 1f)
+        set(v) = sp.edit().putFloat("speed", v).apply()
 
-    var bufferMs: Int
-        get() = sp.getInt("buffer_ms", 8000)
-        set(v) = sp.edit().putInt("buffer_ms", v).apply()
+    var aspect: Int
+        get() = sp.getInt("aspect", 0)
+        set(v) = sp.edit().putInt("aspect", v).apply()
 
     const val DEFAULT_UA =
         "Mozilla/5.0 (Linux; Android 12; TV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/114.0.0.0 Safari/537.36"
@@ -156,6 +162,33 @@ object Store {
         }
         runCatching { File(dir, "live_fav.json").writeText(arr.toString()) }
         return !removed
+    }
+
+    // ---------- 站点健康度（本次运行累计） ----------
+    fun bumpSiteFailure(key: String) {
+        if (!ready || key.isBlank()) return
+        runCatching {
+            val counts = siteFailures().toMutableMap()
+            counts[key] = (counts[key] ?: 0) + 1
+            val obj = JSONObject()
+            counts.forEach { (k, v) -> obj.put(k, v) }
+            sp.edit().putString("site_fail", obj.toString()).apply()
+        }
+    }
+
+    fun siteFailures(): Map<String, Int> {
+        if (!ready) return emptyMap()
+        return runCatching {
+            val raw = sp.getString("site_fail", "") ?: ""
+            if (raw.isBlank()) return emptyMap()
+            val o = JSONObject(raw)
+            o.keys().asSequence().associateWith { o.optInt(it, 0) }
+        }.getOrDefault(emptyMap())
+    }
+
+    fun clearSiteFailures() {
+        if (!ready) return
+        sp.edit().remove("site_fail").apply()
     }
 
     fun cacheSize(): Long {

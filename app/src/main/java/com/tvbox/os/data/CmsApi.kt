@@ -24,6 +24,7 @@ object CmsApi {
         withContext(Dispatchers.IO) {
             runCatching {
                 var fallback: PageResult? = null
+                var gotText = false
                 val attempts = buildList {
                     if (typeId.isNotBlank()) {
                         add(mapOf("ac" to "list", "t" to typeId, "pg" to page.toString()))
@@ -33,12 +34,14 @@ object CmsApi {
                 }
                 for (params in attempts) {
                     val text = runCatching { net.get(net.buildUrl(site.api, params)) }.getOrNull() ?: continue
+                    gotText = true
                     val result = if (site.type == 1) CmsParser.jsonList(text, site, page)
                     else CmsParser.xmlList(text, site, page)
                     if (result.items.isNotEmpty()) return@runCatching result
                     val known = fallback
                     if (known == null || result.items.size > known.items.size) fallback = result
                 }
+                if (!gotText) runCatching { Store.bumpSiteFailure(site.key) }
                 fallback ?: PageResult(emptyList(), page, 1, 0)
             }.getOrDefault(PageResult(emptyList(), page, 1, 0))
         }
@@ -50,7 +53,10 @@ object CmsApi {
                 val text = net.get(url)
                 if (site.type == 1) CmsParser.jsonDetail(text, site)
                 else CmsParser.xmlDetail(text, site, id)
-            }.getOrNull()
+            }.getOrElse {
+                runCatching { Store.bumpSiteFailure(site.key) }
+                null
+            }
         }
 
     suspend fun search(site: Site, keyword: String, net: Net = Repo.net): List<Vod> =
