@@ -84,6 +84,7 @@ fun LiveScreen(config: AppConfig, tv: Boolean, onSettings: () -> Unit) {
     var latency by remember { mutableStateOf<Map<String, Long>>(emptyMap()) }
     var testing by remember { mutableStateOf(false) }
     var onlyOk by remember { mutableStateOf(false) }
+    var sortByLatency by remember { mutableStateOf(false) }
     var favVersion by remember { mutableStateOf(0) }
     var guideOpen by remember { mutableStateOf(false) }
     var epgReady by remember { mutableStateOf(Epg.isLoaded) }
@@ -114,6 +115,10 @@ fun LiveScreen(config: AppConfig, tv: Boolean, onSettings: () -> Unit) {
         "★ 收藏" -> favorites
         else -> channels.filter { it.group.ifBlank { "未分组" } == filter }
     }.let { list -> if (onlyOk) list.filter { (latency[it.url] ?: 0L) in 1..3000L } else list }
+        .let { list ->
+            if (sortByLatency && latency.isNotEmpty()) list.sortedBy { latency[it.url] ?: Long.MAX_VALUE }
+            else list
+        }
 
     if (guideOpen) {
         EpgGuide(shown, epgReady) { guideOpen = false }
@@ -167,6 +172,7 @@ fun LiveScreen(config: AppConfig, tv: Boolean, onSettings: () -> Unit) {
                 items(groups, key = { it }) { g -> Pill(g, filter == g) { filter = g } }
                 if (latency.isNotEmpty()) {
                     item { Pill("仅看可用", onlyOk) { onlyOk = !onlyOk } }
+                    item { Pill("按延迟排序", sortByLatency) { sortByLatency = !sortByLatency } }
                 }
             }
         }

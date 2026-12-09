@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
@@ -53,6 +55,7 @@ import com.tvbox.os.ui.theme.TextSub
 @Composable
 fun MineScreen(tv: Boolean, onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> Unit) {
     var tab by remember { mutableStateOf(0) }
+    var favFilter by remember { mutableStateOf("全部") }
     var refresh by remember { mutableStateOf(0) }
 
     // 从播放器返回时重新读一遍收藏/历史，避免停留在旧列表
@@ -81,10 +84,30 @@ fun MineScreen(tv: Boolean, onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> U
             Pill("历史 ${history.size}", tab == 1) { tab = 1 }
         }
 
+        if (tab == 0 && favorites.isNotEmpty()) {
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(listOf("全部", "在追", "看完", "弃剧")) { g ->
+                    Pill(g, favFilter == g) { favFilter = g }
+                }
+            }
+        }
+
+        val shownFavs = remember(favorites, favFilter) {
+            if (favFilter == "全部") favorites
+            else favorites.filter { Store.favGroup(it.siteKey, it.id) == favFilter }
+        }
+
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when {
-                tab == 0 && favorites.isEmpty() ->
-                    EmptyBox("还没有收藏", "在详情页点一下「☆ 收藏」就会出现在这里")
+                tab == 0 && shownFavs.isEmpty() ->
+                    EmptyBox(
+                        if (favorites.isEmpty()) "还没有收藏" else "这个分组是空的",
+                        if (favorites.isEmpty()) "在详情页点一下「☆ 收藏」就会出现在这里"
+                        else "在详情页选「追剧分组」，或者切回全部"
+                    )
                 tab == 0 -> LazyVerticalGrid(
                     columns = GridCells.Fixed(if (tv) 6 else 3),
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 20.dp),
@@ -92,7 +115,7 @@ fun MineScreen(tv: Boolean, onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> U
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
-                    gridItems(favorites, key = { it.siteKey + it.id }) { vod ->
+                    gridItems(shownFavs, key = { it.siteKey + it.id }) { vod ->
                         PosterCard(vod, width = if (tv) 140.dp else 104.dp) { onOpenDetail(vod) }
                     }
                 }

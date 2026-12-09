@@ -142,7 +142,7 @@ fun BrandMark(size: Dp = 32.dp) {
 }
 
 @Composable
-fun PosterCard(vod: Vod, width: Dp = 140.dp, onClick: () -> Unit) {
+fun PosterCard(vod: Vod, width: Dp = 140.dp, source: String? = null, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(if (focused && !Perf.reduceMotion) 1.04f else 1f, tween(140))
     Column(
@@ -182,14 +182,25 @@ fun PosterCard(vod: Vod, width: Dp = 140.dp, onClick: () -> Unit) {
                 )
             }
         }
-        Text(
-            vod.name,
-            modifier = Modifier.padding(horizontal = 9.dp, vertical = 8.dp),
-            color = TextMain,
-            fontSize = 12.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
+        Column(Modifier.padding(horizontal = 9.dp, vertical = 7.dp)) {
+            Text(
+                vod.name,
+                color = TextMain,
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (!source.isNullOrBlank()) {
+                Text(
+                    source,
+                    color = TextSub,
+                    fontSize = 9.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 2.dp)
+                )
+            }
+        }
     }
 }
 

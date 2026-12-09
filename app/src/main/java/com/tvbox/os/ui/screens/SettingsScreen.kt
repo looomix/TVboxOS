@@ -46,6 +46,7 @@ import com.tvbox.os.data.Epg
 import com.tvbox.os.data.Repo
 import com.tvbox.os.data.Store
 import com.tvbox.os.ui.Panel
+import com.tvbox.os.ui.Pill
 import com.tvbox.os.ui.TextButtonSmall
 import com.tvbox.os.ui.TopBar
 import com.tvbox.os.ui.theme.Accent
@@ -113,6 +114,11 @@ fun SettingsScreen(config: AppConfig, onBack: () -> Unit, onReload: () -> Unit) 
     var msgOk by remember { mutableStateOf(true) }
     var busy by remember { mutableStateOf(false) }
     var showLan by remember { mutableStateOf(false) }
+    var showSites by remember { mutableStateOf(false) }
+    var bufferMode by remember { mutableStateOf(Store.liveBuffer) }
+    var showHistory by remember { mutableStateOf(Store.homeHistory) }
+    var showSitesHome by remember { mutableStateOf(Store.homeSites) }
+    var autoUpdate by remember { mutableStateOf(Store.autoUpdate) }
     var cacheText by remember { mutableStateOf("占用 ${"%.1f".format(Store.cacheSize() / 1024f / 1024f)} MB") }
     val ctx = LocalContext.current
     var crashText by remember { mutableStateOf(Crash.read(ctx)) }
@@ -210,6 +216,41 @@ fun SettingsScreen(config: AppConfig, onBack: () -> Unit, onReload: () -> Unit) 
                 }
             }
 
+            Panel("播放与首页") {
+                Text("直播缓冲", color = TextSub, fontSize = 11.sp)
+                Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Pill("稳定", bufferMode == 0) { bufferMode = 0; Store.liveBuffer = 0 }
+                    Pill("低延迟", bufferMode == 1) { bufferMode = 1; Store.liveBuffer = 1 }
+                }
+                Hint("低延迟更跟手，弱网更容易卡；下次打开播放器生效。")
+
+                Text("首页模块", color = TextSub, fontSize = 11.sp, modifier = Modifier.padding(top = 14.dp))
+                Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Pill("继续观看", showHistory) { showHistory = !showHistory; Store.homeHistory = showHistory }
+                    Pill("站点列表", showSitesHome) { showSitesHome = !showSitesHome; Store.homeSites = showSitesHome }
+                }
+                Hint("关掉后首页更短，数据仍在「我的」里。")
+
+                Text("接口自动更新", color = TextSub, fontSize = 11.sp, modifier = Modifier.padding(top = 14.dp))
+                Row(Modifier.padding(top = 8.dp)) {
+                    Pill("每天首次启动自动更新", autoUpdate) { autoUpdate = !autoUpdate; Store.autoUpdate = autoUpdate }
+                }
+                Hint("上次成功更新：" + if (Store.configAt > 0)
+                    java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.US).format(java.util.Date(Store.configAt))
+                else "从未")
+            }
+
+            Panel("站点管理") {
+                Text(
+                    "置顶站点排在首页最前；隐藏后首页不再展示，但接口里的配置不会被删除。",
+                    color = TextSub, fontSize = 12.sp, lineHeight = 18.sp
+                )
+                Row(Modifier.padding(top = 12.dp)) {
+                    TextButtonSmall("打开站点清单") { showSites = true }
+                }
+                Hint("共 ${config.playableSites.size} 个可用站点")
+            }
+
             Panel("手机配置电视") {
                 Text(
                     "电视上打开二维码，手机扫码后在网页里填接口地址，电视立刻生效——不用拿遥控器敲字母。",
@@ -229,6 +270,14 @@ fun SettingsScreen(config: AppConfig, onBack: () -> Unit, onReload: () -> Unit) 
                     TextButtonSmall("备份到剪贴板") {
                         clip.setText(androidx.compose.ui.text.AnnotatedString(Store.exportBackup()))
                         say("已复制备份内容，粘贴到备忘录保存即可")
+                    }
+                    TextButtonSmall("导出历史 CSV") {
+                        clip.setText(androidx.compose.ui.text.AnnotatedString(Store.historyCsv()))
+                        say("已复制 CSV，可直接粘进表格")
+                    }
+                    TextButtonSmall("导出历史 Markdown") {
+                        clip.setText(androidx.compose.ui.text.AnnotatedString(Store.historyMarkdown()))
+                        say("已复制 Markdown 表格")
                     }
                     TextButtonSmall("从剪贴板恢复") {
                         val text = clip.getText()?.text.orEmpty()
@@ -271,10 +320,10 @@ fun SettingsScreen(config: AppConfig, onBack: () -> Unit, onReload: () -> Unit) 
             Panel("存储") {
                 Text(cacheText, color = TextSub, fontSize = 12.sp)
                 Row(Modifier.padding(top = 12.dp)) {
-                    TextButtonSmall("清理缓存与历史") {
+                    TextButtonSmall("清理图片缓存") {
                         val n = Store.clearCache()
                         cacheText = "占用 0.0 MB"
-                        say("已清理 $n 项本地数据（设置保留）")
+                        say("已清理 $n 个缓存文件，收藏、历史、设置都保留")
                     }
                 }
             }
@@ -331,6 +380,10 @@ fun SettingsScreen(config: AppConfig, onBack: () -> Unit, onReload: () -> Unit) 
         )
     }
 
+    if (showSites) {
+        SitesDialog(config) { showSites = false }
+    }
+
     if (showLan) {
         LanDialog(
             current = Store.configUrl,
@@ -345,6 +398,49 @@ fun SettingsScreen(config: AppConfig, onBack: () -> Unit, onReload: () -> Unit) 
             onDismiss = { showLan = false }
         )
     }
+}
+
+@Composable
+private fun SitesDialog(config: AppConfig, onDismiss: () -> Unit) {
+    var tick by remember { mutableStateOf(0) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = { TextButton(onClick = onDismiss) { Text("关闭") } },
+        title = { Text("站点管理", color = TextMain) },
+        text = {
+            Column(Modifier.heightIn(max = 430.dp).verticalScroll(rememberScrollState())) {
+                config.playableSites.forEach { site ->
+                    val pinned = remember(tick, site.key) { site.key in Store.pinnedSites() }
+                    val hidden = remember(tick, site.key) { Store.isSiteHidden(site.key) }
+                    Row(
+                        Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            site.name,
+                            color = if (hidden) TextSub else TextMain,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TextButtonSmall(if (pinned) "取消置顶" else "置顶") {
+                            Store.togglePinSite(site.key)
+                            tick += 1
+                        }
+                        Spacer(Modifier.width(6.dp))
+                        TextButtonSmall(if (hidden) "显示" else "隐藏") {
+                            Store.toggleHiddenSite(site.key)
+                            tick += 1
+                        }
+                    }
+                }
+                if (config.playableSites.isEmpty()) {
+                    Text("接口里还没有可用站点", color = TextSub, fontSize = 12.sp)
+                }
+            }
+        },
+        containerColor = Surface1
+    )
 }
 
 @Composable

@@ -39,6 +39,7 @@ object Repo {
             }
             _config.value = cfg
             Store.configCache = ConfigRepo.toJson(cfg)
+            Store.configAt = System.currentTimeMillis()
             _loading.value = false
             true
         } catch (e: Exception) {
@@ -73,6 +74,7 @@ object Repo {
             if (cfg.playableSites.isEmpty() && cfg.lives.isEmpty()) return "配置里没有可用的站点或直播源"
             _config.value = cfg
             Store.configCache = ConfigRepo.toJson(cfg)
+            Store.configAt = System.currentTimeMillis()
             null
         } catch (e: Exception) {
             e.message ?: "解析失败"

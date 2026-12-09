@@ -70,6 +70,103 @@ object Store {
         get() = sp.getLong("sub_delay", 0L)
         set(v) = sp.edit().putLong("sub_delay", v).apply()
 
+    /** 直播缓冲档：0 稳定，1 低延迟 */
+    var liveBuffer: Int
+        get() = sp.getInt("live_buffer", 0)
+        set(v) = sp.edit().putInt("live_buffer", v.coerceIn(0, 1)).apply()
+
+    /** 接口最后一次成功拉取的时间，用于每日自动更新判断 */
+    var configAt: Long
+        get() = sp.getLong("config_at", 0L)
+        set(v) = sp.edit().putLong("config_at", v).apply()
+
+    /** 接口每日自动更新开关 */
+    var autoUpdate: Boolean
+        get() = sp.getBoolean("auto_update", true)
+        set(v) = sp.edit().putBoolean("auto_update", v).apply()
+
+    /** 首页模块开关 */
+    var homeHistory: Boolean
+        get() = sp.getBoolean("home_history", true)
+        set(v) = sp.edit().putBoolean("home_history", v).apply()
+
+    var homeSites: Boolean
+        get() = sp.getBoolean("home_sites", true)
+        set(v) = sp.edit().putBoolean("home_sites", v).apply()
+
+    /** 按站点记忆倍速：换站点不串味，同一站点换集沿用 */
+    fun speedFor(siteKey: String): Float = jsonMap("speed_site")[siteKey]?.toFloatOrNull() ?: 1f
+
+    fun setSpeedFor(siteKey: String, speed: Float) {
+        if (!ready || siteKey.isBlank()) return
+        val map = jsonMap("speed_site").toMutableMap()
+        map[siteKey] = speed.toString()
+        putJsonMap("speed_site", map)
+    }
+
+    /** 站点隐藏 / 置顶，设置页的站点管理用 */
+    fun hiddenSites(): Set<String> = jsonMap("site_hidden").filterValues { it == "1" }.keys
+
+    fun isSiteHidden(key: String): Boolean = jsonMap("site_hidden")[key] == "1"
+
+    fun toggleHiddenSite(key: String): Boolean {
+        if (!ready || key.isBlank()) return false
+        val map = jsonMap("site_hidden").toMutableMap()
+        val hide = map[key] != "1"
+        if (hide) map[key] = "1" else map.remove(key)
+        putJsonMap("site_hidden", map)
+        return hide
+    }
+
+    fun pinnedSites(): Set<String> = jsonMap("site_pinned").filterValues { it == "1" }.keys
+
+    fun togglePinSite(key: String): Boolean {
+        if (!ready || key.isBlank()) return false
+        val map = jsonMap("site_pinned").toMutableMap()
+        val pin = map[key] != "1"
+        if (pin) map[key] = "1" else map.remove(key)
+        putJsonMap("site_pinned", map)
+        return pin
+    }
+
+    /** 收藏分组：在追 / 看完 / 弃剧 / 空=未分组 */
+    fun favGroup(siteKey: String, id: String): String = jsonMap("fav_group")["$siteKey|$id"].orEmpty()
+
+    fun setFavGroup(siteKey: String, id: String, group: String) {
+        if (!ready) return
+        val map = jsonMap("fav_group").toMutableMap()
+        val k = "$siteKey|$id"
+        if (group.isBlank()) map.remove(k) else map[k] = group
+        putJsonMap("fav_group", map)
+    }
+
+    /** 片头片尾标记：introEnd 从 0 起算的毫秒位置，outro 距结尾的毫秒数 */
+    data class PlayMark(val introEndMs: Long = 0L, val outroMs: Long = 0L, val skip: Boolean = false)
+
+    fun markFor(vodKey: String): PlayMark {
+        val raw = jsonMap("play_mark")[vodKey] ?: return PlayMark()
+        val parts = raw.split(",")
+        return PlayMark(
+            introEndMs = parts.getOrNull(0)?.toLongOrNull() ?: 0L,
+            outroMs = parts.getOrNull(1)?.toLongOrNull() ?: 0L,
+            skip = parts.getOrNull(2) == "1"
+        )
+    }
+
+    fun setMark(vodKey: String, mark: PlayMark) {
+        if (!ready || vodKey.isBlank()) return
+        val map = jsonMap("play_mark").toMutableMap()
+        map[vodKey] = "${mark.introEndMs},${mark.outroMs},${if (mark.skip) 1 else 0}"
+        putJsonMap("play_mark", map)
+    }
+
+    fun clearMark(vodKey: String) {
+        if (!ready) return
+        val map = jsonMap("play_mark").toMutableMap()
+        map.remove(vodKey)
+        putJsonMap("play_mark", map)
+    }
+
     const val DEFAULT_UA =
         "Mozilla/5.0 (Linux; Android 12; TV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/114.0.0.0 Safari/537.36"
 
@@ -205,11 +302,41 @@ object Store {
         return (dir.walkTopDown().sumOf { it.length() }) + (cache.walkTopDown().sumOf { it.length() })
     }
 
+    /** 清图片/网络缓存，不动收藏、历史、配置与设置 */
     fun clearCache(): Int {
-        var n = 0
-        dir.listFiles()?.forEach { if (it.name != "history.json") { it.delete(); n++ } }
-        File("${dir.parentFile}/cache").deleteRecursively()
+        val c = File(dir.parentFile, "cache")
+        val n = c.walkTopDown().count { it.isFile }
+        c.deleteRecursively()
         return n
+    }
+
+    // ---------- 导出历史 ----------
+    /** CSV，Excel 可直接打开；字段里带逗号/引号会转义 */
+    fun historyCsv(): String {
+        val head = "名称,站点,集数,进度秒,总时长秒,最后观看\n"
+        return head + history().joinToString("\n") { h ->
+            listOf(
+                h.name, h.siteKey, (h.epIndex + 1).toString(),
+                (h.position / 1000).toString(), (h.duration / 1000).toString(),
+                java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.US)
+                    .format(java.util.Date(h.updatedAt))
+            ).joinToString(",") { csvCell(it) }
+        }
+    }
+
+    /** Markdown 表格，适合贴到笔记或 issue 里 */
+    fun historyMarkdown(): String {
+        val head = "| 名称 | 站点 | 集数 | 进度 |\n| --- | --- | --- | --- |\n"
+        return head + history().joinToString("\n") { h ->
+            "| ${h.name.replace("|", "\\|")} | ${h.siteKey} | ${h.epIndex + 1} | " +
+                "${h.position / 1000}s / ${h.duration / 1000}s |"
+        }
+    }
+
+    private fun csvCell(v: String): String {
+        val need = v.contains(',') || v.contains('"') || v.contains('\n')
+        val esc = v.replace("\"", "\"\"")
+        return if (need) "\"$esc\"" else esc
     }
 
     // ---------- 备份 / 迁移 ----------
@@ -346,6 +473,22 @@ object Store {
             val arr = JSONArray(f.readText())
             (0 until arr.length()).map { arr.getString(it) }
         }.getOrDefault(emptyList())
+    }
+
+    private fun jsonMap(name: String): Map<String, String> {
+        if (!ready) return emptyMap()
+        return runCatching {
+            val raw = sp.getString(name, "") ?: ""
+            if (raw.isBlank()) return emptyMap()
+            val o = JSONObject(raw)
+            o.keys().asSequence().associateWith { o.optString(it, "") }
+        }.getOrDefault(emptyMap())
+    }
+
+    private fun putJsonMap(name: String, map: Map<String, String>) {
+        val o = JSONObject()
+        map.forEach { (k, v) -> o.put(k, v) }
+        sp.edit().putString(name, o.toString()).apply()
     }
 
     private fun writeStrings(name: String, list: List<String>) {

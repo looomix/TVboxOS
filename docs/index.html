@@ -308,7 +308,7 @@
 <!-- ===== Hero ===== -->
 <header class="hero" id="top">
   <div class="container hero-inner">
-    <span class="eyebrow"><span class="dot"></span>v1.3.0 · Android 5.0+ · 10.4 MB</span>
+    <span class="eyebrow"><span class="dot"></span>v1.4.0 · Android 5.0+ · 10.5 MB</span>
     <h1>一个壳，<span class="grad">装下你所有的源。</span></h1>
     <p class="lead">用 Kotlin 与 Jetpack Compose 重写的 TVBox 播放壳。导入 JSON 接口或一条 m3u，就有内容；一套代码同时出电视端和手机端，不内置任何影视资源。</p>
     <div class="cta-row">
@@ -385,7 +385,7 @@
 <section class="stats">
   <div class="wide">
     <div class="stat"><b>2</b><span>电视 / 手机 两个安装包</span></div>
-    <div class="stat"><b>33</b><span>单元与集成测试，0 失败</span></div>
+    <div class="stat"><b>37</b><span>单元与集成测试，0 失败</span></div>
     <div class="stat"><b>164</b><span>真实直播源解析样本</span></div>
     <div class="stat"><b>0</b><span>内置的影视内容</span></div>
   </div>
@@ -407,6 +407,12 @@
         <div class="tagline">fallback: cache → remote</div>
       </div>
       <div class="fcard">
+        <div class="ico">⌕</div>
+        <h3>聚合搜索</h3>
+        <p>最多 24 个站点并发搜索，同一部片按归一化标题合并去重，卡片直接标「N 个源」，不用在几个站之间来回翻。</p>
+        <div class="tagline">merge · dedupe · rank</div>
+      </div>
+      <div class="fcard">
         <div class="ico">▣</div>
         <h3>双端同源</h3>
         <p>电视用 Leanback 侧栏 + 遥控焦点，手机用底栏 + 手势。UI 分两套，数据层、播放器、设置只有一份。</p>
@@ -415,13 +421,19 @@
       <div class="fcard">
         <div class="ico">◉</div>
         <h3>直播链路</h3>
-        <p>m3u / m3u8 / txt（#genre#）解析，频道分组、收藏、并发测速、仅看可用；XMLTV 拉一次，列表与时间轴共用。</p>
+        <p>m3u / m3u8 / txt（#genre#）解析，分组、收藏、并发测速、仅看可用、按延迟排序；数字键 1.2 秒拼号直接跳台，直播缓冲可切稳定 / 低延迟。</p>
         <div class="tagline">m3u · txt · xmltv</div>
+      </div>
+      <div class="fcard">
+        <div class="ico">☰</div>
+        <h3>站点治理</h3>
+        <p>站点可置顶、可隐藏；失败次数在首页标黄，设置页能看失败清单并一键清除。隐藏只影响首页，不改你的接口配置。</p>
+        <div class="tagline">pin · hide · fail list</div>
       </div>
       <div class="fcard">
         <div class="ico">▶</div>
         <h3>播放器</h3>
-        <p>Media3 ExoPlayer：HLS / DASH / RTMP。倍速与画幅按设备记忆，同集失败自动换下一条线路，遥控左右 ±10 秒、长按加速。</p>
+        <p>Media3 ExoPlayer：HLS / DASH / RTMP。按站点记倍速，长按左右 2x、松手回原速；音轨可切换，片头片尾可标记并自动跳过，播完 5 秒倒计时接下一集。</p>
         <div class="tagline">exoplayer 1.3.1</div>
       </div>
       <div class="fcard">
@@ -433,8 +445,14 @@
       <div class="fcard">
         <div class="ico">⤓</div>
         <h3>可迁移</h3>
-        <p>设置、收藏、观看记录打包成一段 JSON，换机或重装后原样恢复；不上传任何账号数据。</p>
+        <p>设置、收藏、观看记录打包成一段 JSON，换机或重装原样恢复；历史还能导出 CSV / Markdown，不上传任何账号数据。</p>
         <div class="tagline">export / import json</div>
+      </div>
+      <div class="fcard">
+        <div class="ico">♥</div>
+        <h3>追剧分组</h3>
+        <p>收藏不是一锅粥：在追 / 看完 / 弃剧三档标记，收藏页按分组筛，空分组和没收藏分开提示。</p>
+        <div class="tagline">watching · done · dropped</div>
       </div>
       <div class="fcard">
         <div class="ico">字</div>
@@ -544,7 +562,7 @@
         <div class="num">01</div>
         <h3>安装</h3>
         <p>手机装 Mobile 包；电视 / 盒子装 TV 包（U 盘或 adb install）。两个包都是 debug 签名，可直接侧载。</p>
-        <div class="code">adb install TVboxOS-TV-v1.3.0.apk</div>
+        <div class="code">adb install TVboxOS-TV-v1.4.0.apk</div>
       </div>
       <div class="step">
         <div class="num">02</div>
@@ -567,29 +585,29 @@
   <div class="container">
     <div class="sec-head">
       <span class="kicker">Download</span>
-      <h2>v1.3.0</h2>
+      <h2>v1.4.0</h2>
       <p class="sec-sub">两个包来自同一次构建，功能一致，只有清单与布局不同。装之前不用卸载旧版，直接覆盖即可。</p>
     </div>
     <div class="dl-grid">
       <div class="dl-card">
         <h3>手机端</h3>
-        <div class="meta"><span>10.4 MB</span><span>minSdk 21</span><span>竖屏 + 手势</span></div>
+        <div class="meta"><span>10.5 MB</span><span>minSdk 21</span><span>竖屏 + 手势</span></div>
         <p class="desc">底栏导航，双击左右快进，横向拖动看进度。适合先在手机上验证源是否可用。</p>
         <div class="actions">
-          <a class="btn btn-primary" href="https://github.com/looomix/TVboxOS/releases/download/v1.3.0/TVboxOS-Mobile-v1.3.0.apk">下载 APK</a>
+          <a class="btn btn-primary" href="https://github.com/looomix/TVboxOS/releases/download/v1.4.0/TVboxOS-Mobile-v1.4.0.apk">下载 APK</a>
           <a class="btn btn-ghost" href="https://github.com/looomix/TVboxOS/releases" target="_blank" rel="noopener">全部版本</a>
         </div>
-        <div class="sha">SHA256 037b2602e75ebd27… · com.tvbox.os.mobile</div>
+        <div class="sha">SHA256 edb93714f1be4223… · com.tvbox.os.mobile</div>
       </div>
       <div class="dl-card">
         <h3>电视端</h3>
-        <div class="meta"><span>10.4 MB</span><span>leanback</span><span>横屏 + 遥控</span></div>
+        <div class="meta"><span>10.5 MB</span><span>leanback</span><span>横屏 + 遥控</span></div>
         <p class="desc">侧栏导航，遥控方向键走焦点，OK 暂停，左右 ±10 秒，上下切台 / 切集。</p>
         <div class="actions">
-          <a class="btn btn-primary" href="https://github.com/looomix/TVboxOS/releases/download/v1.3.0/TVboxOS-TV-v1.3.0.apk">下载 APK</a>
+          <a class="btn btn-primary" href="https://github.com/looomix/TVboxOS/releases/download/v1.4.0/TVboxOS-TV-v1.4.0.apk">下载 APK</a>
           <a class="btn btn-ghost" href="https://github.com/looomix/TVboxOS/actions" target="_blank" rel="noopener">CI 构建</a>
         </div>
-        <div class="sha">SHA256 ac17fc548797d322… · com.tvbox.os.tv</div>
+        <div class="sha">SHA256 4d6fb6ab1bba2d1b… · com.tvbox.os.tv</div>
       </div>
     </div>
     <div class="dl-foot">
@@ -626,6 +644,8 @@
           <li><b>02</b><span><code>parse type=0</code> 的 WebView 嗅探解析</span></li>
           <li><b>03</b><span>账号级跨设备同步、WebHome 网页首页、公网遥控</span></li>
           <li><b>04</b><span>任何内置内容：仓库与安装包都不含影视或直播源</span></li>
+          <li><b>05</b><span>多内核（libmpv）与 DLNA 投屏：包体、GPL 与真机联调成本，暂不集成</span></li>
+          <li><b>06</b><span>豆瓣 / TMDB 刮削、图形字幕（PGS / VobSub）、多用户档案</span></li>
         </ul>
       </div>
     </div>
@@ -670,7 +690,7 @@
     <h2>把内容留给你，把播放交给壳。</h2>
     <p class="sec-sub">一个 APK，一套代码，电视和手机都在里面。</p>
     <div class="cta-row">
-      <a class="btn btn-primary" href="#download">下载 v1.3.0</a>
+      <a class="btn btn-primary" href="#download">下载 v1.4.0</a>
       <a class="btn btn-ghost" href="https://github.com/looomix/TVboxOS" target="_blank" rel="noopener">GitHub 仓库</a>
     </div>
   </div>

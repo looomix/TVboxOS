@@ -76,6 +76,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
@@ -104,6 +105,7 @@ import com.tvbox.os.util.isTvUi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
 import java.util.Locale
 
@@ -136,6 +138,22 @@ class PlayerActivity : ComponentActivity() {
     }
 }
 
+private data class AudioTrack(val group: Int, val track: Int, val label: String)
+
+private fun digitOf(key: Key): Int? = when (key) {
+    Key.Zero -> 0
+    Key.One -> 1
+    Key.Two -> 2
+    Key.Three -> 3
+    Key.Four -> 4
+    Key.Five -> 5
+    Key.Six -> 6
+    Key.Seven -> 7
+    Key.Eight -> 8
+    Key.Nine -> 9
+    else -> null
+}
+
 private val ASPECT_LABELS = listOf("适应", "裁剪", "拉伸", "铺满")
 private val SPEEDS = listOf(0.75f, 1f, 1.25f, 1.5f, 2f)
 
@@ -158,7 +176,14 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
     var loading by remember { mutableStateOf(true) }
     var err by remember { mutableStateOf<String?>(null) }
     var controls by remember { mutableStateOf(true) }
-    var speed by remember { mutableStateOf(Store.speed.takeIf { it in SPEEDS } ?: 1f) }
+    val siteKey = intent.getStringExtra("siteKey").orEmpty()
+    val vodKey = siteKey + "|" + intent.getStringExtra("vodId").orEmpty()
+    var speed by remember {
+        mutableStateOf(
+            (if (mode == "vod") Store.speedFor(siteKey) else Store.speed)
+                .takeIf { it in SPEEDS } ?: 1f
+        )
+    }
     var aspect by remember { mutableStateOf(Store.aspect.coerceIn(0, ASPECT_LABELS.size - 1)) }
     var retryTick by remember { mutableStateOf(0) }
     var autoRetry by remember { mutableStateOf(0) }
@@ -174,6 +199,16 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
     var subDelay by remember { mutableStateOf(Store.subDelayMs.coerceIn(-60_000L, 60_000L)) }
     var subInput by remember { mutableStateOf("") }
     var subMsg by remember { mutableStateOf("") }
+    var morePanel by remember { mutableStateOf(false) }
+    var audioTracks by remember { mutableStateOf<List<AudioTrack>>(emptyList()) }
+    var audioPick by remember { mutableStateOf(-1) }
+    var mark by remember { mutableStateOf(Store.markFor(vodKey)) }
+    var outroArmed by remember { mutableStateOf(false) }
+    var countdown by remember { mutableStateOf<Int?>(null) }
+    var boost by remember { mutableStateOf(false) }
+    var holdKey by remember { mutableStateOf<Key?>(null) }
+    var digitBuf by remember { mutableStateOf("") }
+    var digitJob by remember { mutableStateOf<Job?>(null) }
     val scope = rememberCoroutineScope()
 
     // 断点位置只在进页面读一次；线路/集数变化后不再续播旧位置
@@ -192,8 +227,18 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
         val ds = DefaultHttpDataSource.Factory()
             .setUserAgent(Store.userAgent)
             .setAllowCrossProtocolRedirects(true)
+        val lowLatency = mode == "live" && Store.liveBuffer == 1
+        val loadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(
+                if (lowLatency) 1_500 else 5_000,
+                if (lowLatency) 10_000 else 30_000,
+                if (lowLatency) 800 else 3_000,
+                if (lowLatency) 1_200 else 6_000
+            )
+            .build()
         ExoPlayer.Builder(ctx)
             .setMediaSourceFactory(DefaultMediaSourceFactory(ds))
+            .setLoadControl(loadControl)
             .build()
     }
 
@@ -227,6 +272,50 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
         autoRetry = 0
         title = channels[next].name
         rawUrl = channels[next].url
+        playUrl = null
+        err = null
+    }
+
+    fun refreshAudio(tracks: androidx.media3.common.Tracks) {
+        val list = mutableListOf<AudioTrack>()
+        tracks.groups.forEachIndexed { gi, group ->
+            if (group.type != androidx.media3.common.C.TRACK_TYPE_AUDIO) return@forEachIndexed
+            for (ti in 0 until group.length) {
+                val f = group.getTrackFormat(ti)
+                val label = f.label?.takeIf { it.isNotBlank() }
+                    ?: f.language?.takeIf { it.isNotBlank() && it != "und" }
+                    ?: "音轨 ${ti + 1}"
+                list += AudioTrack(gi, ti, label)
+            }
+        }
+        audioTracks = list
+        if (audioPick >= list.size) audioPick = -1
+    }
+
+    fun applyAudio() {
+        val choice = audioTracks.getOrNull(audioPick)
+        val p = player.trackSelectionParameters.buildUpon()
+        if (choice == null) {
+            p.clearOverridesOfType(androidx.media3.common.C.TRACK_TYPE_AUDIO)
+        } else {
+            val groups = player.currentTracks.groups
+            val group = groups.getOrNull(choice.group)
+            if (group != null) {
+                p.setOverrideForType(
+                    androidx.media3.common.TrackSelectionOverride(group.mediaTrackGroup, choice.track)
+                )
+            }
+        }
+        player.trackSelectionParameters = p.build()
+    }
+
+    fun jumpChannel(n: Int) {
+        if (channels.isEmpty() || n !in 1..channels.size) return
+        val idx = n - 1
+        channelIndex = idx
+        autoRetry = 0
+        title = channels[idx].name
+        rawUrl = channels[idx].url
         playUrl = null
         err = null
     }
@@ -279,15 +368,21 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                 isPlaying = playing
             }
 
+            override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
+                refreshAudio(tracks)
+            }
+
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (player.duration > 0) duration = player.duration
                 if (playbackState == Player.STATE_READY) {
                     loading = false
                     if (mode == "vod" && !resumed) {
                         resumed = true
-                        val saved = resumeAt
-                        if (saved != null && saved > 1000 && saved < duration - 5000) {
-                            player.seekTo(saved)
+                        when {
+                            mark.skip && mark.introEndMs > 1_000 && player.currentPosition < mark.introEndMs ->
+                                player.seekTo(mark.introEndMs)
+                            resumeAt != null && resumeAt > 1_000 && resumeAt < duration - 5_000 ->
+                                player.seekTo(resumeAt)
                         }
                     }
                 }
@@ -296,6 +391,7 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
 
             override fun onPlayerError(error: PlaybackException) {
                 loading = false
+                countdown = null
                 // 同集换下一条线路再试，最多两次；仍失败才把错误交给用户
                 if (mode == "vod" && autoRetry < 2 && lines.size > 1) {
                     val next = (lineIndex + 1) % lines.size
@@ -369,7 +465,20 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
             position = player.currentPosition.coerceAtLeast(0)
             if (player.duration > 0) duration = player.duration
             if (player.playbackState == Player.STATE_ENDED) {
-                if (mode == "vod") nextEpisode() else switchChannel(1)
+                if (mode == "vod") {
+                    val eps = lines.getOrNull(lineIndex)?.episodes?.size ?: 0
+                    if (epIndex + 1 < eps) {
+                        if (countdown == null) { countdown = 5; outroArmed = true }
+                    } else if (err == null) {
+                        err = "已经是最后一集"
+                    }
+                } else switchChannel(1)
+            } else if (
+                mode == "vod" && mark.skip && mark.outroMs > 0 && duration > 0 &&
+                position >= duration - mark.outroMs && countdown == null && !outroArmed
+            ) {
+                countdown = 5
+                outroArmed = true
             }
             delay(800)
         }
@@ -378,6 +487,8 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
     LaunchedEffect(playUrl) {
         cues = emptyList()
         subText = ""
+        outroArmed = false
+        countdown = null
         val url = playUrl ?: return@LaunchedEffect
         if (mode != "vod" || !url.startsWith("http")) return@LaunchedEffect
         subMsg = "正在找同名字幕…"
@@ -412,6 +523,17 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
     BackHandler(enabled = !subPanel && canPip) {
         controls = false
         enterPip()
+    }
+
+    LaunchedEffect(countdown) {
+        val c = countdown ?: return@LaunchedEffect
+        if (c <= 0) {
+            countdown = null
+            if (mode == "vod") nextEpisode()
+        } else {
+            delay(1000)
+            countdown = c - 1
+        }
     }
 
     LaunchedEffect(controls, isPlaying, dragTarget) {
@@ -487,23 +609,49 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                 }
             }
             .onKeyEvent { e ->
+                if (e.type == KeyEventType.KeyUp) {
+                    if (boost && (e.key == Key.DirectionLeft || e.key == Key.DirectionRight)) {
+                        boost = false
+                        player.setPlaybackSpeed(speed)
+                    }
+                    if (e.key == holdKey) holdKey = null
+                    return@onKeyEvent false
+                }
                 if (e.type != KeyEventType.KeyDown) return@onKeyEvent false
-                val now = System.currentTimeMillis()
-                val repeat = now - lastSeekAt < 170
-                when (e.key) {
+                val key = e.key
+
+                // 直播数字键换台：连按 1.2 秒内的数字拼成频道号
+                if (mode == "live") {
+                    val d = digitOf(key)
+                    if (d != null) {
+                        digitBuf = (digitBuf + d).takeLast(3)
+                        digitJob?.cancel()
+                        digitJob = scope.launch {
+                            delay(1200)
+                            val n = digitBuf.toIntOrNull()
+                            digitBuf = ""
+                            if (n != null) jumpChannel(n)
+                        }
+                        return@onKeyEvent true
+                    }
+                }
+
+                when (key) {
                     Key.DirectionCenter, Key.Enter -> {
                         if (player.isPlaying) player.pause() else player.play()
                         controls = true
                         true
                     }
-                    Key.DirectionLeft -> {
-                        lastSeekAt = now
-                        seekBy(if (repeat) -3_000 else -10_000)
-                        true
-                    }
-                    Key.DirectionRight -> {
-                        lastSeekAt = now
-                        seekBy(if (repeat) 3_000 else 10_000)
+                    Key.DirectionLeft, Key.DirectionRight -> {
+                        if (holdKey == key) {
+                            if (!boost) {
+                                boost = true
+                                player.setPlaybackSpeed(2f)
+                            }
+                        } else {
+                            holdKey = key
+                            seekBy(if (key == Key.DirectionLeft) -10_000 else 10_000)
+                        }
                         true
                     }
                     Key.DirectionUp -> {
@@ -663,10 +811,14 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                             subPanel = true
                             controls = true
                         }
+                        ControlChip("更多") {
+                            morePanel = true
+                            controls = true
+                        }
                         ControlChip("${speed}x") {
                             val next = SPEEDS[(SPEEDS.indexOf(speed).let { if (it < 0) 0 else it } + 1) % SPEEDS.size]
                             speed = next
-                            Store.speed = next
+                            if (mode == "vod") Store.setSpeedFor(siteKey, next) else Store.speed = next
                             player.setPlaybackSpeed(next)
                         }
                         ControlChip(ASPECT_LABELS[aspect]) {
@@ -691,6 +843,125 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                         }
                         Spacer(Modifier.weight(1f))
                         ControlChip("退出") { (ctx as? Activity)?.finish() }
+                    }
+                }
+            }
+        }
+
+        countdown?.let { c ->
+            Box(
+                Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 16.dp, bottom = if (controls) 138.dp else 22.dp)
+                    .background(Color(0xE6000000), RoundedCornerShape(10.dp))
+                    .padding(horizontal = 12.dp, vertical = 9.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("${c}s 后播下一集", color = TextMain, fontSize = 12.sp)
+                    Spacer(Modifier.width(8.dp))
+                    Box(
+                        Modifier
+                            .background(Accent.copy(alpha = 0.2f), RoundedCornerShape(7.dp))
+                            .clickable { countdown = null; nextEpisode() }
+                            .padding(horizontal = 9.dp, vertical = 5.dp)
+                    ) { Text("立即", color = Accent, fontSize = 11.sp) }
+                    Spacer(Modifier.width(6.dp))
+                    Box(
+                        Modifier
+                            .background(Color(0x33FFFFFF), RoundedCornerShape(7.dp))
+                            .clickable { countdown = null }
+                            .padding(horizontal = 9.dp, vertical = 5.dp)
+                    ) { Text("取消", color = TextSub, fontSize = 11.sp) }
+                }
+            }
+        }
+
+        if (morePanel) {
+            Box(
+                Modifier.fillMaxSize().background(Color(0xCC000000)),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    Modifier
+                        .fillMaxWidth(0.9f)
+                        .background(Surface1, RoundedCornerShape(16.dp))
+                        .pointerInput(Unit) { detectTapGestures { } }
+                        .padding(18.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("播放设置", color = TextMain, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.weight(1f))
+                        Text("关闭", color = TextSub, fontSize = 12.sp, modifier = Modifier.clickable { morePanel = false })
+                    }
+
+                    Text("音轨", color = TextSub, fontSize = 11.sp, modifier = Modifier.padding(top = 12.dp))
+                    Row(
+                        Modifier.fillMaxWidth().padding(top = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        ControlChip(if (audioPick < 0) "自动 ✓" else "自动") {
+                            audioPick = -1
+                            applyAudio()
+                        }
+                        audioTracks.take(3).forEachIndexed { i, t ->
+                            ControlChip(if (audioPick == i) "${t.label} ✓" else t.label) {
+                                audioPick = i
+                                applyAudio()
+                            }
+                        }
+                        if (audioTracks.isEmpty()) Text("当前没有可选音轨", color = TextSub, fontSize = 11.sp)
+                    }
+
+                    if (mode == "vod") {
+                    Text("片头片尾", color = TextSub, fontSize = 11.sp, modifier = Modifier.padding(top = 14.dp))
+                    Row(
+                        Modifier.fillMaxWidth().padding(top = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        ControlChip(
+                            if (mark.introEndMs > 0) "片头 ${formatDuration(mark.introEndMs)}" else "记片头结束"
+                        ) {
+                            if (position >= 1000) {
+                                mark = mark.copy(introEndMs = position)
+                                Store.setMark(vodKey, mark)
+                            }
+                        }
+                        ControlChip(
+                            if (mark.outroMs > 0) "片尾 ${formatDuration(mark.outroMs)}" else "记片尾开始"
+                        ) {
+                            if (duration > 0 && position < duration) {
+                                mark = mark.copy(outroMs = duration - position)
+                                Store.setMark(vodKey, mark)
+                            }
+                        }
+                        ControlChip(if (mark.skip) "自动跳过 ✓" else "自动跳过") {
+                            mark = mark.copy(skip = !mark.skip)
+                            Store.setMark(vodKey, mark)
+                        }
+                        ControlChip("清除") {
+                            mark = Store.PlayMark()
+                            Store.clearMark(vodKey)
+                        }
+                    }
+                    Text(
+                        "记在当前播放位置；只对这部片生效。片尾按「距结尾的时长」记，换集不用重记。",
+                        color = TextSub, fontSize = 10.sp, lineHeight = 15.sp,
+                        modifier = Modifier.padding(top = 6.dp)
+                    )
+                    }
+
+                    Row(
+                        Modifier.fillMaxWidth().padding(top = 14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("画面", color = TextSub, fontSize = 11.sp)
+                        ControlChip(ASPECT_LABELS[aspect]) {
+                            aspect = (aspect + 1) % ASPECT_LABELS.size
+                            Store.aspect = aspect
+                        }
+                        Text("长按左右 = 2x，短按 = ±10 秒", color = TextSub, fontSize = 10.sp)
                     }
                 }
             }

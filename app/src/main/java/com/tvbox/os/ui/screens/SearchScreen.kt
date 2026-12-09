@@ -30,6 +30,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.tvbox.os.data.CmsApi
+import com.tvbox.os.data.SearchMerge
 import com.tvbox.os.data.Site
 import com.tvbox.os.data.Store
 import com.tvbox.os.data.Vod
@@ -59,7 +60,7 @@ fun SearchScreen(
     onOpenDetail: (Vod) -> Unit
 ) {
     var keyword by remember { mutableStateOf("") }
-    var results by remember { mutableStateOf<List<Vod>>(emptyList()) }
+    var results by remember { mutableStateOf<List<SearchMerge.Merged>>(emptyList()) }
     var searching by remember { mutableStateOf(false) }
     var searched by remember { mutableStateOf(false) }
     var history by remember { mutableStateOf(Store.searchHistory().toList()) }
@@ -75,16 +76,14 @@ fun SearchScreen(
             searching = true
             searched = true
             results = emptyList()
-            val list = coroutineScope {
+            val hits = coroutineScope {
                 sites.take(24).map { site ->
                     async(Dispatchers.IO) {
-                        runCatching { CmsApi.search(site, kw) }.getOrDefault(emptyList())
+                        site.name to runCatching { CmsApi.search(site, kw) }.getOrDefault(emptyList())
                     }
                 }.awaitAll()
-            }.flatten()
-                .distinctBy { it.siteKey + it.id }
-                .take(300)
-            results = list
+            }.flatMap { (name, vods) -> vods.map { SearchMerge.Hit(name, it) } }
+            results = SearchMerge.merge(hits, kw, 300)
             searching = false
         }
     }
@@ -114,6 +113,12 @@ fun SearchScreen(
                 items(history, key = { it }) { kw ->
                     Pill(kw, false) { keyword = kw; doSearch() }
                 }
+                item {
+                    Pill("清空历史", false) {
+                        Store.clearSearch()
+                        history = emptyList()
+                    }
+                }
             }
         }
 
@@ -128,8 +133,12 @@ fun SearchScreen(
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
-                    gridItems(results, key = { it.siteKey + it.id }) { vod ->
-                        PosterCard(vod, width = if (tv) 150.dp else 132.dp) { onOpenDetail(vod) }
+                    gridItems(results, key = { it.vod.siteKey + it.vod.id }) { item ->
+                        PosterCard(
+                            vod = item.vod,
+                            width = if (tv) 150.dp else 132.dp,
+                            source = item.sourceLabel
+                        ) { onOpenDetail(item.vod) }
                     }
                 }
                 else -> EmptyBox("搜片名、演员都行，搜到的结果可以直接播放")

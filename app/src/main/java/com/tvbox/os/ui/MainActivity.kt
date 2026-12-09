@@ -63,6 +63,7 @@ import com.tvbox.os.ui.theme.TextMain
 import com.tvbox.os.ui.theme.TextSub
 import com.tvbox.os.ui.theme.TVBoxTheme
 import com.tvbox.os.util.isTvUi
+import kotlinx.coroutines.delay
 
 sealed interface Dest {
     data class Browse(val siteKey: String, val typeId: String, val typeName: String) : Dest
@@ -96,6 +97,15 @@ fun AppRoot() {
         if (Repo.config == null && booting) {
             Repo.boot()
             booting = false
+        }
+    }
+
+    // 接口超过 24 小时没更新，启动后静默刷新一次；失败保留旧配置
+    LaunchedEffect(Unit) {
+        delay(15_000)
+        val stale = System.currentTimeMillis() - Store.configAt > 24 * 60 * 60 * 1000L
+        if (Store.autoUpdate && Store.configUrl.isNotBlank() && stale && Repo.config != null) {
+            runCatching { Repo.reload() }
         }
     }
 

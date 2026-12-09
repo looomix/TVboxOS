@@ -213,6 +213,7 @@ fun DetailScreen(
     var error by remember { mutableStateOf<String?>(null) }
     var lineIndex by remember { mutableStateOf(0) }
     var expanded by remember { mutableStateOf(false) }
+    var groupTick by remember { mutableStateOf(0) }
     var favorite by remember { mutableStateOf(false) }
     var continueEp by remember { mutableStateOf(-1) }
     var reversed by remember { mutableStateOf(false) }
@@ -278,6 +279,25 @@ fun DetailScreen(
                             if (favorite) "★ 已收藏" else "☆ 收藏",
                             false, Modifier.width(if (tv) 130.dp else 108.dp)
                         ) { favorite = Store.toggleFavorite(d.vod) }
+                    }
+                }
+
+                if (favorite && site != null) {
+                    item {
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("追剧分组", color = TextSub, fontSize = 11.sp)
+                            val current = remember(groupTick) { Store.favGroup(site.key, d.vod.id) }
+                            listOf("在追", "看完", "弃剧").forEach { g ->
+                                Pill(g, current == g) {
+                                    Store.setFavGroup(site.key, d.vod.id, if (current == g) "" else g)
+                                    groupTick += 1
+                                }
+                            }
+                        }
                     }
                 }
 

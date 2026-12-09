@@ -181,7 +181,13 @@ fun HomeScreen(
         onDispose { owner.lifecycle.removeObserver(obs) }
     }
     val history = remember(tick) { Store.history() }
-    val sites = config.playableSites
+    val hidden = remember(tick) { Store.hiddenSites() }
+    val pinned = remember(tick) { Store.pinnedSites() }
+    val sites = remember(config, hidden, pinned) {
+        config.playableSites
+            .filter { it.key !in hidden }
+            .sortedByDescending { it.key in pinned }
+    }
     val failures = remember(tick) { Store.siteFailures() }
     val favCount = remember(tick) { Store.favorites().size }
     val columns = if (tv) 4 else 2
@@ -207,7 +213,7 @@ fun HomeScreen(
             }
         }
 
-        if (history.isNotEmpty()) {
+        if (history.isNotEmpty() && Store.homeHistory) {
             item { SectionHeader("继续观看", "共 ${history.size} 条") }
             item {
                 LazyRow(
@@ -225,21 +231,23 @@ fun HomeScreen(
             }
         }
 
-        item { SectionHeader("站点", "共 ${sites.size} 个") }
-        items(sites.chunked(columns), key = { row -> row.joinToString(",") { it.key } }) { row ->
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                row.forEach { site ->
-                    SiteCard(
-                        site = site,
-                        modifier = Modifier.weight(1f),
-                        warning = failures[site.key] ?: 0,
-                        onClick = { onOpenSite(site) }
-                    )
+        if (Store.homeSites) {
+            item { SectionHeader("站点", "共 ${sites.size} 个") }
+            items(sites.chunked(columns), key = { row -> row.joinToString(",") { it.key } }) { row ->
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    row.forEach { site ->
+                        SiteCard(
+                            site = site,
+                            modifier = Modifier.weight(1f),
+                            warning = failures[site.key] ?: 0,
+                            onClick = { onOpenSite(site) }
+                        )
+                    }
+                    repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
                 }
-                repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
 
