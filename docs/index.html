@@ -622,10 +622,6 @@
     </div>
     <div class="faq-list">
       <details open>
-        <summary><span>为什么不干脆用 Go 重写？</span><i>+</i></summary>
-        <p>Android 的界面、播放器、TVBox 生态里的 js 爬虫都长在 Kotlin / Java 这一侧：Compose 没有 Go 实现，Media3 与 libmpv 的封装在 Java / C++，爬虫脚本大量反射调用 Java 类。Go 适合做服务端聚合，不适合做这个客户端。</p>
-      </details>
-      <details>
         <summary><span>支持哪些接口格式？</span><i>+</i></summary>
         <p>标准 TVBox 配置 JSON：<code>sites</code> / <code>lives</code> / <code>parses</code>，单仓与多仓（<code>urls</code>）都行。点播站只看 XML 与 JSON 两类 CMS 采集接口，不执行爬虫。</p>
       </details>
