@@ -7,12 +7,18 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * 极简 XMLTV：只保留「现在在播什么」，用于频道列表提示，不占内存存整份节目单。
+ * 极简 XMLTV：保留整份节目表（只用于今明两天的时间轴，量不大）。
+ * 表用不可变快照整体替换，读线程不会读到写了一半的数据。
  */
 object Epg {
     data class Programme(val channel: String, val title: String, val start: Long, val stop: Long)
 
-    private val table = mutableMapOf<String, MutableList<Programme>>()
+    @Volatile
+    private var table: Map<String, List<Programme>> = emptyMap()
+
+    /** 归一化频道名 -> 节目表，避免每次查频道都遍历所有 key 做正则替换 */
+    @Volatile
+    private var byNorm: Map<String, List<Programme>> = emptyMap()
     private var loadedUrl = ""
 
     val isLoaded: Boolean get() = table.isNotEmpty()
@@ -22,10 +28,11 @@ object Epg {
         runCatching {
             val text = Repo.net.get(url, timeoutSec = 45)
             val parsed = parse(text)
-            table.clear()
-            parsed.forEach { (k, v) -> table[k] = v.toMutableList() }
+            if (parsed.isEmpty()) return@withContext false
+            byNorm = parsed.entries.associate { normalize(it.key) to it.value }
+            table = parsed
             loadedUrl = url
-            table.isNotEmpty()
+            true
         }.getOrDefault(false)
     }
 
@@ -42,25 +49,32 @@ object Epg {
                 .find(body)?.groupValues?.get(1)
                 ?.replace(Regex("<[^>]+>"), "")?.trim()
                 ?: return@forEach
-            if (ch.isBlank()) return@forEach
+            if (ch.isBlank() || stop <= start) return@forEach
             out.getOrPut(ch) { mutableListOf() } += Programme(ch, title, start, stop)
         }
         out.values.forEach { it.sortBy { p -> p.start } }
         return out
     }
 
-    fun now(channel: LiveChannel): String {
-        val list = lookup(channel) ?: return ""
-        return currentTitle(list, System.currentTimeMillis())
-    }
+    fun now(channel: LiveChannel): String = currentTitle(programmes(channel), System.currentTimeMillis())
+
+    /** 频道对应的节目列表，没有就空表 */
+    fun programmes(channel: LiveChannel): List<Programme> = lookup(channel) ?: emptyList()
 
     /** 纯函数，便于测试 */
     fun currentTitle(list: List<Programme>, time: Long): String =
-        list.firstOrNull { time in it.start..it.stop }?.title ?: ""
+        list.firstOrNull { time in it.start until it.stop }?.title ?: ""
+
+    /** 裁剪到 [from, to) 窗口，跨界的节目按边界截断，供时间轴直接绘制 */
+    fun slice(list: List<Programme>, from: Long, to: Long): List<Programme> =
+        list.filter { it.stop > from && it.start < to }.map {
+            it.copy(start = maxOf(it.start, from), stop = minOf(it.stop, to))
+        }
 
     private fun lookup(channel: LiveChannel): List<Programme>? {
         val key = channel.tvgId.ifBlank { channel.name }
-        return table[key] ?: table.entries.firstOrNull { normalize(it.key) == normalize(channel.name) }?.value
+        val snap = table
+        return snap[key] ?: byNorm[normalize(channel.name)]
     }
 
     private fun normalize(s: String) =

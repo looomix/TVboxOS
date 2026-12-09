@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,6 +34,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.tvbox.os.data.Store
 import com.tvbox.os.data.Vod
 import com.tvbox.os.ui.EmptyBox
@@ -50,6 +54,17 @@ import com.tvbox.os.ui.theme.TextSub
 fun MineScreen(tv: Boolean, onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> Unit) {
     var tab by remember { mutableStateOf(0) }
     var refresh by remember { mutableStateOf(0) }
+
+    // 从播放器返回时重新读一遍收藏/历史，避免停留在旧列表
+    val owner = LocalLifecycleOwner.current
+    DisposableEffect(owner) {
+        val obs = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) refresh += 1
+        }
+        owner.lifecycle.addObserver(obs)
+        onDispose { owner.lifecycle.removeObserver(obs) }
+    }
+
     val favorites = remember(refresh) { Store.favorites() }
     val history = remember(refresh) { Store.history() }
 

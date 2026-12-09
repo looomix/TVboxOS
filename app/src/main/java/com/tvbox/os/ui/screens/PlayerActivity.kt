@@ -2,15 +2,20 @@ package com.tvbox.os.ui.screens
 
 import android.app.Activity
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.Color as AndroidColor
+import android.os.Build
 import android.os.Bundle
+import android.util.Rational
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -27,6 +32,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.CircularProgressIndicator
@@ -40,6 +46,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,6 +55,8 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -55,7 +64,9 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -78,22 +89,49 @@ import com.tvbox.os.data.PlayLine
 import com.tvbox.os.data.Repo
 import com.tvbox.os.data.Resolve
 import com.tvbox.os.data.Store
+import com.tvbox.os.data.Subtitle
 import com.tvbox.os.ui.theme.Accent
 import com.tvbox.os.ui.theme.Brand
 import com.tvbox.os.ui.theme.Danger
+import com.tvbox.os.ui.theme.Line
+import com.tvbox.os.ui.theme.Surface1
+import com.tvbox.os.ui.theme.Surface2
 import com.tvbox.os.ui.theme.TextMain
 import com.tvbox.os.ui.theme.TextSub
 import com.tvbox.os.ui.theme.TVBoxTheme
 import com.tvbox.os.util.formatDuration
+import com.tvbox.os.util.isTvUi
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.Locale
 
 class PlayerActivity : ComponentActivity() {
+    private var inPip by mutableStateOf(false)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         setContent {
-            TVBoxTheme { PlayerScreen(intent) }
+            TVBoxTheme { PlayerScreen(intent, inPip, ::enterPip) }
+        }
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        inPip = isInPictureInPictureMode
+    }
+
+    /** Android 8+ 才有的画中画，失败就什么都不做（老设备仍可正常全屏播放） */
+    private fun enterPip() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        runCatching {
+            val params = android.app.PictureInPictureParams.Builder()
+                .setAspectRatio(Rational(16, 9))
+                .build()
+            enterPictureInPictureMode(params)
         }
     }
 }
@@ -103,7 +141,7 @@ private val SPEEDS = listOf(0.75f, 1f, 1.25f, 1.5f, 2f)
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
-private fun PlayerScreen(intent: Intent) {
+private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
     val ctx = LocalContext.current
     val mode = intent.getStringExtra("mode") ?: "vod"
 
@@ -129,6 +167,26 @@ private fun PlayerScreen(intent: Intent) {
     var isPlaying by remember { mutableStateOf(false) }
     var resumed by remember { mutableStateOf(false) }
     var dragTarget by remember { mutableStateOf<Long?>(null) }
+    var cues by remember { mutableStateOf<List<Subtitle.Cue>>(emptyList()) }
+    var subText by remember { mutableStateOf("") }
+    var subPanel by remember { mutableStateOf(false) }
+    var subSize by remember { mutableStateOf(Store.subSize.coerceIn(12, 44)) }
+    var subDelay by remember { mutableStateOf(Store.subDelayMs.coerceIn(-60_000L, 60_000L)) }
+    var subInput by remember { mutableStateOf("") }
+    var subMsg by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+
+    // 断点位置只在进页面读一次；线路/集数变化后不再续播旧位置
+    val resumeAt = remember {
+        if (mode != "vod") null else runCatching {
+            val siteKey = intent.getStringExtra("siteKey").orEmpty()
+            val vodId = intent.getStringExtra("vodId").orEmpty()
+            Store.history().firstOrNull {
+                it.siteKey == siteKey && it.vodId == vodId &&
+                    it.lineIndex == lineIndex && it.epIndex == epIndex
+            }?.position
+        }.getOrNull()
+    }
 
     val player = remember {
         val ds = DefaultHttpDataSource.Factory()
@@ -180,6 +238,39 @@ private fun PlayerScreen(intent: Intent) {
         controls = true
     }
 
+    fun applyCues(list: List<Subtitle.Cue>, from: String) {
+        cues = list
+        subText = ""
+        subMsg = "已加载 ${list.size} 条 · $from"
+    }
+
+    suspend fun loadSub(url: String): Boolean {
+        val bytes = withContext(Dispatchers.IO) {
+            runCatching { Repo.net.getBytes(url, timeoutSec = 15) }.getOrNull()
+        } ?: return false
+        val list = Subtitle.parse(Subtitle.decode(bytes))
+        if (list.isEmpty()) return false
+        applyCues(list, "外部地址")
+        return true
+    }
+
+    /** 依次试同目录的 srt / ass / vtt，命中就停 */
+    suspend fun autoFind(): Boolean {
+        val url = playUrl ?: return false
+        val candidates = Subtitle.sidecars(url)
+        if (candidates.isEmpty()) return false
+        val found = withContext(Dispatchers.IO) {
+            candidates.firstNotNullOfOrNull { cand ->
+                val bytes = runCatching { Repo.net.getBytes(cand, timeoutSec = 6) }.getOrNull()
+                    ?: return@firstNotNullOfOrNull null
+                val list = Subtitle.parse(Subtitle.decode(bytes))
+                if (list.isNotEmpty()) cand to list else null
+            }
+        } ?: return false
+        applyCues(found.second, "同名文件")
+        return true
+    }
+
     DisposableEffect(player) { onDispose { player.release() } }
 
     DisposableEffect(player) {
@@ -194,13 +285,9 @@ private fun PlayerScreen(intent: Intent) {
                     loading = false
                     if (mode == "vod" && !resumed) {
                         resumed = true
-                        val siteKey = intent.getStringExtra("siteKey").orEmpty()
-                        val vodId = intent.getStringExtra("vodId").orEmpty()
-                        val saved = Store.history().firstOrNull { it.siteKey == siteKey && it.vodId == vodId }
-                        if (saved != null && saved.lineIndex == lineIndex && saved.epIndex == epIndex &&
-                            saved.position > 1000 && saved.position < duration - 5000
-                        ) {
-                            player.seekTo(saved.position)
+                        val saved = resumeAt
+                        if (saved != null && saved > 1000 && saved < duration - 5000) {
+                            player.seekTo(saved)
                         }
                     }
                 }
@@ -286,6 +373,45 @@ private fun PlayerScreen(intent: Intent) {
             }
             delay(800)
         }
+    }
+
+    LaunchedEffect(playUrl) {
+        cues = emptyList()
+        subText = ""
+        val url = playUrl ?: return@LaunchedEffect
+        if (mode != "vod" || !url.startsWith("http")) return@LaunchedEffect
+        subMsg = "正在找同名字幕…"
+        val ok = runCatching { autoFind() }.getOrDefault(false)
+        if (!ok) subMsg = ""
+    }
+
+    LaunchedEffect(cues, subDelay) {
+        if (cues.isEmpty()) {
+            subText = ""
+            return@LaunchedEffect
+        }
+        while (true) {
+            val txt = Subtitle.cueAt(cues, player.currentPosition + subDelay)
+            if (txt != subText) subText = txt
+            delay(200)
+        }
+    }
+
+    LaunchedEffect(inPip) {
+        if (inPip) {
+            controls = false
+            subPanel = false
+            dragTarget = null
+        } else if (err == null) {
+            controls = true
+        }
+    }
+
+    val canPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !ctx.isTvUi() && isPlaying && err == null
+    BackHandler(enabled = subPanel) { subPanel = false }
+    BackHandler(enabled = !subPanel && canPip) {
+        controls = false
+        enterPip()
     }
 
     LaunchedEffect(controls, isPlaying, dragTarget) {
@@ -429,6 +555,28 @@ private fun PlayerScreen(intent: Intent) {
             }
         }
 
+        if (subText.isNotBlank() && !inPip) {
+            Box(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth(0.92f)
+                    .padding(bottom = if (controls) 138.dp else 26.dp)
+            ) {
+                Text(
+                    subText,
+                    color = Color.White,
+                    fontSize = subSize.sp,
+                    lineHeight = (subSize * 1.32f).sp,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .background(Color(0x99000000), RoundedCornerShape(8.dp))
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                        .fillMaxWidth(),
+                    style = TextStyle(shadow = Shadow(Color.Black, blurRadius = 10f))
+                )
+            }
+        }
+
         AnimatedVisibility(visible = controls, enter = fadeIn(), exit = fadeOut()) {
             Box(
                 Modifier
@@ -511,6 +659,10 @@ private fun PlayerScreen(intent: Intent) {
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        ControlChip(if (cues.isEmpty()) "字幕" else "字幕 ✓") {
+                            subPanel = true
+                            controls = true
+                        }
                         ControlChip("${speed}x") {
                             val next = SPEEDS[(SPEEDS.indexOf(speed).let { if (it < 0) 0 else it } + 1) % SPEEDS.size]
                             speed = next
@@ -539,6 +691,108 @@ private fun PlayerScreen(intent: Intent) {
                         }
                         Spacer(Modifier.weight(1f))
                         ControlChip("退出") { (ctx as? Activity)?.finish() }
+                    }
+                }
+            }
+        }
+
+        if (subPanel) {
+            Box(
+                Modifier.fillMaxSize().background(Color(0xCC000000)),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    Modifier
+                        .fillMaxWidth(0.9f)
+                        .background(Surface1, RoundedCornerShape(16.dp))
+                        .pointerInput(Unit) { detectTapGestures { } }
+                        .padding(20.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("字幕", color = TextMain, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.weight(1f))
+                        Text("关闭", color = TextSub, fontSize = 12.sp, modifier = Modifier.clickable { subPanel = false })
+                    }
+                    Text(
+                        "外挂 srt / ass / vtt 地址，也可以自动找同名文件",
+                        color = TextSub, fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp)
+                    )
+                    BasicTextField(
+                        value = subInput,
+                        onValueChange = { subInput = it },
+                        singleLine = true,
+                        textStyle = TextStyle(color = TextMain, fontSize = 13.sp),
+                        cursorBrush = SolidColor(Brand),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 10.dp)
+                            .background(Surface2, RoundedCornerShape(9.dp))
+                            .border(1.dp, Line, RoundedCornerShape(9.dp))
+                            .padding(horizontal = 12.dp, vertical = 11.dp)
+                    )
+                    Row(
+                        Modifier.fillMaxWidth().padding(top = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        ControlChip("加载") {
+                            val u = subInput.trim()
+                            if (u.isBlank() || !u.startsWith("http")) {
+                                subMsg = "先填一个 http(s) 字幕地址"
+                            } else {
+                                subMsg = "加载中…"
+                                scope.launch(Dispatchers.Main) {
+                                    val ok = runCatching { loadSub(u) }.getOrDefault(false)
+                                    if (!ok) subMsg = "没加载到，检查链接或格式"
+                                }
+                            }
+                        }
+                        ControlChip("自动查找") {
+                            subMsg = "查找中…"
+                            scope.launch(Dispatchers.Main) {
+                                val ok = runCatching { autoFind() }.getOrDefault(false)
+                                if (!ok) subMsg = "没找到同名 srt / ass / vtt"
+                            }
+                        }
+                        ControlChip("关闭字幕") {
+                            cues = emptyList()
+                            subText = ""
+                            subMsg = "已关闭"
+                        }
+                    }
+                    Row(
+                        Modifier.fillMaxWidth().padding(top = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("字号", color = TextSub, fontSize = 11.sp)
+                        ControlChip("−") {
+                            subSize = (subSize - 2).coerceIn(12, 44)
+                            Store.subSize = subSize
+                        }
+                        Text("$subSize", color = TextMain, fontSize = 12.sp)
+                        ControlChip("+") {
+                            subSize = (subSize + 2).coerceIn(12, 44)
+                            Store.subSize = subSize
+                        }
+                    }
+                    Row(
+                        Modifier.fillMaxWidth().padding(top = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("延迟", color = TextSub, fontSize = 11.sp)
+                        ControlChip("−1s") {
+                            subDelay = (subDelay - 1000).coerceIn(-60_000L, 60_000L)
+                            Store.subDelayMs = subDelay
+                        }
+                        Text(String.format(Locale.US, "%.1fs", subDelay / 1000.0), color = TextMain, fontSize = 12.sp)
+                        ControlChip("+1s") {
+                            subDelay = (subDelay + 1000).coerceIn(-60_000L, 60_000L)
+                            Store.subDelayMs = subDelay
+                        }
+                    }
+                    if (subMsg.isNotBlank()) {
+                        Text(subMsg, color = Accent, fontSize = 11.sp, modifier = Modifier.padding(top = 10.dp))
                     }
                 }
             }

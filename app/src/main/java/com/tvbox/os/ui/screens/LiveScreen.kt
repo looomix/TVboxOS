@@ -85,6 +85,8 @@ fun LiveScreen(config: AppConfig, tv: Boolean, onSettings: () -> Unit) {
     var testing by remember { mutableStateOf(false) }
     var onlyOk by remember { mutableStateOf(false) }
     var favVersion by remember { mutableStateOf(0) }
+    var guideOpen by remember { mutableStateOf(false) }
+    var epgReady by remember { mutableStateOf(Epg.isLoaded) }
     val scope = rememberCoroutineScope()
 
     val source: LiveSource? = sources.getOrNull(selectedSource)
@@ -113,12 +115,19 @@ fun LiveScreen(config: AppConfig, tv: Boolean, onSettings: () -> Unit) {
         else -> channels.filter { it.group.ifBlank { "未分组" } == filter }
     }.let { list -> if (onlyOk) list.filter { (latency[it.url] ?: 0L) in 1..3000L } else list }
 
+    if (guideOpen) {
+        EpgGuide(shown, epgReady) { guideOpen = false }
+        return
+    }
+
     Column(Modifier.fillMaxSize()) {
         PageTitle(
             "电视直播",
-            "共 ${channels.size} 个频道 · ${sources.size} 个源" + if (Epg.isLoaded) " · 已加载节目单" else ""
+            "共 ${channels.size} 个频道 · ${sources.size} 个源" + if (epgReady) " · 已加载节目单" else ""
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButtonSmall("节目单") { guideOpen = true }
+                Spacer(Modifier.width(8.dp))
                 TextButtonSmall(if (testing) "测速中" else "测速") {
                     if (testing) return@TextButtonSmall
                     testing = true

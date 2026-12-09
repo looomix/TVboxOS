@@ -62,7 +62,7 @@ fun SearchScreen(
     var results by remember { mutableStateOf<List<Vod>>(emptyList()) }
     var searching by remember { mutableStateOf(false) }
     var searched by remember { mutableStateOf(false) }
-    var history by remember { mutableStateOf(Store.searchHistory()) }
+    var history by remember { mutableStateOf(Store.searchHistory().toList()) }
 
     val scope = rememberCoroutineScope()
 

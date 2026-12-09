@@ -42,6 +42,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import coil.compose.AsyncImage
 import com.tvbox.os.data.CmsApi
 import com.tvbox.os.data.Episode
@@ -223,13 +225,13 @@ fun DetailScreen(
             return@LaunchedEffect
         }
         loading = true
+        val local = withContext(Dispatchers.IO) { Store.history() }
         runCatching { CmsApi.detail(site, vodId) }
             .onSuccess {
                 detail = it
                 if (it == null) error = "详情加载失败"
                 favorite = Store.isFavorite(site.key, vodId)
-                continueEp = Store.history()
-                    .firstOrNull { h -> h.siteKey == site.key && h.vodId == vodId }?.epIndex ?: -1
+                continueEp = local.firstOrNull { h -> h.siteKey == site.key && h.vodId == vodId }?.epIndex ?: -1
             }
             .onFailure { error = it.message ?: "详情加载失败" }
         loading = false
@@ -269,7 +271,7 @@ fun DetailScreen(
                         ) {
                             if (d.lines.isNotEmpty()) {
                                 val ep = if (canContinue) continueEp else 0
-                                onPlay(site!!.key, d.vod.id, lineIndex, ep)
+                                site?.let { onPlay(it.key, d.vod.id, lineIndex, ep) }
                             }
                         }
                         ActionButton(
@@ -353,7 +355,7 @@ fun DetailScreen(
                                 val realIndex = if (reversed) eps.size - 1 - absIndex else absIndex
                                 Box(Modifier.weight(1f)) {
                                     EpisodeCell(ep, realIndex == continueEp) {
-                                        if (realIndex in eps.indices) onPlay(site!!.key, d.vod.id, lineIndex, realIndex)
+                                        if (realIndex in eps.indices) site?.let { onPlay(it.key, d.vod.id, lineIndex, realIndex) }
                                     }
                                 }
                             }

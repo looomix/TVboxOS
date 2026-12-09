@@ -61,6 +61,15 @@ object Store {
         get() = sp.getInt("aspect", 0)
         set(v) = sp.edit().putInt("aspect", v).apply()
 
+    /** 字幕字号（sp）与延迟（毫秒），跟着播放器全局沿用 */
+    var subSize: Int
+        get() = sp.getInt("sub_size", 18)
+        set(v) = sp.edit().putInt("sub_size", v).apply()
+
+    var subDelayMs: Long
+        get() = sp.getLong("sub_delay", 0L)
+        set(v) = sp.edit().putLong("sub_delay", v).apply()
+
     const val DEFAULT_UA =
         "Mozilla/5.0 (Linux; Android 12; TV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/114.0.0.0 Safari/537.36"
 

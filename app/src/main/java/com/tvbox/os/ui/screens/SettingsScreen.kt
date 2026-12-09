@@ -193,7 +193,7 @@ fun SettingsScreen(config: AppConfig, onBack: () -> Unit, onReload: () -> Unit) 
                         }
                     }
                 }
-                Hint("只显示「正在播」，不做完整节目单，省内存。")
+                Hint("直播页「节目单」按今明两天、频道 × 时间轴展示，带当前时间线。")
             }
 
             Panel("网络") {
@@ -286,7 +286,7 @@ fun SettingsScreen(config: AppConfig, onBack: () -> Unit, onReload: () -> Unit) 
                 )
                 Hint(
                     "只提供播放能力，不含任何影视内容与直播源。\n" +
-                        "支持：TVBox 单仓 / 多仓 JSON 接口、XML / JSON CMS 站点、m3u / txt 直播源、XMLTV 节目单。\n" +
+                        "支持：TVBox 单仓 / 多仓 JSON 接口、XML / JSON CMS 站点、m3u / txt 直播源、XMLTV 时间轴、外挂字幕、手机画中画。\n" +
                         "不支持：JS / JAR 爬虫站点、WebView 嗅探解析。\n" +
                         "设备：${deviceName()}"
                 )
@@ -349,7 +349,6 @@ fun SettingsScreen(config: AppConfig, onBack: () -> Unit, onReload: () -> Unit) 
 
 @Composable
 private fun LanDialog(current: String, onSubmit: (String) -> Unit, onDismiss: () -> Unit) {
-    val ctx = LocalContext.current
     val ip = remember { localIpAddress() }
     val url = if (ip != null) "http://$ip:8899" else ""
     val qr = remember(url) { if (url.isBlank()) null else Qr.bitmap(url, 480) }

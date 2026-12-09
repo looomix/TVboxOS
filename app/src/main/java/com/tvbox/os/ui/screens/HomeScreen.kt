@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -170,9 +171,19 @@ fun HomeScreen(
     onOpenSettings: () -> Unit,
     listState: LazyListState = rememberLazyListState()
 ) {
-    val history = Store.history()
+    var tick by remember { mutableStateOf(0) }
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(owner) {
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, e ->
+            if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) tick += 1
+        }
+        owner.lifecycle.addObserver(obs)
+        onDispose { owner.lifecycle.removeObserver(obs) }
+    }
+    val history = remember(tick) { Store.history() }
     val sites = config.playableSites
-    val failures = Store.siteFailures()
+    val failures = remember(tick) { Store.siteFailures() }
+    val favCount = remember(tick) { Store.favorites().size }
     val columns = if (tv) 4 else 2
 
     LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = 20.dp)) {
@@ -190,7 +201,7 @@ fun HomeScreen(
                 )
                 QuickCard(
                     "我的收藏",
-                    "${Store.favorites().size} 部影片", "★",
+                    "$favCount 部影片", "★",
                     Accent, Modifier.weight(1f).height(72.dp), onOpenFav
                 )
             }

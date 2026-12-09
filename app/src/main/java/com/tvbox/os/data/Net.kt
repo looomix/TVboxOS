@@ -46,6 +46,18 @@ class Net(private val userAgent: () -> String = { Store.userAgent }) {
         }
     }
 
+    /** 取原始字节：字幕这类需要自己判断 UTF-8 / GBK 的文件用 */
+    fun getBytes(url: String, referer: String? = null, timeoutSec: Long = 0): ByteArray? = runCatching {
+        val builder = Request.Builder().url(url).get().header("User-Agent", userAgent())
+        if (!referer.isNullOrBlank()) builder.header("Referer", referer)
+        val clientToUse = if (timeoutSec > 0) {
+            client.newBuilder().readTimeout(timeoutSec, TimeUnit.SECONDS).build()
+        } else client
+        clientToUse.newCall(builder.build()).execute().use { resp ->
+            if (!resp.isSuccessful) null else resp.body?.bytes()
+        }
+    }.getOrNull()
+
     /** 只探测可达性与首字节延迟，用于直播源测速 */
     fun probe(url: String, timeoutMs: Int = 4000): Long {
         return try {

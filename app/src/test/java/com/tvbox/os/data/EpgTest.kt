@@ -43,6 +43,19 @@ class EpgTest {
     }
 
     @Test
+    fun `时间轴裁剪跨界节目`() {
+        val list = Epg.parse(xmltv)["cctv1"]!!
+        val from = list[0].start + 30 * 60_000L
+        val to = list[1].start + 30 * 60_000L
+        val cut = Epg.slice(list, from, to)
+        assertEquals(2, cut.size)
+        assertEquals(from, cut[0].start)
+        assertEquals(list[0].stop, cut[0].stop)
+        assertEquals(to, cut[1].stop)
+        assertTrue(Epg.slice(list, list[1].stop, list[1].stop + 60_000).isEmpty())
+    }
+
+    @Test
     fun `坏节目单不崩溃`() {
         assertTrue(Epg.parse("").isEmpty())
         assertTrue(Epg.parse("<tv><programme>乱码</programme></tv>").isEmpty())
