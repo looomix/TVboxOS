@@ -281,7 +281,7 @@ fun SettingsScreen(config: AppConfig, onBack: () -> Unit, onReload: () -> Unit) 
 
             Panel("关于") {
                 Text(
-                    "TVbox OS ${BuildConfig.VERSION_NAME} · 开源（MIT）",
+                    "TVbox OS ${BuildConfig.VERSION_NAME.removeSuffix("-tv")} · 开源（MIT）",
                     color = TextMain, fontSize = 13.sp, fontWeight = FontWeight.SemiBold
                 )
                 Hint(

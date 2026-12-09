@@ -111,7 +111,7 @@ private fun Hero(config: AppConfig, tv: Boolean, onOpenSearch: () -> Unit, onOpe
         ) {
             Text("TVbox OS", color = TextMain, fontSize = 27.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(3.dp))
-            Text("自带源 · 一套代码 · 手机与电视", color = TextSub, fontSize = 12.sp)
+            Text("自备源 · 一套代码 · 手机与电视", color = TextSub, fontSize = 12.sp)
             Spacer(Modifier.height(10.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 StatPill("${config.playableSites.size}", "站点")
