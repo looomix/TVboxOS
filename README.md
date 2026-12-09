@@ -4,7 +4,7 @@ Android 影视播放壳，Kotlin + Jetpack Compose 一套代码，同时产出**
 
 只提供播放能力，不内置、不托管、不推荐任何影视内容、直播源或接口地址；导入你自己的 TVBox 接口 / m3u 后才有内容。
 
-官网与下载：https://looomix.github.io/TVboxOS/ ｜ 当前版本 1.4.1 ｜ MIT License
+官网与下载：https://looomix.github.io/TVboxOS/ ｜ 当前版本 1.4.2 ｜ MIT License
 
 ## 功能详解
 

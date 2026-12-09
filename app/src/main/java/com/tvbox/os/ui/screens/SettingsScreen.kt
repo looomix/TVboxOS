@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -266,7 +267,10 @@ fun SettingsScreen(config: AppConfig, onBack: () -> Unit, onReload: () -> Unit) 
                     "把设置、收藏、观看记录打包成一段 JSON，换机或重装后可原样恢复。",
                     color = TextSub, fontSize = 12.sp, lineHeight = 18.sp
                 )
-                Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    Modifier.padding(top = 12.dp).horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     TextButtonSmall("备份到剪贴板") {
                         clip.setText(androidx.compose.ui.text.AnnotatedString(Store.exportBackup()))
                         say("已复制备份内容，粘贴到备忘录保存即可")

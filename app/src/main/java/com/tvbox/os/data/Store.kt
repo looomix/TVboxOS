@@ -17,9 +17,13 @@ object Store {
     private lateinit var sp: SharedPreferences
     private lateinit var dir: File
 
+    /** Coil 的磁盘缓存目录，必须和 App.newImageLoader 保持一致 */
+    private lateinit var imageDir: File
+
     fun init(c: Context) {
         sp = c.getSharedPreferences("tvbox_os", Context.MODE_PRIVATE)
         dir = File(c.filesDir, "data").apply { mkdirs() }
+        imageDir = File(c.cacheDir, "image_cache")
         ready = true
     }
 
@@ -294,16 +298,17 @@ object Store {
     }
 
     fun cacheSize(): Long = runCatching {
-        val cache = File("${dir.parentFile}/cache")
-        (dir.walkTopDown().sumOf { it.length() }) + (cache.walkTopDown().sumOf { it.length() })
+        if (!ready) 0L else imageDir.walkTopDown().sumOf { it.length() }
     }.getOrDefault(0L)
 
     /** 清图片/网络缓存，不动收藏、历史、配置与设置 */
     fun clearCache(): Int = runCatching {
-        val c = File(dir.parentFile, "cache")
-        val n = c.walkTopDown().count { it.isFile }
-        c.deleteRecursively()
-        n
+        if (!ready) 0 else {
+            val n = imageDir.walkTopDown().count { it.isFile }
+            imageDir.deleteRecursively()
+            imageDir.mkdirs()
+            n
+        }
     }.getOrDefault(0)
 
     // ---------- 导出历史 ----------

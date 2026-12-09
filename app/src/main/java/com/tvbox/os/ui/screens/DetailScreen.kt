@@ -230,11 +230,24 @@ fun DetailScreen(
         runCatching { CmsApi.detail(site, vodId) }
             .onSuccess {
                 detail = it
-                lineIndex = 0
                 epPage = 0
-                if (it == null) error = "详情加载失败"
+                if (it == null) {
+                    error = "详情加载失败"
+                    lineIndex = 0
+                    continueEp = -1
+                } else {
+                    // 续播要沿用上次的线路，不能固定第一条线路
+                    val playable = it.lines
+                        .map { line -> line.copy(episodes = line.episodes.filter { e -> e.url.isNotBlank() }) }
+                        .filter { line -> line.episodes.isNotEmpty() }
+                    val last = local.firstOrNull { h -> h.siteKey == site.key && h.vodId == vodId }
+                    lineIndex = if (playable.isEmpty()) 0
+                    else (last?.lineIndex ?: 0).coerceIn(0, playable.size - 1)
+                    continueEp = last?.epIndex?.takeIf { ep ->
+                        playable.getOrNull(lineIndex)?.episodes?.indices?.contains(ep) == true
+                    } ?: -1
+                }
                 favorite = Store.isFavorite(site.key, vodId)
-                continueEp = local.firstOrNull { h -> h.siteKey == site.key && h.vodId == vodId }?.epIndex ?: -1
             }
             .onFailure { error = it.message ?: "详情加载失败" }
         loading = false

@@ -37,7 +37,7 @@ object ConfigRepo {
                 (0 until minOf(urlsArr.length(), 12)).mapNotNull { i ->
                     val u = urlsArr.optJSONObject(i)?.optString("url").orEmpty()
                     if (!u.startsWith("http")) null else async(Dispatchers.IO) {
-                        withTimeoutOrNull(SUB_TIMEOUT_MS) { runCatching { loadSingle(u) }.getOrNull() }
+                        withTimeoutOrNull(SUB_TIMEOUT_MS) { runCatching { loadSingle(u, 8) }.getOrNull() }
                     }
                 }.awaitAll()
             }
@@ -56,12 +56,13 @@ object ConfigRepo {
                 spider = spider
             )
         } else {
-            loadSingle(url).copy(fromUrl = url, fetchedAt = System.currentTimeMillis())
+            // 单仓直接复用已经拉到的文本，避免同一个地址再请求一次
+            parse(root).copy(fromUrl = url, fetchedAt = System.currentTimeMillis())
         }
     }
 
-    private fun loadSingle(url: String): AppConfig {
-        val text = Repo.net.get(url)
+    private fun loadSingle(url: String, timeoutSec: Long = 0L): AppConfig {
+        val text = Repo.net.get(url, timeoutSec = timeoutSec)
         val root = JSONObject(text)
         return parse(root)
     }
