@@ -1,0 +1,679 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TVbox OS — 一个壳，装下你所有的源</title>
+<meta name="description" content="用 Kotlin + Jetpack Compose 写的 Android 影视播放壳，一套代码同时出电视端与手机端。导入 TVBox JSON 接口或 m3u 直播源即可使用，不内置任何内容。">
+<meta property="og:title" content="TVbox OS — 一个壳，装下你所有的源">
+<meta property="og:description" content="Kotlin + Compose 的 Android 影视播放壳，电视端与手机端同源。">
+<meta name="theme-color" content="#07090d">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%233e7bfa'/%3E%3Ctext x='32' y='43' font-size='32' font-family='sans-serif' font-weight='700' fill='white' text-anchor='middle'%3ET%3C/text%3E%3C/svg%3E">
+<style>
+  :root{
+    --bg:#07090d; --tile:#0c0f15; --tile-2:#11151d; --card:#12161f;
+    --line:rgba(255,255,255,.09); --line-strong:rgba(255,255,255,.16);
+    --ink:#f4f7fb; --muted:#98a3b8; --dim:#6b7689;
+    --brand:#3e7bfa; --brand-2:#7a5cff; --mint:#22c3a6;
+    --radius:18px; --section:104px;
+    --font:-apple-system,BlinkMacSystemFont,"SF Pro Text","Inter","Segoe UI","PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+    --font-display:-apple-system,BlinkMacSystemFont,"SF Pro Display","Inter","PingFang SC",system-ui,sans-serif;
+  }
+  *{margin:0;padding:0;box-sizing:border-box;}
+  html{scroll-behavior:smooth;}
+  body{background:var(--bg);color:var(--ink);font-family:var(--font);line-height:1.55;letter-spacing:-.01em;-webkit-font-smoothing:antialiased;overflow-x:hidden;}
+  ::selection{background:rgba(62,123,250,.35);}
+  a{color:inherit;text-decoration:none;}
+  .container{max-width:1068px;margin:0 auto;padding:0 24px;}
+  .wide{max-width:1240px;margin:0 auto;padding:0 24px;}
+
+  /* ===== 导航 ===== */
+  .nav{position:sticky;top:0;z-index:60;height:52px;display:flex;align-items:center;
+       background:rgba(7,9,13,.72);backdrop-filter:saturate(180%) blur(18px);
+       -webkit-backdrop-filter:saturate(180%) blur(18px);border-bottom:1px solid rgba(255,255,255,.07);}
+  .nav .wide{display:flex;align-items:center;justify-content:space-between;width:100%;}
+  .brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:15px;letter-spacing:-.02em;}
+  .brand .mark{width:26px;height:26px;border-radius:8px;display:grid;place-items:center;
+       background:linear-gradient(140deg,var(--brand),var(--brand-2));font-size:13px;color:#fff;font-weight:800;}
+  .nav-links{display:flex;align-items:center;gap:26px;font-size:13px;color:var(--muted);}
+  .nav-links a{transition:color .2s;}
+  .nav-links a:hover{color:var(--ink);}
+  .nav-actions{display:flex;align-items:center;gap:16px;font-size:13px;color:var(--muted);}
+  .nav-actions .gh:hover{color:var(--ink);}
+  .nav-cta{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 14px;border-radius:999px;
+       background:var(--ink);color:#080a0e !important;font-weight:600;font-size:12.5px;transition:transform .2s,opacity .2s;}
+  .nav-cta:hover{transform:translateY(-1px);opacity:.92;}
+  .on-mobile{display:none;}
+
+  /* ===== Hero ===== */
+  .hero{position:relative;padding:76px 0 40px;overflow:hidden;}
+  .hero::before{content:"";position:absolute;width:900px;height:900px;left:50%;top:-520px;transform:translateX(-50%);
+       background:radial-gradient(circle,rgba(62,123,250,.22),rgba(122,92,255,.08) 42%,transparent 68%);pointer-events:none;}
+  .hero-inner{position:relative;text-align:center;}
+  .eyebrow{display:inline-flex;align-items:center;gap:8px;height:28px;padding:0 12px;border-radius:999px;
+       border:1px solid var(--line);background:rgba(255,255,255,.03);font-size:11.5px;color:var(--muted);letter-spacing:.02em;}
+  .eyebrow .dot{width:5px;height:5px;border-radius:50%;background:var(--mint);box-shadow:0 0 10px var(--mint);}
+  h1{font-family:var(--font-display);font-size:clamp(38px,6.2vw,72px);line-height:1.06;font-weight:800;
+     letter-spacing:-.045em;margin:26px auto 0;max-width:900px;}
+  h1 .grad{background:linear-gradient(100deg,#fff 10%,#b9c9ff 60%,#8fe6d7 100%);-webkit-background-clip:text;background-clip:text;color:transparent;}
+  .lead{margin:22px auto 0;max-width:620px;font-size:clamp(14px,1.55vw,17px);color:var(--muted);line-height:1.7;}
+  .cta-row{display:flex;justify-content:center;flex-wrap:wrap;gap:12px;margin-top:32px;}
+  .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:46px;padding:0 26px;
+       border-radius:12px;font-size:14px;font-weight:600;transition:transform .18s,box-shadow .18s,background .18s;}
+  .btn-primary{background:var(--brand);color:#fff;box-shadow:0 8px 30px rgba(62,123,250,.28);}
+  .btn-primary:hover{transform:translateY(-2px);box-shadow:0 12px 38px rgba(62,123,250,.36);}
+  .btn-ghost{background:rgba(255,255,255,.05);border:1px solid var(--line-strong);color:var(--ink);}
+  .btn-ghost:hover{background:rgba(255,255,255,.09);transform:translateY(-2px);}
+  .hero-meta{display:flex;justify-content:center;flex-wrap:wrap;gap:18px;margin-top:22px;font-size:11.5px;color:var(--dim);}
+  .hero-meta span{display:inline-flex;align-items:center;gap:6px;}
+  .hero-meta i{width:4px;height:4px;border-radius:50%;background:var(--dim);display:inline-block;}
+
+  /* ===== 设备预览（纯 CSS 示意，非截图） ===== */
+  .showcase{position:relative;margin:56px auto 0;max-width:1000px;padding:0 24px;}
+  .tv{position:relative;width:100%;aspect-ratio:16/9;border-radius:16px;padding:9px;
+      background:linear-gradient(180deg,#1b1f27,#0c0e13);border:1px solid rgba(255,255,255,.12);
+      box-shadow:0 40px 90px -30px rgba(0,0,0,.85),inset 0 1px 0 rgba(255,255,255,.08);}
+  .screen{position:relative;width:100%;height:100%;border-radius:9px;overflow:hidden;background:#080a10;display:flex;}
+  .rail{width:19%;background:rgba(255,255,255,.03);border-right:1px solid rgba(255,255,255,.06);padding:14px 10px;display:flex;flex-direction:column;gap:6px;}
+  .rail-brand{display:flex;align-items:center;gap:6px;padding:0 6px 12px;font-size:9px;font-weight:700;color:#eaf0fb;}
+  .rail-brand b{width:13px;height:13px;border-radius:4px;background:linear-gradient(140deg,var(--brand),var(--brand-2));display:grid;place-items:center;font-size:7px;color:#fff;}
+  .rail-item{display:flex;align-items:center;gap:6px;padding:6px 8px;border-radius:6px;font-size:8px;color:#8b96aa;}
+  .rail-item.on{background:rgba(255,255,255,.07);color:#fff;}
+  .rail-item b{width:4px;height:4px;border-radius:50%;background:var(--brand);}
+  .tv-body{flex:1;padding:14px 16px;display:flex;flex-direction:column;gap:9px;min-width:0;}
+  .tv-hero{position:relative;height:44%;border-radius:10px;overflow:hidden;padding:12px 14px;
+      background:linear-gradient(115deg,#16233d,#0b1220 58%,#080a10);display:flex;flex-direction:column;justify-content:flex-end;}
+  .tv-hero::after{content:"";position:absolute;right:-40px;top:-50px;width:190px;height:190px;border-radius:50%;
+      background:radial-gradient(circle,rgba(62,123,250,.5),transparent 65%);}
+  .tv-hero h3{font-size:15px;font-weight:800;letter-spacing:-.03em;color:#fff;}
+  .tv-hero p{font-size:7.5px;color:#9aa6ba;margin-top:2px;}
+  .pills{display:flex;gap:6px;margin-top:9px;}
+  .pill{display:inline-flex;align-items:center;gap:4px;padding:3px 7px;border-radius:5px;
+      background:rgba(255,255,255,.08);font-size:7.5px;color:#c9d3e3;}
+  .pill b{color:#fff;font-size:7.5px;}
+  .tv-row{display:flex;gap:8px;height:31%;}
+  .poster{flex:1;min-width:0;border-radius:7px;position:relative;overflow:hidden;display:flex;align-items:flex-end;padding:5px;}
+  .poster span{font-size:6px;color:#fff;opacity:.9;position:relative;z-index:2;}
+  .poster::before{content:"";position:absolute;inset:0;background:linear-gradient(180deg,transparent 45%,rgba(0,0,0,.65));}
+  .tv-row .poster{flex:0 0 auto;height:100%;aspect-ratio:3/4;border-radius:8px;position:relative;overflow:hidden;display:flex;align-items:flex-end;padding:7px;}
+  .tv-row .poster span{font-size:6.5px;color:#fff;position:relative;z-index:2;}
+  .tv-row .poster::before{content:"";position:absolute;inset:0;background:linear-gradient(180deg,transparent 45%,rgba(0,0,0,.6));}
+  .tv-sites{display:flex;gap:8px;flex:1;min-height:0;}
+  .tv-sites .site{flex:0 0 44%;min-width:0;display:flex;align-items:center;gap:7px;padding:0 9px;border-radius:8px;
+      background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.07);}
+  .tv-sites .site b{width:19px;height:19px;border-radius:6px;background:rgba(62,123,250,.16);color:#8fb0ff;
+      display:grid;place-items:center;font-size:7px;}
+  .tv-sites .site i{font-style:normal;font-size:7.5px;color:#dfe6f1;}
+  .tv-sites .site u{text-decoration:none;font-size:6px;color:#7f8a9d;margin-left:auto;}
+  .p1{background:linear-gradient(150deg,#2b3f66,#101726);}
+  .p2{background:linear-gradient(150deg,#5a2f46,#1a1018);}
+  .p3{background:linear-gradient(150deg,#264d47,#0f1a19);}
+  .p4{background:linear-gradient(150deg,#4b3a66,#171226);}
+  .phone{position:absolute;right:-42px;bottom:-46px;width:17%;min-width:152px;aspect-ratio:9/19.5;
+      border-radius:20px;padding:4px;background:linear-gradient(180deg,#20242c,#0a0c10);
+      border:1px solid rgba(255,255,255,.16);box-shadow:0 30px 60px -18px rgba(0,0,0,.9);z-index:3;}
+  .phone-screen{width:100%;height:100%;border-radius:16px;overflow:hidden;background:#080a10;
+      display:flex;flex-direction:column;padding:9px 7px 5px;gap:5px;position:relative;}
+  .notch{position:absolute;left:50%;top:6px;transform:translateX(-50%);width:34%;height:4px;border-radius:3px;background:#1a1e26;}
+  .ph-hero{margin-top:8px;height:31%;border-radius:8px;padding:7px;
+      background:linear-gradient(120deg,#16233d,#0c1220 60%,#080a10);display:flex;flex-direction:column;justify-content:flex-end;}
+  .ph-hero h4{font-size:10.5px;letter-spacing:-.02em;color:#fff;}
+  .ph-hero p{font-size:6px;color:#98a3b8;margin-top:1px;}
+  .ph-pills{display:flex;gap:3px;margin-top:5px;}
+  .ph-pills i{padding:2px 5px;border-radius:4px;background:rgba(255,255,255,.09);font-style:normal;font-size:5.5px;color:#cfd7e4;}
+  .ph-card{display:flex;align-items:center;gap:5px;padding:5px 6px;border-radius:6px;
+      background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.07);}
+  .ph-card b{width:18px;height:18px;border-radius:6px;background:rgba(62,123,250,.2);display:grid;place-items:center;font-size:5px;color:#8fb0ff;}
+  .ph-card span{font-size:6.5px;color:#dbe3ef;line-height:1.2;}
+  .ph-grid{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin-top:1px;}
+  .ph-grid .poster{border-radius:5px;aspect-ratio:3/4;flex:1;height:auto;}
+  .ph-bar{margin-top:auto;display:flex;justify-content:space-between;padding:5px 6px 2px;border-top:1px solid rgba(255,255,255,.07);}
+  .ph-bar i{font-style:normal;font-size:5.5px;color:#7a8598;display:flex;flex-direction:column;align-items:center;gap:1px;}
+  .ph-bar i.on{color:#8fb0ff;}
+  .caption{margin-top:52px;text-align:center;font-size:11px;color:var(--dim);}
+
+  /* ===== 数据条 ===== */
+  .stats{border-top:1px solid var(--line);border-bottom:1px solid var(--line);margin-top:74px;
+      background:linear-gradient(180deg,rgba(255,255,255,.02),transparent);}
+  .stats .wide{display:grid;grid-template-columns:repeat(4,1fr);gap:0;padding-top:34px;padding-bottom:34px;}
+  .stat{padding:0 22px;border-right:1px solid var(--line);}
+  .stat:last-child{border-right:none;}
+  .stat b{display:block;font-size:clamp(24px,3vw,34px);font-weight:800;letter-spacing:-.04em;
+      background:linear-gradient(180deg,#fff,#aebbdb);-webkit-background-clip:text;background-clip:text;color:transparent;}
+  .stat span{display:block;margin-top:6px;font-size:11.5px;color:var(--muted);}
+
+  /* ===== 通用区块 ===== */
+  section{position:relative;}
+  .sec-head{max-width:720px;margin:0 auto;text-align:center;}
+  .kicker{font-size:11.5px;letter-spacing:.16em;text-transform:uppercase;color:var(--brand);font-weight:600;}
+  h2{font-family:var(--font-display);font-size:clamp(26px,3.8vw,44px);line-height:1.15;font-weight:800;
+     letter-spacing:-.04em;margin-top:14px;}
+  .sec-sub{margin-top:14px;font-size:14.5px;color:var(--muted);line-height:1.75;}
+
+  /* 特性 */
+  .features{padding:var(--section) 0;}
+  .feature-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:52px;}
+  .fcard{position:relative;padding:26px 24px 28px;border-radius:var(--radius);background:var(--card);
+      border:1px solid var(--line);transition:transform .25s,border-color .25s,background .25s;overflow:hidden;}
+  .fcard:hover{transform:translateY(-3px);border-color:rgba(62,123,250,.34);background:#141925;}
+  .fcard .ico{width:34px;height:34px;border-radius:10px;display:grid;place-items:center;font-size:14px;
+      background:rgba(62,123,250,.14);color:#9dbcff;margin-bottom:18px;}
+  .fcard h3{font-size:15px;font-weight:700;letter-spacing:-.02em;}
+  .fcard p{margin-top:8px;font-size:12.5px;color:var(--muted);line-height:1.7;}
+  .fcard .tagline{margin-top:14px;font-size:10.5px;color:var(--dim);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;}
+
+  /* 三屏 */
+  .screens{padding:0 0 var(--section);}
+  .screen-row{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;margin-top:48px;}
+  .shot{padding:16px;border-radius:var(--radius);background:var(--tile-2);border:1px solid var(--line);}
+  .shot .frame{aspect-ratio:9/16;border-radius:14px;overflow:hidden;background:#080a10;position:relative;
+      border:1px solid rgba(255,255,255,.08);padding:10px 9px;display:flex;flex-direction:column;gap:7px;}
+  .shot .frame .grab{position:absolute;left:50%;top:5px;transform:translateX(-50%);width:32%;height:4px;border-radius:3px;background:#171b23;}
+  .shot .frame h4{margin-top:8px;font-size:11px;color:#fff;font-weight:700;}
+  .shot .frame .poster{flex:0 0 auto;}
+  .shot .frame .row .poster{flex:1;min-width:0;height:auto;aspect-ratio:3/4;}
+  .shot .frame .hero3{height:30%;border-radius:8px;display:grid;place-items:center;}
+  .shot .frame .hero3 em{font-style:normal;width:26px;height:26px;border-radius:50%;background:rgba(255,255,255,.16);display:grid;place-items:center;font-size:11px;color:#fff;backdrop-filter:blur(4px);}
+  .shot .frame .row{display:flex;gap:6px;}
+  .shot .frame .poster{border-radius:6px;}
+  .shot .frame .poster span{font-size:7px;}
+  .shot .frame .list{display:flex;flex-direction:column;gap:5px;margin-top:2px;}
+  .shot .frame .li{display:flex;align-items:center;gap:6px;padding:6px;border-radius:6px;
+      background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.06);}
+  .shot .frame .li b{width:16px;height:16px;border-radius:5px;background:rgba(34,195,166,.16);display:grid;place-items:center;font-size:6px;color:#7fe0cf;}
+  .shot .frame .li .txt{display:flex;flex-direction:column;gap:1px;}
+  .shot .frame .li .txt i{font-style:normal;font-size:6.5px;color:#dfe6f1;}
+  .shot .frame .li .txt u{text-decoration:none;font-size:5px;color:#8b96aa;}
+  .shot .frame .ep{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin-top:4px;}
+  .shot .frame .ep i{font-style:normal;text-align:center;font-size:6px;color:#c3ccdb;padding:5px 0;border-radius:4px;background:rgba(255,255,255,.05);}
+  .shot .frame .ep i.on{background:rgba(62,123,250,.28);color:#fff;}
+  .shot .frame .chips{display:flex;gap:4px;margin-top:2px;}
+  .shot .frame .chips i{font-style:normal;font-size:6px;color:#a9b4c6;padding:2px 6px;border-radius:999px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.07);}
+  .shot .frame .chips i.on{background:rgba(62,123,250,.2);border-color:rgba(62,123,250,.4);color:#cfe0ff;}
+  .shot .frame .syn{font-size:6.5px;color:#94a0b3;line-height:1.6;}
+  .shot .frame .mt-auto{margin-top:auto;}
+  .shot .label{display:flex;align-items:center;justify-content:space-between;margin-top:14px;}
+  .shot .label b{font-size:12.5px;font-weight:600;}
+  .shot .label span{font-size:10px;color:var(--dim);}
+  .note{text-align:center;margin-top:26px;font-size:10.5px;color:var(--dim);}
+
+  /* 三步 */
+  .steps{padding:var(--section) 0;background:linear-gradient(180deg,transparent,#0a0d13 30%,transparent);}
+  .step-list{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-top:50px;counter-reset:s;}
+  .step{position:relative;padding:26px 24px;border-radius:var(--radius);border:1px solid var(--line);background:rgba(255,255,255,.015);}
+  .step .num{font-family:var(--font-display);font-size:13px;font-weight:700;color:var(--brand);
+      letter-spacing:.08em;counter-increment:s;content:counter(s,decimal-leading-zero);}
+  .step h3{font-size:15px;margin-top:12px;font-weight:700;}
+  .step p{font-size:12.5px;color:var(--muted);margin-top:8px;line-height:1.7;}
+  .code{margin-top:14px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10.5px;color:#9fb3d4;
+      background:#0a0d13;border:1px solid var(--line);border-radius:8px;padding:8px 10px;overflow:auto;white-space:nowrap;}
+
+  /* 下载 */
+  .download{padding:var(--section) 0;}
+  .dl-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:46px;}
+  .dl-card{padding:28px;border-radius:var(--radius);background:var(--card);border:1px solid var(--line);position:relative;overflow:hidden;}
+  .dl-card::after{content:"";position:absolute;right:-60px;top:-60px;width:180px;height:180px;border-radius:50%;
+      background:radial-gradient(circle,rgba(62,123,250,.2),transparent 70%);}
+  .dl-card h3{font-size:17px;font-weight:700;letter-spacing:-.02em;}
+  .dl-card .meta{display:flex;gap:14px;margin-top:10px;font-size:11.5px;color:var(--dim);flex-wrap:wrap;}
+  .dl-card .desc{margin-top:14px;font-size:12.5px;color:var(--muted);line-height:1.7;min-height:44px;}
+  .dl-card .actions{display:flex;align-items:center;gap:10px;margin-top:20px;}
+  .dl-card .btn{height:40px;padding:0 20px;font-size:13px;border-radius:10px;}
+  .dl-card .sha{margin-top:14px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:9.5px;color:var(--dim);word-break:break-all;}
+  .dl-foot{margin-top:20px;display:flex;flex-wrap:wrap;gap:16px;justify-content:center;font-size:11px;color:var(--dim);}
+
+  /* 边界 */
+  .scope{padding:0 0 var(--section);}
+  .scope-box{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:44px;}
+  .scope-col{padding:26px;border-radius:var(--radius);border:1px solid var(--line);background:var(--tile);}
+  .scope-col h3{font-size:14px;display:flex;align-items:center;gap:8px;}
+  .scope-col h3 i{width:18px;height:18px;border-radius:6px;display:grid;place-items:center;font-style:normal;font-size:10px;}
+  .scope-col.yes h3 i{background:rgba(34,195,166,.16);color:var(--mint);}
+  .scope-col.no h3 i{background:rgba(255,107,107,.16);color:#ff8080;}
+  .scope-col ul{margin-top:16px;display:flex;flex-direction:column;gap:9px;font-size:12.5px;color:var(--muted);list-style:none;}
+  .scope-col li{display:flex;gap:8px;line-height:1.6;}
+  .scope-col li b{color:var(--dim);font-weight:400;}
+
+  /* FAQ */
+  .faq{padding:0 0 var(--section);}
+  .faq-list{margin-top:40px;border-top:1px solid var(--line);}
+  details{border-bottom:1px solid var(--line);}
+  summary{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:20px 2px;
+      cursor:pointer;font-size:13.5px;font-weight:600;list-style:none;}
+  summary::-webkit-details-marker{display:none;}
+  summary i{font-style:normal;color:var(--dim);transition:transform .25s;}
+  details[open] summary i{transform:rotate(45deg);color:var(--brand);}
+  details p{padding:0 2px 22px;font-size:12.5px;color:var(--muted);line-height:1.8;max-width:820px;}
+
+  /* 尾屏 */
+  .cta{padding:96px 0 110px;text-align:center;position:relative;overflow:hidden;border-top:1px solid var(--line);}
+  .cta::before{content:"";position:absolute;left:50%;bottom:-380px;transform:translateX(-50%);width:900px;height:700px;
+      background:radial-gradient(circle,rgba(62,123,250,.18),transparent 65%);pointer-events:none;}
+  .cta h2{max-width:680px;margin:0 auto;}
+  .cta .sec-sub{max-width:520px;margin:16px auto 0;}
+  .cta .cta-row{margin-top:30px;}
+  footer{border-top:1px solid var(--line);padding:34px 0 46px;}
+  .foot{display:flex;justify-content:space-between;align-items:center;gap:18px;flex-wrap:wrap;font-size:11.5px;color:var(--dim);}
+  .foot .links{display:flex;gap:20px;}
+  .foot a:hover{color:var(--ink);}
+  .disclaim{max-width:760px;margin-top:14px;font-size:10.5px;color:#5c6678;line-height:1.8;}
+
+  /* ===== 响应式 ===== */
+  @media (max-width:900px){
+    .feature-grid{grid-template-columns:repeat(2,1fr);}
+    .screen-row{grid-template-columns:1fr;max-width:320px;margin:40px auto 0;}
+    .step-list{grid-template-columns:1fr;}
+    .dl-grid{grid-template-columns:1fr;}
+    .scope-box{grid-template-columns:1fr;}
+    .nav-links{display:none;}
+    .stats .wide{grid-template-columns:repeat(2,1fr);gap:26px 0;}
+    .stat{border-right:none;padding:0 8px;}
+    .phone{width:22%;min-width:120px;}
+    .nav-actions .gh{display:none;}
+  }
+  @media (max-width:620px){
+    :root{--section:74px;}
+    .hero{padding-top:54px;}
+    .showcase{padding:0 14px;}
+    .phone{position:relative;right:auto;bottom:auto;width:44%;min-width:150px;margin:24px auto 0;}
+    .caption{margin-top:20px;}
+    .stats .wide{grid-template-columns:1fr 1fr;}
+    .feature-grid{grid-template-columns:1fr;}
+    .cta-row .btn{width:100%;}
+    h1{font-size:38px;}
+  }
+</style>
+</head>
+<body>
+
+<!-- ===== 导航 ===== -->
+<nav class="nav">
+  <div class="wide">
+    <a class="brand" href="#top"><span class="mark">T</span><span>TVbox OS</span></a>
+    <div class="nav-links">
+      <a href="#features">特性</a>
+      <a href="#screens">界面</a>
+      <a href="#start">开始</a>
+      <a href="#download">下载</a>
+      <a href="#faq">问答</a>
+    </div>
+    <div class="nav-actions">
+      <a class="gh" href="https://github.com/looomix/TVboxOS" target="_blank" rel="noopener">GitHub ↗</a>
+      <a class="nav-cta" href="#download">下载</a>
+    </div>
+  </div>
+</nav>
+
+<!-- ===== Hero ===== -->
+<header class="hero" id="top">
+  <div class="container hero-inner">
+    <span class="eyebrow"><span class="dot"></span>v1.1.0 · Android 5.0+ · 9.9 MB</span>
+    <h1>一个壳，<span class="grad">装下你所有的源。</span></h1>
+    <p class="lead">用 Kotlin 与 Jetpack Compose 重写的 TVBox 播放壳。导入 JSON 接口或一条 m3u，就有内容；一套代码同时出电视端和手机端，不内置任何影视资源。</p>
+    <div class="cta-row">
+      <a class="btn btn-primary" href="#download">下载手机版</a>
+      <a class="btn btn-ghost" href="#download">下载电视版</a>
+      <a class="btn btn-ghost" href="https://github.com/looomix/TVboxOS" target="_blank" rel="noopener">查看源码</a>
+    </div>
+    <div class="hero-meta">
+      <span><span>23 项自动化测试</span></span><i></i>
+      <span>Lint 0 error</span><i></i>
+      <span>电视 / 手机 同源</span><i></i>
+      <span>MIT 开源</span>
+    </div>
+  </div>
+
+  <!-- 设备示意（纯 CSS 绘制，不是截图） -->
+  <div class="showcase">
+    <div class="tv">
+      <div class="screen">
+        <div class="rail">
+          <div class="rail-brand"><b>T</b><span>TVbox OS</span></div>
+          <div class="rail-item on"><b></b><span>首页</span></div>
+          <div class="rail-item"><span>直播</span></div>
+          <div class="rail-item"><span>我的</span></div>
+          <div class="rail-item"><span>搜索</span></div>
+          <div class="rail-item"><span>设置</span></div>
+        </div>
+        <div class="tv-body">
+          <div class="tv-hero">
+            <h3>TVbox OS</h3>
+            <p>自带源 · 一套代码 · 手机与电视</p>
+            <div class="pills">
+              <span class="pill"><b>128</b><span>站点</span></span>
+              <span class="pill"><b>36</b><span>直播</span></span>
+              <span class="pill"><b>4</b><span>解析</span></span>
+            </div>
+          </div>
+          <div class="tv-row">
+            <div class="poster p1"><span>继续看 · 第 8 集</span></div>
+            <div class="poster p2"><span>收藏</span></div>
+            <div class="poster p3"><span>最近更新</span></div>
+            <div class="poster p4"><span>高分剧集</span></div>
+          </div>
+          <div class="tv-sites">
+            <span class="site"><b>甲</b><i>甲站</i><u>JSON</u></span>
+            <span class="site"><b>乙</b><i>乙站</i><u>XML</u></span>
+
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="phone">
+      <div class="phone-screen">
+        <div class="notch"></div>
+        <div class="ph-hero">
+          <h4>TVbox OS</h4>
+          <p>自带源 · 手机与电视</p>
+          <div class="ph-pills"><i>128 站点</i><i>36 直播</i></div>
+        </div>
+        <div class="ph-card"><b>TV</b><span>电视直播<br>36 个源</span></div>
+        <div class="ph-grid">
+          <div class="poster p1"><span>继续看</span></div>
+          <div class="poster p2"><span>收藏</span></div>
+        </div>
+        <div class="ph-bar"><i class="on">⌂<br>首页</i><i>◉<br>直播</i><i>◔<br>我的</i></div>
+      </div>
+    </div>
+    <p class="caption">示意图：电视端侧栏 + 手机端底栏，同一套数据层</p>
+  </div>
+</header>
+
+<!-- ===== 数据 ===== -->
+<section class="stats">
+  <div class="wide">
+    <div class="stat"><b>2</b><span>电视 / 手机 两个安装包</span></div>
+    <div class="stat"><b>23</b><span>单元与集成测试，0 失败</span></div>
+    <div class="stat"><b>164</b><span>真实直播源解析样本</span></div>
+    <div class="stat"><b>0</b><span>内置的影视内容</span></div>
+  </div>
+</section>
+
+<!-- ===== 特性 ===== -->
+<section class="features" id="features">
+  <div class="container">
+    <div class="sec-head">
+      <span class="kicker">Why this shell</span>
+      <h2>该稳的地方，都稳住了。</h2>
+      <p class="sec-sub">不是把 FongMi 换个皮。数据层重写、解析抽成纯函数、每个入口都能回退，出错也不白屏。</p>
+    </div>
+    <div class="feature-grid">
+      <div class="fcard">
+        <div class="ico">⇄</div>
+        <h3>接口容错</h3>
+        <p>单仓 / 多仓都能读；多仓并行合并并去重。首次成功即缓存，下次冷启动先读缓存，接口挂了也不空屏。</p>
+        <div class="tagline">fallback: cache → remote</div>
+      </div>
+      <div class="fcard">
+        <div class="ico">▣</div>
+        <h3>双端同源</h3>
+        <p>电视用 Leanback 侧栏 + 遥控焦点，手机用底栏 + 手势。UI 分两套，数据层、播放器、设置只有一份。</p>
+        <div class="tagline">tv / mobile flavors</div>
+      </div>
+      <div class="fcard">
+        <div class="ico">◉</div>
+        <h3>直播链路</h3>
+        <p>m3u / m3u8 / txt（#genre#）解析，频道分组、收藏、并发测速、仅看可用，XMLTV 只取「正在播」省内存。</p>
+        <div class="tagline">m3u · txt · xmltv</div>
+      </div>
+      <div class="fcard">
+        <div class="ico">▶</div>
+        <h3>播放器</h3>
+        <p>Media3 ExoPlayer：HLS / DASH / RTMP。倍速、四档画幅、换线路、自动下一集、断点续播，遥控左右 ±10 秒。</p>
+        <div class="tagline">exoplayer 1.3.1</div>
+      </div>
+      <div class="fcard">
+        <div class="ico">⌁</div>
+        <h3>手机配电视</h3>
+        <p>电视上开一个局域网页面，手机扫码就能把接口地址推进去，不用拿遥控器一个字母一个字母敲。</p>
+        <div class="tagline">:8899 lan push</div>
+      </div>
+      <div class="fcard">
+        <div class="ico">⤓</div>
+        <h3>可迁移</h3>
+        <p>设置、收藏、观看记录打包成一段 JSON，换机或重装后原样恢复；不上传任何账号数据。</p>
+        <div class="tagline">export / import json</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ===== 界面 ===== -->
+<section class="screens" id="screens">
+  <div class="container">
+    <div class="sec-head">
+      <span class="kicker">Interface</span>
+      <h2>留白给内容，控件让开。</h2>
+      <p class="sec-sub">海报是主角，其余都是配角。焦点态用描边 + 轻微放大表达，不做花哨动效。</p>
+    </div>
+    <div class="screen-row">
+      <div class="shot">
+        <div class="frame">
+          <div class="grab"></div>
+          <h4>首页</h4>
+          <div class="ph-hero" style="height:22%;">
+            <strong style="font-size:9px;">TVbox OS</strong>
+            <div class="ph-pills"><i>128 站点</i><i>36 直播</i></div>
+          </div>
+          <div class="row">
+            <div class="poster p1"><span>继续看</span></div>
+            <div class="poster p2"><span>收藏</span></div>
+            <div class="poster p3"><span>新更</span></div>
+          </div>
+          <div class="list">
+            <div class="li"><b>甲</b><div class="txt"><i>甲站</i><u>JSON 采集</u></div></div>
+            <div class="li"><b>乙</b><div class="txt"><i>乙站</i><u>XML 采集</u></div></div>
+            <div class="li"><b>丙</b><div class="txt"><i>丙站</i><u>JSON 采集</u></div></div>
+            <div class="li"><b>丁</b><div class="txt"><i>丁站</i><u>多仓合并</u></div></div>
+          </div>
+        </div>
+        <div class="label"><b>首页</b><span>Hero + 继续观看 + 站点</span></div>
+      </div>
+
+      <div class="shot">
+        <div class="frame">
+          <div class="grab"></div>
+          <h4>直播</h4>
+          <div class="chips"><i class="on">全部 36</i><i>央视</i><i>卫视</i><i>收藏</i></div>
+          <div class="ph-card"><b>◆</b><span>CCTV-1 综合<br><u style="font-size:5px;color:#8b96aa">新闻联播 · 132ms</u></span></div>
+          <div class="list">
+            <div class="li"><b>◉</b><div class="txt"><i>湖南卫视</i><u>综艺 · 320ms</u></div></div>
+            <div class="li"><b>◉</b><div class="txt"><i>北京卫视</i><u>剧场 · 未测速</u></div></div>
+            <div class="li"><b>◉</b><div class="txt"><i>东方卫视</i><u>新闻 · 210ms</u></div></div>
+            <div class="li"><b>◉</b><div class="txt"><i>江苏卫视</i><u>综艺 · 480ms</u></div></div>
+            <div class="li"><b>◉</b><div class="txt"><i>浙江卫视</i><u>剧场 · 201ms</u></div></div>
+            <div class="li"><b>◉</b><div class="txt"><i>广东卫视</i><u>生活 · 260ms</u></div></div>
+          </div>
+        </div>
+        <div class="label"><b>直播</b><span>分组 / 测速 / 仅看可用</span></div>
+      </div>
+
+      <div class="shot">
+        <div class="frame">
+          <div class="grab"></div>
+          <h4>详情</h4>
+          <div class="poster p2 hero3"><em>▶</em></div>
+          <div style="font-size:7px;color:#8b96aa;">2024 · 大陆 · 剧集</div>
+          <div class="row" style="margin-top:2px;">
+            <div style="flex:1;height:12px;border-radius:4px;background:rgba(62,123,250,.85);display:grid;place-items:center;font-size:6px;color:#fff;">▶ 继续第 8 集</div>
+            <div style="width:38px;height:12px;border-radius:4px;background:rgba(255,255,255,.07);display:grid;place-items:center;font-size:6px;color:#c3ccdb;">☆ 收藏</div>
+          </div>
+          <div class="syn">线路一 · 高清<br>全集 32 · 已更新至 12 集</div>
+          <div class="syn mt-auto">简介：一场关于选择与代价的故事，从一场雨夜开始。</div>
+          <div class="ep">
+            <i>01</i><i>02</i><i>03</i><i>04</i><i class="on">05</i><i>06</i><i>07</i><i>08</i>
+          </div>
+        </div>
+        <div class="label"><b>详情</b><span>顶图 / 多线路 / 选集</span></div>
+      </div>
+    </div>
+    <p class="note">以上为按真实布局绘制的示意图，不是应用截图。</p>
+  </div>
+</section>
+
+<!-- ===== 三步 ===== -->
+<section class="steps" id="start">
+  <div class="container">
+    <div class="sec-head">
+      <span class="kicker">Get started</span>
+      <h2>三步，从空壳到能看。</h2>
+      <p class="sec-sub">本应用不自带内容。你需要准备一份 TVBox 接口，或一条直播源。</p>
+    </div>
+    <div class="step-list">
+      <div class="step">
+        <div class="num">01</div>
+        <h3>安装</h3>
+        <p>手机装 Mobile 包；电视 / 盒子装 TV 包（U 盘或 adb install）。两个包都是 debug 签名，可直接侧载。</p>
+        <div class="code">adb install TVboxOS-TV-v1.1.0.apk</div>
+      </div>
+      <div class="step">
+        <div class="num">02</div>
+        <h3>导入源</h3>
+        <p>引导页填 JSON 接口地址，或只填一条 m3u / txt 直播源。也可以把配置 JSON 复制到剪贴板直接粘进来。</p>
+        <div class="code">http(s)://…/config.json</div>
+      </div>
+      <div class="step">
+        <div class="num">03</div>
+        <h3>手机推给电视</h3>
+        <p>电视进「设置 → 手机配置电视」，出现二维码；手机连同一 WiFi 扫码填地址，电视立即生效。</p>
+        <div class="code">http://&lt;电视IP&gt;:8899</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ===== 下载 ===== -->
+<section class="download" id="download">
+  <div class="container">
+    <div class="sec-head">
+      <span class="kicker">Download</span>
+      <h2>v1.1.0</h2>
+      <p class="sec-sub">两个包来自同一次构建，功能一致，只有清单与布局不同。装之前不用卸载旧版，直接覆盖即可。</p>
+    </div>
+    <div class="dl-grid">
+      <div class="dl-card">
+        <h3>手机端</h3>
+        <div class="meta"><span>9.9 MB</span><span>minSdk 21</span><span>竖屏 + 手势</span></div>
+        <p class="desc">底栏导航，双击左右快进，横向拖动看进度。适合先在手机上验证源是否可用。</p>
+        <div class="actions">
+          <a class="btn btn-primary" href="https://github.com/looomix/TVboxOS/releases/download/v1.1.0/TVboxOS-Mobile-v1.1.0.apk">下载 APK</a>
+          <a class="btn btn-ghost" href="https://github.com/looomix/TVboxOS/releases" target="_blank" rel="noopener">全部版本</a>
+        </div>
+        <div class="sha">SHA256 608a4e1ea637dae7… · com.tvbox.os.mobile</div>
+      </div>
+      <div class="dl-card">
+        <h3>电视端</h3>
+        <div class="meta"><span>9.9 MB</span><span>leanback</span><span>横屏 + 遥控</span></div>
+        <p class="desc">侧栏导航，遥控方向键走焦点，OK 暂停，左右 ±10 秒，上下切台 / 切集。</p>
+        <div class="actions">
+          <a class="btn btn-primary" href="https://github.com/looomix/TVboxOS/releases/download/v1.1.0/TVboxOS-TV-v1.1.0.apk">下载 APK</a>
+          <a class="btn btn-ghost" href="https://github.com/looomix/TVboxOS/actions" target="_blank" rel="noopener">CI 构建</a>
+        </div>
+        <div class="sha">SHA256 7487348288329466… · com.tvbox.os.tv</div>
+      </div>
+    </div>
+    <div class="dl-foot">
+      <span>debug 签名，仅供自用与测试</span>
+      <span>Android 5.0 – 14</span>
+      <span>不含任何内容源</span>
+    </div>
+  </div>
+</section>
+
+<!-- ===== 边界 ===== -->
+<section class="scope">
+  <div class="container">
+    <div class="sec-head">
+      <span class="kicker">Scope</span>
+      <h2>能做什么，不做什么。</h2>
+      <p class="sec-sub">写清楚边界，比堆功能更有用。</p>
+    </div>
+    <div class="scope-box">
+      <div class="scope-col yes">
+        <h3><i>✓</i><span>已支持</span></h3>
+        <ul>
+          <li><b>01</b><span>TVBox 单仓 / 多仓 JSON 接口，多仓并行合并</span></li>
+          <li><b>02</b><span>XML 与 JSON 两类 CMS：分类、列表、详情、多线路</span></li>
+          <li><b>03</b><span>m3u / m3u8 / txt 直播源，XMLTV 正在播</span></li>
+          <li><b>04</b><span>HLS / DASH / RTMP 与常见直链</span></li>
+          <li><b>05</b><span>收藏 / 历史 / 备份恢复 / 局域网推送</span></li>
+        </ul>
+      </div>
+      <div class="scope-col no">
+        <h3><i>×</i><span>暂不支持</span></h3>
+        <ul>
+          <li><b>01</b><span><code>type=3</code> 的 JS / JAR 爬虫站点（需要 JVM 执行环境）</span></li>
+          <li><b>02</b><span><code>parse type=0</code> 的 WebView 嗅探解析</span></li>
+          <li><b>03</b><span>账号级跨设备同步、WebHome 网页首页、公网遥控</span></li>
+          <li><b>04</b><span>任何内置内容：仓库与安装包都不含影视或直播源</span></li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ===== FAQ ===== -->
+<section class="faq" id="faq">
+  <div class="container">
+    <div class="sec-head">
+      <span class="kicker">FAQ</span>
+      <h2>常见问题</h2>
+    </div>
+    <div class="faq-list">
+      <details open>
+        <summary><span>为什么不干脆用 Go 重写？</span><i>+</i></summary>
+        <p>Android 的界面、播放器、TVBox 生态里的 js 爬虫都长在 Kotlin / Java 这一侧：Compose 没有 Go 实现，Media3 与 libmpv 的封装在 Java / C++，爬虫脚本大量反射调用 Java 类。Go 适合做服务端聚合，不适合做这个客户端。</p>
+      </details>
+      <details>
+        <summary><span>支持哪些接口格式？</span><i>+</i></summary>
+        <p>标准 TVBox 配置 JSON：<code>sites</code> / <code>lives</code> / <code>parses</code>，单仓与多仓（<code>urls</code>）都行。点播站只看 XML 与 JSON 两类 CMS 采集接口，不执行爬虫。</p>
+      </details>
+      <details>
+        <summary><span>电视上怎么装？</span><i>+</i></summary>
+        <p>U 盘拷 APK 用电视的文件管理器安装，或电脑上 <code>adb connect &lt;电视IP&gt;</code> 后 <code>adb install</code>。装完在桌面会出现在「影视 / 应用」分类里。</p>
+      </details>
+      <details>
+        <summary><span>为什么只有 10 MB？</span><i>+</i></summary>
+        <p>没有引入 Room / KSP / tv-material / 各种图片加载框架。持久化用 SharedPreferences + JSON 文件，焦点态自己画。代价是少了些现成组件，好处是构建稳定、启动快、包小。</p>
+      </details>
+      <details>
+        <summary><span>播放卡顿或黑屏怎么办？</span><i>+</i></summary>
+        <p>先换线路，再换画幅（裁剪 / 拉伸），直播换台。仍不行多半是源本身限速或地域限制。播放器错误会给出错误码，不会直接闪退。</p>
+      </details>
+      <details>
+        <summary><span>会不会上传我的数据？</span><i>+</i></summary>
+        <p>不会。除了你自己导入的接口地址与直播源，应用不访问任何自有服务器；设置、收藏、历史都在本地。</p>
+      </details>
+    </div>
+  </div>
+</section>
+
+<!-- ===== 尾屏 ===== -->
+<section class="cta">
+  <div class="container">
+    <h2>把内容留给你，把播放交给壳。</h2>
+    <p class="sec-sub">一个 APK，一套代码，电视和手机都在里面。</p>
+    <div class="cta-row">
+      <a class="btn btn-primary" href="#download">下载 v1.1.0</a>
+      <a class="btn btn-ghost" href="https://github.com/looomix/TVboxOS" target="_blank" rel="noopener">GitHub 仓库</a>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="container">
+    <div class="foot">
+      <span>© 2026 TVbox OS · MIT License</span>
+      <div class="links">
+        <a href="https://github.com/looomix/TVboxOS" target="_blank" rel="noopener">源码</a>
+        <a href="https://github.com/looomix/TVboxOS/releases" target="_blank" rel="noopener">发布</a>
+        <a href="https://github.com/looomix/TVboxOS/issues" target="_blank" rel="noopener">反馈</a>
+      </div>
+    </div>
+    <p class="disclaim">本项目只提供播放能力，不提供、不推荐、不代发布任何影视内容或直播源。请使用你有权访问的源，并遵守所在地法律与服务条款。</p>
+  </div>
+</footer>
+
+</body>
+</html>

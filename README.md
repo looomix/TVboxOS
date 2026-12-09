@@ -3,6 +3,8 @@
 Android 影视播放壳。一套 Kotlin + Jetpack Compose 代码，同时产出 **电视端** 与 **手机端**。
 不内置任何影视内容与直播源，导入标准 TVBox 接口 / m3u 直播源即可使用。
 
+官网与下载：https://looomix.github.io/TVboxOS/
+
 ## 功能
 
 **配置**
