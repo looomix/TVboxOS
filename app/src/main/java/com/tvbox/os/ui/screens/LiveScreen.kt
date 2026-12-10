@@ -122,6 +122,16 @@ fun LiveScreen(config: AppConfig, tv: Boolean, onSettings: () -> Unit) {
         }
     }
 
+    // 直播页与节目单共用的播放入口
+    val play: (LiveChannel) -> Unit = { ch ->
+        ctx.startActivity(Intent(ctx, PlayerActivity::class.java).apply {
+            putExtra("mode", "live")
+            putExtra("sourceUrl", source?.url.orEmpty())
+            putExtra("channelUrl", ch.url)
+            putExtra("title", ch.name)
+        })
+    }
+
     val favorites = remember(favVersion) { Store.liveFavorites() }
     val groups = remember(channels) {
         listOf("全部", "★ 收藏") + channels.map { it.group.ifBlank { "未分组" } }.distinct()
@@ -137,7 +147,10 @@ fun LiveScreen(config: AppConfig, tv: Boolean, onSettings: () -> Unit) {
         }
 
     if (guideOpen) {
-        EpgGuide(shown, epgReady) { guideOpen = false }
+        EpgGuide(shown, epgReady, onClose = { guideOpen = false }, onPick = { ch ->
+            guideOpen = false
+            play(ch)
+        })
         return
     }
 
@@ -215,14 +228,7 @@ fun LiveScreen(config: AppConfig, tv: Boolean, onSettings: () -> Unit) {
                             ch = ch,
                             isFav = favorites.any { it.url == ch.url },
                             latencyMs = latency[ch.url],
-                            onPlay = {
-                                ctx.startActivity(Intent(ctx, PlayerActivity::class.java).apply {
-                                    putExtra("mode", "live")
-                                    putExtra("sourceUrl", source?.url.orEmpty())
-                                    putExtra("channelUrl", ch.url)
-                                    putExtra("title", ch.name)
-                                })
-                            },
+                            onPlay = { play(ch) },
                             onToggleFav = {
                                 Store.toggleLiveFavorite(ch)
                                 favVersion += 1

@@ -91,8 +91,53 @@ object Epg {
             if (key.isBlank()) continue
             byNorm[normalize(key)]?.let { return it }
         }
+        // 英文台名（iptv-org 这类源）先换成中文台名，再按归一化命中
+        for (key in listOf(channel.name, channel.tvgId)) {
+            if (key.isBlank()) continue
+            val cn = alias(normalize(key)) ?: continue
+            byNorm[normalize(cn)]?.let { return it }
+        }
         return null
     }
+
+
+    /**
+     * 英文/拼音台名归一化后 → 中文台名。
+     * iptv-org 这类源只有英文台名，而多数中文 XMLTV 的 channel id 是中文台名，
+     * 只靠归一化永远碰不上，这里补一张常见台的小映射表（命中不了就走空）。
+     */
+    private val ALIAS = mapOf(
+        "anhuitv" to "安徽卫视",
+        "beijingsatellitetv" to "北京卫视",
+        "bingtuansatellitetv" to "兵团卫视",
+        "hunantv" to "湖南卫视",
+        "jiangsusatellitetv" to "江苏卫视",
+        "jiangxitv" to "江西卫视",
+        "liaoningtv" to "辽宁卫视",
+        "neimonggoltv" to "内蒙古卫视",
+        "ningxiasatellitechannel" to "宁夏卫视",
+        "qinghaitv" to "青海卫视",
+        "shandongsatellitetv" to "山东卫视",
+        "shanxitv" to "山西卫视",
+        "shenzhensatellitetv" to "深圳卫视",
+        "sichuansatellitetv" to "四川卫视",
+        "tianjintv" to "天津卫视",
+        "xizangtvchinese" to "西藏卫视",
+        "yanbiansatellitetv" to "延边卫视",
+        "yunnansatellitetv" to "云南卫视",
+        "zhejiangsatellitetv" to "浙江卫视",
+        "kangbatv" to "康巴卫视",
+        "xiamenstartvchina" to "厦门卫视",
+        "guangdongsatellitetv" to "广东卫视",
+        "guangxitv" to "广西卫视",
+        "guizhoutv" to "贵州卫视",
+        "hainantv" to "海南卫视",
+        "hebeitv" to "河北卫视",
+        "heilongjiangtv" to "黑龙江卫视"
+    )
+
+    /** 英文台名对应的中文台名，没有映射就返回 null */
+    internal fun alias(norm: String): String? = ALIAS[norm]
 
     /** tvg-id 可能带 .地区@清晰度 后缀，逐段截短后作为候选 key */
     internal fun tvKeys(channel: LiveChannel): List<String> {

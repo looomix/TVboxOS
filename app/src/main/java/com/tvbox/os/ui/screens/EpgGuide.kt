@@ -64,7 +64,12 @@ private val ROW_H = 44.dp
 
 /** 今明两天的时间轴节目单：一天 24 小时切成 8 页，每页 3 小时，避免横向滚动的拖拽冲突 */
 @Composable
-fun EpgGuide(channels: List<LiveChannel>, epgReady: Boolean, onClose: () -> Unit) {
+fun EpgGuide(
+    channels: List<LiveChannel>,
+    epgReady: Boolean,
+    onClose: () -> Unit,
+    onPick: ((LiveChannel) -> Unit)? = null
+) {
     val now = remember { System.currentTimeMillis() }
     val todayStart = remember { startOfDay(now) }
     var clock by remember { mutableStateOf(now) }
@@ -94,7 +99,8 @@ fun EpgGuide(channels: List<LiveChannel>, epgReady: Boolean, onClose: () -> Unit
             Column(Modifier.weight(1f)) {
                 Text("节目单", color = TextMain, fontSize = 22.sp, fontWeight = FontWeight.Bold)
                 Text(
-                    if (rows.isEmpty()) "还没有节目单数据" else "${rows.size} 个频道 · 今明两天",
+                    if (rows.isEmpty()) "还没有节目单数据"
+                    else "${rows.size} 个频道 · 今明两天" + if (onPick != null) " · 点频道名直接播放" else "",
                     color = TextSub, fontSize = 11.sp
                 )
             }
@@ -164,7 +170,8 @@ fun EpgGuide(channels: List<LiveChannel>, epgReady: Boolean, onClose: () -> Unit
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Row(
-                            Modifier.width(NAME_W).padding(end = 6.dp),
+                            Modifier.width(NAME_W).padding(end = 6.dp)
+                                .then(if (onPick != null) Modifier.clickable { onPick(ch) } else Modifier),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             if (ch.logo.isNotBlank()) {

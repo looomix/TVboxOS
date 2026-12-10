@@ -4,7 +4,7 @@ Android 影视播放壳，Kotlin + Jetpack Compose 一套代码，同时产出**
 
 只提供播放能力，不内置、不托管、不推荐任何影视内容、直播源或接口地址；导入你自己的 TVBox 接口 / m3u 后才有内容。
 
-官网与下载：https://looomix.github.io/TVboxOS/ ｜ 当前版本 1.6.7 ｜ MIT License
+官网与下载：https://looomix.github.io/TVboxOS/ ｜ 当前版本 1.6.8 ｜ MIT License
 
 ## 功能详解
 
@@ -158,6 +158,12 @@ docs/index.html  官网（GitHub Pages）
 ```
 
 ## 更新记录
+
+### v1.6.8（节目单可点播 + 英文台名映射）
+
+- 节目单里点频道名（左侧台标/台名）可直接切到该频道播放，不用再退回列表找台。
+- EPG 增加英文台名 → 中文台名的常见映射（Hunan TV→湖南卫视、Beijing Satellite TV→北京卫视、Jiangsu Satellite TV→江苏卫视 等 25 个台），iptv-org 这类只有英文台名的源也能对上中文节目表。
+- 顺带修正官网电视端 APK 下载链接指向旧 tag 的问题。
 
 ### v1.6.7（我的页支持直接删除 + EPG 匹配修复）
 
