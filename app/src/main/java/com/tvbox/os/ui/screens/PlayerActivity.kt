@@ -446,6 +446,9 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
             override fun onPlayerError(error: PlaybackException) {
                 loading = false
                 countdown = null
+                // 出错时先收起弹层，避免错误提示压在字幕/设置面板上
+                morePanel = false
+                subPanel = false
                 // 同集换下一条线路再试，最多两次；仍失败才把错误交给用户
                 if (mode == "vod" && autoRetry < 2 && lines.size > 1) {
                     val next = (lineIndex + 1) % lines.size
@@ -961,15 +964,27 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                     }
                 }
 
-                Box(
-                    Modifier
-                        .align(Alignment.Center)
-                        .size(66.dp)
-                        .background(Color(0x8C000000), RoundedCornerShape(50))
-                        .clickable { if (player.isPlaying) player.pause() else player.play() },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(if (isPlaying) "❚❚" else "▶", color = TextMain, fontSize = 22.sp)
+                if (loading && err == null) {
+                    // 缓冲/初次起播时给一个明确的居中提示，别只在右上角转小圈
+                    Column(
+                        Modifier.align(Alignment.Center),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        CircularProgressIndicator(color = Brand, strokeWidth = 3.dp, modifier = Modifier.size(34.dp))
+                        Spacer(Modifier.height(8.dp))
+                        Text("缓冲中…", color = TextSub, fontSize = 12.sp)
+                    }
+                } else {
+                    Box(
+                        Modifier
+                            .align(Alignment.Center)
+                            .size(66.dp)
+                            .background(Color(0x8C000000), RoundedCornerShape(50))
+                            .clickable { if (player.isPlaying) player.pause() else player.play() },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(if (isPlaying) "❚❚" else "▶", color = TextMain, fontSize = 22.sp)
+                    }
                 }
 
                 Column(
@@ -1302,6 +1317,8 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
 
 /** 把 ExoPlayer 的错误码翻译成能照着操作的提示，码值仍保留在后面方便排查 */
 private fun playerErrorText(error: PlaybackException): String {
+    // 只给用户看人话；具体错误码打在日志里排查
+    android.util.Log.w("TVboxPlayer", "player error: ${error.errorCodeName} / ${error.message}")
     val hint = when (error.errorCode) {
         PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS,
         PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND ->
@@ -1317,9 +1334,9 @@ private fun playerErrorText(error: PlaybackException): String {
         PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
         PlaybackException.ERROR_CODE_DECODING_FAILED ->
             "本机解码失败，换条线路或换个低码率源"
-        else -> "播放中断"
+        else -> "播放中断，可以重试或换条线路"
     }
-    return "播放失败：$hint（${error.errorCodeName}）"
+    return "播放失败：$hint"
 }
 
 @Composable

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -146,6 +147,7 @@ fun SettingsScreen(config: AppConfig, onBack: () -> Unit, onReload: () -> Unit) 
             Modifier
                 .weight(1f)
                 .fillMaxWidth()
+                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(bottom = 30.dp)
         ) {
@@ -186,7 +188,7 @@ fun SettingsScreen(config: AppConfig, onBack: () -> Unit, onReload: () -> Unit) 
                         Store.extraLive = extraLive
                         say("已保存，回直播页刷新即可")
                     }
-                    TextButtonSmall("添加公开演示源") {
+                    TextButtonSmall("添加演示源") {
                         if (extraLive.contains(DEMO_LIVE)) {
                             say("已经加过了", false)
                         } else {
@@ -518,7 +520,8 @@ fun OnboardingScreen(tv: Boolean) {
     Box(
         Modifier
             .fillMaxSize()
-            .background(Bg),
+            .background(Bg)
+            .imePadding(),
         contentAlignment = Alignment.Center
     ) {
         Column(
@@ -562,8 +565,9 @@ fun OnboardingScreen(tv: Boolean) {
                         msg = Repo.loadFromText(json.toString())
                     } else msg = "先填一个以 http 开头的直播源地址"
                 }
-                TextButtonSmall("用公开演示源") {
+                TextButtonSmall("填入演示源") {
                     liveUrl = DEMO_LIVE
+                    msg = "已填入 iptv-org 演示直播源，点「只看直播」加载"
                 }
             }
 
