@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -56,7 +57,7 @@ fun BrowseScreen(
     onOpenDetail: (Vod) -> Unit
 ) {
     if (site == null) {
-        Column(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize().statusBarsPadding()) {
             TopBar("站点不存在", onBack)
             EmptyBox("这个站点已被接口移除，返回重新选择")
         }
@@ -107,7 +108,7 @@ fun BrowseScreen(
         }
     }
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().statusBarsPadding()) {
         TopBar(site.name, onBack) {
             Text(
                 "共 ${list.size} 部",
