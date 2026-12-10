@@ -3,6 +3,7 @@ package com.tvbox.os.data
 import androidx.compose.runtime.mutableStateOf
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 
 object Repo {
@@ -10,43 +11,38 @@ object Repo {
         private set
 
     private val _config = mutableStateOf<AppConfig?>(null)
-    private val _loading = mutableStateOf(false)
     private val _error = mutableStateOf<String?>(null)
 
     val config: AppConfig? get() = _config.value
-    val loading: Boolean get() = _loading.value
     val error: String? get() = _error.value
 
     fun init() {
         net = Net()
     }
 
-    suspend fun reload(): Boolean = withContext(Dispatchers.IO) {
-        val url = Store.configUrl
+    suspend fun reload(): Boolean = reload(Store.configUrl)
+
+    private suspend fun reload(url: String): Boolean = withContext(Dispatchers.IO) {
         if (url.isBlank()) {
             _error.value = "还没有配置接口地址"
             return@withContext false
         }
-        _loading.value = true
         _error.value = null
         try {
             // 首屏最多等 12 秒，超时就回落到上次缓存
             val cfg = ConfigRepo.load(url, timeoutSec = 12)
             if (cfg.playableSites.isEmpty() && cfg.lives.isEmpty()) {
                 if (!useCache("接口里没有可用的站点或直播源")) _error.value = "接口里没有可用的站点或直播源"
-                _loading.value = false
                 return@withContext _config.value != null
             }
             _config.value = cfg
             Store.configCache = ConfigRepo.toJson(cfg)
             Store.configAt = System.currentTimeMillis()
-            _loading.value = false
             true
         } catch (e: Exception) {
             val reason = e.message ?: "配置加载失败"
             val ok = useCache(reason)
             if (!ok) _error.value = reason
-            _loading.value = false
             ok
         }
     }
@@ -62,9 +58,19 @@ object Repo {
         return true
     }
 
+    /**
+     * 新地址只有在真的拉到配置后才落盘。
+     * 否则用户填错一次，原来的好地址就被覆盖了，下次启动还得先失败一次再走缓存。
+     */
     suspend fun loadFromUrl(url: String): Boolean {
-        Store.configUrl = url
-        return reload()
+        val target = url.trim()
+        if (target.isBlank()) {
+            _error.value = "接口地址不能为空"
+            return false
+        }
+        val ok = reload(target)
+        if (ok && _error.value == null) Store.configUrl = target
+        return ok
     }
 
     /** 从本地文本（粘贴的 JSON）导入，返回错误信息，null 表示成功 */
@@ -75,6 +81,7 @@ object Repo {
             _config.value = cfg
             Store.configCache = ConfigRepo.toJson(cfg)
             Store.configAt = System.currentTimeMillis()
+            _error.value = null
             null
         } catch (e: Exception) {
             e.message ?: "解析失败"
@@ -84,7 +91,7 @@ object Repo {
     /** 冷启动：有地址就拉，没地址就用上次缓存 */
     suspend fun boot(): Boolean = withContext(Dispatchers.IO) {
         if (Store.configUrl.isNotBlank()) {
-            val ok = reload()
+            val ok = reload(Store.configUrl)
             if (ok) return@withContext true
         }
         val cache = Store.configCache
@@ -107,21 +114,41 @@ object Repo {
 object Resolve {
     private val directRegex = Regex("\\.(m3u8|mp4|flv|mkv|avi|ts|mov)(\\?|$)|/m3u8", RegexOption.IGNORE_CASE)
 
+    /** 单个解析接口最多等 5 秒，解析接口常年失联，不能让它把播放拖住 */
+    private const val PARSE_TIMEOUT_MS = 5000L
+
+    /** 最多试 4 个解析接口，再多也是白等 */
+    private const val MAX_PARSES = 4
+
+    /** 地址其实是网页时抛这个，界面上直接给出人话 */
+    class NotAStreamException(message: String) : RuntimeException(message)
+
     fun isDirect(url: String): Boolean = directRegex.containsMatchIn(url)
 
     suspend fun playable(raw: String): String = withContext(Dispatchers.IO) {
         if (raw.isBlank()) return@withContext raw
         if (isDirect(raw)) return@withContext raw
-        val parses = Repo.config?.parses?.filter { it.usable }.orEmpty()
+        val parses = Repo.config?.parses?.filter { it.usable }.orEmpty().take(MAX_PARSES)
         for (p in parses) {
             val tryUrl = Repo.net.buildUrl(p.url, mapOf("url" to raw))
-            val body = runCatching { Repo.net.get(tryUrl, timeoutSec = 12) }.getOrNull() ?: continue
+            val body = withTimeoutOrNull(PARSE_TIMEOUT_MS) {
+                runCatching { Repo.net.get(tryUrl, timeoutSec = 5) }.getOrNull()
+            } ?: continue
             val real = runCatching {
                 val json = JSONObject(body)
                 json.optString("url").ifBlank { json.optString("data") }
             }.getOrNull()
             if (!real.isNullOrBlank() && real.startsWith("http")) return@withContext real
         }
+        // 解析接口没结果，再确认一下这个地址是不是网页（分享页/详情页），是就明确告诉用户
+        if (looksLikeHtml(raw)) {
+            throw NotAStreamException("这条线路是站点网页，需要站点自带的解析，本应用暂不支持；换一条线路或换个站点试试")
+        }
         raw
+    }
+
+    private fun looksLikeHtml(url: String): Boolean {
+        val type = Repo.net.contentType(url) ?: return false
+        return type.contains("text/html") || type.contains("application/xhtml")
     }
 }

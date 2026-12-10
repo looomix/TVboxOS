@@ -20,8 +20,4 @@ object UiMemory {
         focus[key] = id
     }
 
-    fun clear(key: String) {
-        scroll.remove(key)
-        focus.remove(key)
-    }
 }

@@ -3,6 +3,8 @@ package com.tvbox.os.data
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
+import java.io.ByteArrayOutputStream
+import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 /**
@@ -29,13 +31,12 @@ class Net(private val userAgent: () -> String = { Store.userAgent }) {
         builder.header("User-Agent", userAgent())
         if (!referer.isNullOrBlank()) builder.header("Referer", referer)
         headers.forEach { (k, v) -> builder.header(k, v) }
-        val clientToUse = if (timeoutSec > 0) {
-            client.newBuilder().readTimeout(timeoutSec, TimeUnit.SECONDS).build()
-        } else client
-        val resp: Response = clientToUse.newCall(builder.build()).execute()
+        val resp: Response = clientFor(timeoutSec).newCall(builder.build()).execute()
         resp.use { r ->
+            // 非 2xx 直接抛错：脏站点返回的 404/403 页面当配置解析只会得到空结果
+            if (!r.isSuccessful) throw IOException("HTTP ${r.code}")
             val body = r.body ?: return ""
-            val bytes = body.bytes()
+            val bytes = readCapped(body.byteStream(), body.contentLength())
             val charset = runCatching { body.contentType()?.charset() }.getOrNull()
             var text = runCatching { String(bytes, charset ?: Charsets.UTF_8) }.getOrDefault("")
             // 老站点常是 GBK：UTF-8 解出大量替换符时回退一次
@@ -50,11 +51,8 @@ class Net(private val userAgent: () -> String = { Store.userAgent }) {
     fun getBytes(url: String, referer: String? = null, timeoutSec: Long = 0): ByteArray? = runCatching {
         val builder = Request.Builder().url(url).get().header("User-Agent", userAgent())
         if (!referer.isNullOrBlank()) builder.header("Referer", referer)
-        val clientToUse = if (timeoutSec > 0) {
-            client.newBuilder().readTimeout(timeoutSec, TimeUnit.SECONDS).build()
-        } else client
-        clientToUse.newCall(builder.build()).execute().use { resp ->
-            if (!resp.isSuccessful) null else resp.body?.bytes()
+        clientFor(timeoutSec).newCall(builder.build()).execute().use { resp ->
+            if (!resp.isSuccessful) null else resp.body?.let { readCapped(it.byteStream(), it.contentLength()) }
         }
     }.getOrNull()
 
@@ -75,6 +73,23 @@ class Net(private val userAgent: () -> String = { Store.userAgent }) {
         }
     }
 
+    /** 只看响应头，用于判断「播放地址」其实是网页而不是流 */
+    fun contentType(url: String, timeoutMs: Int = 4000): String? = runCatching {
+        val req = Request.Builder()
+            .url(url)
+            .header("User-Agent", userAgent())
+            .header("Range", "bytes=0-2047")
+            .get()
+            .build()
+        client.newBuilder()
+            .connectTimeout(timeoutMs.toLong(), TimeUnit.MILLISECONDS)
+            .readTimeout(timeoutMs.toLong(), TimeUnit.MILLISECONDS)
+            .build()
+            .newCall(req).execute().use { resp ->
+                resp.body?.contentType()?.let { "${it.type}/${it.subtype}" }
+            }
+    }.getOrNull()
+
     fun buildUrl(api: String, params: Map<String, String?>): String {
         val sb = StringBuilder(api)
         if (!api.contains("?")) sb.append('?') else if (!api.endsWith("&")) sb.append('&')
@@ -84,7 +99,37 @@ class Net(private val userAgent: () -> String = { Store.userAgent }) {
         return sb.toString().trimEnd('&')
     }
 
+    private fun clientFor(timeoutSec: Long): OkHttpClient =
+        if (timeoutSec > 0) {
+            client.newBuilder()
+                .connectTimeout(timeoutSec, TimeUnit.SECONDS)
+                .readTimeout(timeoutSec, TimeUnit.SECONDS)
+                .build()
+        } else client
+
+    /** 边读边计数，防止异常大响应把内存打爆 */
+    private fun readCapped(input: java.io.InputStream, length: Long): ByteArray {
+        if (length > MAX_BYTES) throw IOException("响应过大（${length / 1024 / 1024} MB）")
+        val expect = if (length in 1..MAX_BYTES) length.toInt() else 8192
+        val out = ByteArrayOutputStream(expect)
+        val buf = ByteArray(8192)
+        var total = 0L
+        input.use { stream ->
+            while (true) {
+                val n = stream.read(buf)
+                if (n < 0) break
+                total += n
+                if (total > MAX_BYTES) throw IOException("响应过大（超过 ${MAX_BYTES / 1024 / 1024} MB）")
+                out.write(buf, 0, n)
+            }
+        }
+        return out.toByteArray()
+    }
+
     companion object {
+        /** 单个响应上限：配置文件、直播列表、字幕都远小于这个量级 */
+        const val MAX_BYTES = 16L * 1024 * 1024
+
         private const val SAFE = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.~"
 
         /** 自己实现百分号编码，避免依赖 android.net.Uri，方便 JVM 测试 */

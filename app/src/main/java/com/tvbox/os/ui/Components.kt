@@ -6,11 +6,9 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -20,9 +18,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -236,31 +231,6 @@ fun SectionHeader(title: String, subtitle: String = "", action: String? = null, 
 }
 
 @Composable
-fun Chip(text: String, selected: Boolean, onClick: () -> Unit) {
-    var focused by remember { mutableStateOf(false) }
-    Box(
-        Modifier
-            .onFocusChanged { focused = it.isFocused }
-            .clip(RoundedCornerShape(50))
-            .background(if (selected) com.tvbox.os.ui.theme.BrandSoft else Surface1)
-            .border(
-                if (selected) 1.dp else if (focused) 2.dp else 1.dp,
-                if (selected) Brand else if (focused) TextMain else Line,
-                RoundedCornerShape(50)
-            )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 7.dp)
-    ) {
-        Text(
-            text,
-            color = if (selected) Brand else if (focused) TextMain else TextSub,
-            fontSize = 12.sp,
-            maxLines = 1
-        )
-    }
-}
-
-@Composable
 fun LoadingBox(text: String = "加载中…") {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -343,23 +313,6 @@ fun Panel(title: String, content: @Composable () -> Unit) {
                 .padding(14.dp)
         ) { content() }
     }
-}
-
-@Composable
-fun Dot(color: Color, size: Dp = 6.dp) {
-    Box(Modifier.size(size).background(color, RoundedCornerShape(size / 2)))
-}
-
-@Composable
-fun Tag(text: String, color: Color = Accent) {
-    Text(
-        text,
-        modifier = Modifier
-            .background(color.copy(alpha = 0.14f), RoundedCornerShape(5.dp))
-            .padding(horizontal = 6.dp, vertical = 2.dp),
-        color = color,
-        fontSize = 10.sp
-    )
 }
 
 /** 线路 / 小标签胶囊，选中态用品牌色 */

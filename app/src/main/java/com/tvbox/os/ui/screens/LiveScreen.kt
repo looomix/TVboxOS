@@ -69,8 +69,14 @@ import com.tvbox.os.ui.theme.TextSub
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+
+private const val MEASURE_CONCURRENCY = 32
+private const val MEASURE_TIMEOUT_MS = 3000
 
 private val Warn = com.tvbox.os.ui.theme.Warning
 
@@ -146,11 +152,15 @@ fun LiveScreen(config: AppConfig, tv: Boolean, onSettings: () -> Unit) {
                     if (testing) return@TextButtonSmall
                     testing = true
                     scope.launch {
-                        // 在 IO 线程只收集结果，回到主线程再写 Compose 状态
+                        // 200 个频道并发探测，用信号量压住并发数；原来的分批串行要等到 30 秒以上
                         val pairs = withContext(Dispatchers.IO) {
-                            channels.take(200).chunked(20).flatMap { chunk ->
-                                chunk.map { ch -> async { ch.url to Repo.net.probe(ch.url) } }
-                                    .awaitAll()
+                            val sem = Semaphore(MEASURE_CONCURRENCY)
+                            coroutineScope {
+                                channels.take(200).map { ch ->
+                                    async {
+                                        sem.withPermit { ch.url to Repo.net.probe(ch.url, MEASURE_TIMEOUT_MS) }
+                                    }
+                                }.awaitAll()
                             }
                         }
                         latency = latency + pairs.toMap()

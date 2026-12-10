@@ -241,7 +241,7 @@ fun HomeScreen(
             }
         }
 
-        if (Store.homeSites) {
+        if (Store.homeSites && sites.isNotEmpty()) {
             item { SectionHeader("站点", "共 ${sites.size} 个") }
             itemsIndexed(sites.chunked(columns), key = { i, _ -> "row$i" }) { _, row ->
                 Row(
@@ -261,7 +261,23 @@ fun HomeScreen(
             }
         }
 
-        if (config.unsupportedCount > 0) {
+        if (sites.isEmpty()) {
+            // 公开接口里很常见「一整份都是 JS 爬虫站」的情况，必须说清楚是没站点还是不支持，
+            // 否则用户会以为软件坏了
+            item {
+                Text(
+                    if (config.unsupportedCount > 0) {
+                        "当前配置没有可直接播放的站点：其中 ${config.unsupportedCount} 个是 JS/JAR 爬虫站，" +
+                            "本版本不执行第三方脚本，建议导入含 CMS 接口（type 0/1）的配置"
+                    } else {
+                        "当前配置没有站点，去设置里换一个接口地址试试"
+                    },
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
+                    color = if (config.unsupportedCount > 0) com.tvbox.os.ui.theme.Warning else TextSub,
+                    fontSize = 12.sp
+                )
+            }
+        } else if (config.unsupportedCount > 0) {
             item {
                 Text(
                     "另有 ${config.unsupportedCount} 个 JS/JAR 站点暂不支持，可在设置中查看说明",

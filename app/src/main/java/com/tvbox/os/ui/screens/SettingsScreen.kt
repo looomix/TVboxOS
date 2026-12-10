@@ -26,6 +26,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,6 +42,9 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.tvbox.os.BuildConfig
 import com.tvbox.os.data.AppConfig
 import com.tvbox.os.data.Epg
@@ -120,10 +124,16 @@ fun SettingsScreen(config: AppConfig, onBack: () -> Unit, onReload: () -> Unit) 
     var showHistory by remember { mutableStateOf(Store.homeHistory) }
     var showSitesHome by remember { mutableStateOf(Store.homeSites) }
     var autoUpdate by remember { mutableStateOf(Store.autoUpdate) }
-    var cacheText by remember { mutableStateOf("占用 ${"%.1f".format(Store.cacheSize() / 1024f / 1024f)} MB") }
+    var cacheText by remember { mutableStateOf("占用计算中…") }
     val ctx = LocalContext.current
     var crashText by remember { mutableStateOf(Crash.read(ctx)) }
     var showCrash by remember { mutableStateOf(false) }
+    var clearing by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        val mb = withContext(Dispatchers.IO) { Store.cacheSize() / 1024f / 1024f }
+        cacheText = "占用 ${"%.1f".format(mb)} MB"
+    }
 
     fun say(text: String, ok: Boolean = true) {
         msg = text
@@ -324,10 +334,17 @@ fun SettingsScreen(config: AppConfig, onBack: () -> Unit, onReload: () -> Unit) 
             Panel("存储") {
                 Text(cacheText, color = TextSub, fontSize = 12.sp)
                 Row(Modifier.padding(top = 12.dp)) {
-                    TextButtonSmall("清理图片缓存") {
-                        val n = Store.clearCache()
-                        cacheText = "占用 ${"%.1f".format(Store.cacheSize() / 1024f / 1024f)} MB"
-                        say("已清理 $n 个缓存文件，收藏、历史、设置都保留")
+                    TextButtonSmall(if (clearing) "清理中…" else "清理图片缓存") {
+                        if (clearing) return@TextButtonSmall
+                        clearing = true
+                        // 缓存文件可能上万，清理和统计都放到 IO 线程，避免主线程 ANR
+                        scope.launch {
+                            val n = withContext(Dispatchers.IO) { Store.clearCache() }
+                            val mb = withContext(Dispatchers.IO) { Store.cacheSize() / 1024f / 1024f }
+                            cacheText = "占用 ${"%.1f".format(mb)} MB"
+                            clearing = false
+                            say("已清理 $n 个缓存文件，收藏、历史、设置都保留")
+                        }
                     }
                 }
             }
@@ -536,7 +553,11 @@ fun OnboardingScreen(tv: Boolean) {
             Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 TextButtonSmall("只看直播") {
                     if (liveUrl.startsWith("http")) {
-                        msg = Repo.loadFromText("""{"lives":[{"name":"默认直播源","url":"$liveUrl"}]}""")
+                        val json = org.json.JSONObject()
+                            .put("lives", org.json.JSONArray().put(
+                                org.json.JSONObject().put("name", "默认直播源").put("url", liveUrl)
+                            ))
+                        msg = Repo.loadFromText(json.toString())
                     } else msg = "先填一个以 http 开头的直播源地址"
                 }
                 TextButtonSmall("用公开演示源") {

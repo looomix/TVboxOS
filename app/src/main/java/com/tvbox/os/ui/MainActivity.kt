@@ -30,6 +30,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
@@ -150,12 +151,10 @@ private fun MainShell(ctx: Context, tv: Boolean, config: AppConfig) {
     val current = stack.lastOrNull()
     val homeSaved = remember { UiMemory.scroll("home") }
     val homeListState = rememberLazyListState(homeSaved.first, homeSaved.second)
-    LaunchedEffect(homeListState.firstVisibleItemIndex, homeListState.firstVisibleItemScrollOffset) {
-        UiMemory.saveScroll(
-            "home",
-            homeListState.firstVisibleItemIndex,
-            homeListState.firstVisibleItemScrollOffset
-        )
+    // 用 snapshotFlow 收集滚动位置：直接在组合里读 firstVisibleItemIndex 会每帧重组整个页面
+    LaunchedEffect(homeListState) {
+        snapshotFlow { homeListState.firstVisibleItemIndex to homeListState.firstVisibleItemScrollOffset }
+            .collect { (index, offset) -> UiMemory.saveScroll("home", index, offset) }
     }
 
     val body: @Composable () -> Unit = {
@@ -207,7 +206,8 @@ private fun MainShell(ctx: Context, tv: Boolean, config: AppConfig) {
                 }
             )
             is Dest.Search -> SearchScreen(
-                sites = config.playableSites,
+                // 站点自己声明 searchable=0 的不参与聚合搜索，避免每次都白等它
+                sites = config.playableSites.filter { it.searchable },
                 tv = tv,
                 initialKeyword = current.initialKeyword,
                 onBack = { stack = stack.dropLast(1) },

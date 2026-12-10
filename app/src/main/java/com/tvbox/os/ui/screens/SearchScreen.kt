@@ -52,6 +52,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 @Composable
 fun SearchScreen(
@@ -78,15 +79,22 @@ fun SearchScreen(
             searching = true
             searched = true
             results = emptyList()
-            val hits = coroutineScope {
-                sites.take(24).map { site ->
-                    async(Dispatchers.IO) {
-                        site.name to runCatching { CmsApi.search(site, kw) }.getOrDefault(emptyList())
+            try {
+                val hits = withContext(Dispatchers.IO) {
+                    coroutineScope {
+                        sites.take(24).map { site ->
+                            async {
+                                site.name to runCatching {
+                                    withTimeoutOrNull(12_000L) { CmsApi.search(site, kw) } ?: emptyList()
+                                }.getOrDefault(emptyList())
+                            }
+                        }.awaitAll()
                     }
-                }.awaitAll()
-            }.flatMap { (name, vods) -> vods.map { SearchMerge.Hit(name, it) } }
-            results = SearchMerge.merge(hits, kw, 300)
-            searching = false
+                }.flatMap { (name, vods) -> vods.map { SearchMerge.Hit(name, it) } }
+                results = SearchMerge.merge(hits, kw, 300)
+            } finally {
+                searching = false
+            }
         }
     }
 

@@ -6,9 +6,8 @@ data class Site(
     val name: String,
     val type: Int,
     val api: String,
-    val searchable: Boolean = true,
-    val quickSearch: Boolean = true,
-    val ext: String = ""
+    /** 站点自己声明是否参与聚合搜索，0 表示不要搜它 */
+    val searchable: Boolean = true
 ) {
     val supported: Boolean get() = type == 0 || type == 1
 }
@@ -17,7 +16,7 @@ data class Site(
 data class LiveSource(val name: String, val url: String, val type: Int = 0)
 
 /** 解析接口，type 0=webview 嗅探（不支持），1=返回 JSON 的解析 API */
-data class ParseBean(val name: String, val type: Int, val url: String, val ext: String = "") {
+data class ParseBean(val name: String, val type: Int, val url: String) {
     val usable: Boolean get() = type == 1 && url.startsWith("http")
 }
 
@@ -26,7 +25,6 @@ data class AppConfig(
     val lives: List<LiveSource> = emptyList(),
     val parses: List<ParseBean> = emptyList(),
     val wallpaper: String = "",
-    val spider: String = "",
     val fromUrl: String = "",
     val fetchedAt: Long = 0L
 ) {
@@ -78,4 +76,3 @@ data class HistoryItem(
     val duration: Long,
     val updatedAt: Long
 )
-

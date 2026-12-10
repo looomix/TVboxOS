@@ -8,7 +8,7 @@ import java.util.UUID
  * 也可当遥控器（方向/确认/返回/数字选台）和搜索输入法。
  * 仅监听局域网，随机 token + 5 分钟会话，降低同网段误触风险。
  */
-class LanConfigServer(port: Int = 8899) : NanoHTTPD(port) {
+class LanConfigServer(private val port: Int = 8899) : NanoHTTPD(port) {
 
     var onSubmit: ((String) -> Unit)? = null
     var current: () -> String = { "" }
@@ -16,8 +16,9 @@ class LanConfigServer(port: Int = 8899) : NanoHTTPD(port) {
     private val token: String = UUID.randomUUID().toString().replace("-", "").take(12)
     private val startedAt = System.currentTimeMillis()
 
-    /** 二维码应指向的地址（带 token） */
-    fun qrUrl(ip: String): String = "http://$ip:$listeningPort/?t=$token"
+    /** 二维码应指向的地址（带 token）。用固定端口而不是 listeningPort，
+     * 因为二维码在 start() 之前就要生成，那时 listeningPort 还是 -1。 */
+    fun qrUrl(ip: String): String = "http://$ip:$port/?t=$token"
 
     private fun expired(): Boolean = System.currentTimeMillis() - startedAt > SESSION_MS
 

@@ -15,14 +15,18 @@ import org.json.JSONObject
  */
 object ConfigRepo {
 
-    /** 单个子仓的超时：首页不能等，8 秒拿不到就先跳过 */
-    private const val SUB_TIMEOUT_MS = 8000L
+    /** 单个子仓的超时：首页不能等，6 秒拿不到就先跳过 */
+    private const val SUB_TIMEOUT_MS = 6000L
+
+    /** 多仓最多并行拉取多少个子仓（常见多仓 10~20 个，再多收益极低） */
+    private const val MAX_SUB_REPOS = 24
 
     suspend fun load(
         url: String,
-        timeoutSec: Long = 12
+        timeoutSec: Long = 12,
+        net: Net = Repo.net
     ): AppConfig = withContext(Dispatchers.IO) {
-        val text = Repo.net.get(url, timeoutSec = timeoutSec)
+        val text = net.get(url, timeoutSec = timeoutSec)
         val root = JSONObject(text)
         val urlsArr = root.optJSONArray("urls")
         if (urlsArr != null && urlsArr.length() > 0) {
@@ -31,13 +35,14 @@ object ConfigRepo {
             val lives = mutableListOf<LiveSource>()
             val parses = mutableListOf<ParseBean>()
             var wallpaper = ""
-            var spider = ""
             // 多仓并行拉取：串行十来个仓会把首屏拖到十几秒
             val subs = coroutineScope {
-                (0 until minOf(urlsArr.length(), 12)).mapNotNull { i ->
+                (0 until minOf(urlsArr.length(), MAX_SUB_REPOS)).mapNotNull { i ->
                     val u = urlsArr.optJSONObject(i)?.optString("url").orEmpty()
                     if (!u.startsWith("http")) null else async(Dispatchers.IO) {
-                        withTimeoutOrNull(SUB_TIMEOUT_MS) { runCatching { loadSingle(u, 8) }.getOrNull() }
+                        withTimeoutOrNull(SUB_TIMEOUT_MS) {
+                            runCatching { loadSingle(u, net, 6) }.getOrNull()
+                        }
                     }
                 }.awaitAll()
             }
@@ -46,14 +51,12 @@ object ConfigRepo {
                 lives += sub.lives
                 parses += sub.parses
                 if (wallpaper.isBlank()) wallpaper = sub.wallpaper
-                if (spider.isBlank()) spider = sub.spider
             }
             merged.copy(
                 sites = sites.distinctBy { it.key },
                 lives = lives.distinctBy { it.url },
                 parses = parses.distinctBy { it.url },
-                wallpaper = wallpaper,
-                spider = spider
+                wallpaper = wallpaper
             )
         } else {
             // 单仓直接复用已经拉到的文本，避免同一个地址再请求一次
@@ -61,8 +64,8 @@ object ConfigRepo {
         }
     }
 
-    private fun loadSingle(url: String, timeoutSec: Long = 0L): AppConfig {
-        val text = Repo.net.get(url, timeoutSec = timeoutSec)
+    private fun loadSingle(url: String, net: Net = Repo.net, timeoutSec: Long = 0L): AppConfig {
+        val text = net.get(url, timeoutSec = timeoutSec)
         val root = JSONObject(text)
         return parse(root)
     }
@@ -89,9 +92,7 @@ object ConfigRepo {
                     name = name,
                     type = type,
                     api = api.trim(),
-                    searchable = o.optInt("searchable", 1) == 1,
-                    quickSearch = o.optInt("quickSearch", 0) == 1,
-                    ext = o.optString("ext")
+                    searchable = o.optInt("searchable", 1) == 1
                 )
             }
         }
@@ -120,8 +121,7 @@ object ConfigRepo {
                 parses += ParseBean(
                     name = o.optString("name").ifBlank { "解析 ${i + 1}" },
                     type = o.optInt("type", 1),
-                    url = u,
-                    ext = o.optJSONObject("ext")?.toString() ?: o.optString("ext")
+                    url = u
                 )
             }
         }
@@ -130,8 +130,7 @@ object ConfigRepo {
             sites = sites.distinctBy { it.key },
             lives = lives.distinctBy { it.url },
             parses = parses,
-            wallpaper = root.optString("wallpaper"),
-            spider = root.optString("spider")
+            wallpaper = root.optString("wallpaper")
         )
     }
 
@@ -153,7 +152,6 @@ object ConfigRepo {
         return (config.lives + extra).distinctBy { it.url }
     }
 
-
     /** 把解析结果序列化回配置 JSON，用于离线启动 */
     fun toJson(cfg: AppConfig): String {
         val root = JSONObject()
@@ -162,8 +160,6 @@ object ConfigRepo {
             sites.put(JSONObject().apply {
                 put("key", s.key); put("name", s.name); put("type", s.type)
                 put("api", s.api); put("searchable", if (s.searchable) 1 else 0)
-                put("quickSearch", if (s.quickSearch) 1 else 0)
-                if (s.ext.isNotBlank()) put("ext", s.ext)
             })
         }
         val lives = JSONArray()
@@ -178,7 +174,6 @@ object ConfigRepo {
         root.put("lives", lives)
         root.put("parses", parses)
         if (cfg.wallpaper.isNotBlank()) root.put("wallpaper", cfg.wallpaper)
-        if (cfg.spider.isNotBlank()) root.put("spider", cfg.spider)
         return root.toString()
     }
 }

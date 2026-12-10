@@ -8,15 +8,30 @@ object LiveApi {
     private const val M3U = "#EXTM3U"
     private const val EXTINF = "#EXTINF"
 
+    /** 同一个源在 10 分钟内直接复用：直播页刚拉过，点开播放器不必再下一次 400KB 的列表 */
+    private const val CACHE_MS = 10 * 60 * 1000L
+
+    private data class Cache(val url: String, val at: Long, val list: List<LiveChannel>)
+
+    @Volatile
+    private var cache: Cache? = null
+
     suspend fun load(source: LiveSource, net: Net = Repo.net): List<LiveChannel> =
         withContext(Dispatchers.IO) {
+            val hit = cache
+            if (hit != null && hit.url == source.url &&
+                System.currentTimeMillis() - hit.at < CACHE_MS
+            ) {
+                return@withContext hit.list
+            }
             val text = net.get(source.url)
             val list = if (text.contains(EXTINF) || text.contains(M3U)) {
                 parseM3u(text, source.name)
             } else {
                 parseTxt(text, source.name)
-            }
-            list.distinctBy { it.url }
+            }.distinctBy { it.url }
+            cache = Cache(source.url, System.currentTimeMillis(), list)
+            list
         }
 
     fun parseM3u(text: String, sourceName: String): List<LiveChannel> {

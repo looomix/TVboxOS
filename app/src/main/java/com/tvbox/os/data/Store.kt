@@ -1,6 +1,7 @@
 package com.tvbox.os.data
 
 import android.content.Context
+import coil.imageLoader
 import android.content.SharedPreferences
 import org.json.JSONArray
 import org.json.JSONObject
@@ -168,12 +169,16 @@ object Store {
         "Mozilla/5.0 (Linux; Android 12; TV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/114.0.0.0 Safari/537.36"
 
     // ---------- 收藏（点播） ----------
-    fun favorites(): MutableList<Vod> = readVods("fav.json").toMutableList()
+    fun favorites(): MutableList<Vod> {
+        if (!ready) return mutableListOf()
+        return readVods("fav.json").toMutableList()
+    }
 
     fun isFavorite(siteKey: String, id: String): Boolean =
         favorites().any { it.siteKey == siteKey && it.id == id }
 
     fun toggleFavorite(v: Vod): Boolean {
+        if (!ready) return false
         val list = favorites()
         val removed = list.removeAll { it.siteKey == v.siteKey && it.id == v.id }
         if (!removed) list.add(0, v)
@@ -182,7 +187,10 @@ object Store {
     }
 
     // ---------- 搜索历史 ----------
-    fun searchHistory(): MutableList<String> = readStrings("search.json").toMutableList()
+    fun searchHistory(): MutableList<String> {
+        if (!ready) return mutableListOf()
+        return readStrings("search.json").toMutableList()
+    }
 
     fun addSearch(kw: String) {
         if (kw.isBlank()) return
@@ -197,6 +205,7 @@ object Store {
 
     // ---------- 播放历史 ----------
     fun history(): List<HistoryItem> {
+        if (!ready) return emptyList()
         val f = File(dir, "history.json")
         if (!f.exists()) return emptyList()
         return runCatching {
@@ -219,6 +228,7 @@ object Store {
     }
 
     fun saveHistory(item: HistoryItem) {
+        if (!ready) return
         val list = history().toMutableList()
         list.removeAll { it.siteKey == item.siteKey && it.vodId == item.vodId }
         list.add(0, item)
@@ -237,10 +247,14 @@ object Store {
         runCatching { File(dir, "history.json").writeText(arr.toString()) }
     }
 
-    fun clearHistory() = runCatching { File(dir, "history.json").delete() }
+    fun clearHistory() {
+        if (!ready) return
+        runCatching { File(dir, "history.json").delete() }
+    }
 
     // ---------- 直播收藏 ----------
     fun liveFavorites(): List<LiveChannel> {
+        if (!ready) return emptyList()
         val f = File(dir, "live_fav.json")
         if (!f.exists()) return emptyList()
         return runCatching {
@@ -253,6 +267,7 @@ object Store {
     }
 
     fun toggleLiveFavorite(ch: LiveChannel): Boolean {
+        if (!ready) return false
         val list = liveFavorites().toMutableList()
         val removed = list.removeAll { it.url == ch.url && it.name == ch.name }
         if (!removed) list.add(0, ch)
@@ -298,12 +313,21 @@ object Store {
         if (!ready) 0L else imageDir.walkTopDown().sumOf { it.length() }
     }.getOrDefault(0L)
 
-    /** 清图片/网络缓存，不动收藏、历史、配置与设置 */
+    /**
+     * 清图片/网络缓存，不动收藏、历史、配置与设置。
+     * 优先走 Coil 自己的 DiskCache，避免把正在使用的目录整个删掉（journal 还在，删目录容易后续写失败）。
+     */
+    @OptIn(coil.annotation.ExperimentalCoilApi::class)
     fun clearCache(): Int = runCatching {
         if (!ready) 0 else {
             val n = imageDir.walkTopDown().count { it.isFile }
-            imageDir.deleteRecursively()
-            imageDir.mkdirs()
+            val coilCache = runCatching { com.tvbox.os.App.instance.imageLoader.diskCache }.getOrNull()
+            val ok = if (coilCache == null) false else runCatching { coilCache.clear() }.isSuccess
+            if (!ok) {
+                imageDir.walkTopDown()
+                    .filter { it.isFile && it.name != "journal" && it.name != "journal.tmp" }
+                    .forEach { runCatching { it.delete() } }
+            }
             n
         }
     }.getOrDefault(0)
@@ -373,6 +397,7 @@ object Store {
     fun importBackup(text: String): Int {
         val root = JSONObject(text)
         require(root.optInt("version", 0) >= 1 && root.has("fav")) { "不是 TVbox OS 的备份文件" }
+        if (!ready) throw IllegalStateException("存储还没准备好")
         var n = 0
 
         val favArr = root.optJSONArray("fav") ?: JSONArray()

@@ -22,6 +22,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
@@ -37,6 +38,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -198,6 +201,7 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
     }
     var aspect by remember { mutableStateOf(Store.aspect.coerceIn(0, ASPECT_LABELS.size - 1)) }
     var retryTick by remember { mutableStateOf(0) }
+    var loadTick by remember { mutableStateOf(0) }
     var autoRetry by remember { mutableStateOf(0) }
     var position by remember { mutableStateOf(0L) }
     var duration by remember { mutableStateOf(0L) }
@@ -235,9 +239,12 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
     }
 
     val player = remember {
-        val ds = DefaultHttpDataSource.Factory()
+        val http = DefaultHttpDataSource.Factory()
             .setUserAgent(Store.userAgent)
             .setAllowCrossProtocolRedirects(true)
+        // DefaultDataSource 认 http/https，同时按 scheme 分派 file / rtmp / udp，
+        // 光用 DefaultHttpDataSource 的话直播源里的 rtmp 与本地文件都播不了
+        val ds = androidx.media3.datasource.DefaultDataSource.Factory(ctx, http)
         val lowLatency = mode == "live" && Store.liveBuffer == 1
         ExoPlayer.Builder(ctx)
             .setMediaSourceFactory(DefaultMediaSourceFactory(ds))
@@ -287,6 +294,7 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
         err = null
         position = 0L
         duration = 0L
+        loadTick += 1
     }
 
     fun nextEpisode() {
@@ -311,6 +319,7 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
         err = null
         position = 0L
         duration = 0L
+        loadTick += 1
     }
 
     fun refreshAudio(tracks: androidx.media3.common.Tracks) {
@@ -357,6 +366,7 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
         err = null
         position = 0L
         duration = 0L
+        loadTick += 1
     }
 
     fun seekBy(ms: Long) {
@@ -446,7 +456,7 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                         return
                     }
                 }
-                err = "播放失败：${error.errorCodeName}"
+                err = playerErrorText(error)
             }
         }
         player.addListener(listener)
@@ -497,12 +507,22 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
         loading = false
     }
 
-    LaunchedEffect(rawUrl, lineIndex, epIndex) {
+    LaunchedEffect(rawUrl, lineIndex, epIndex, loadTick) {
         val raw = rawUrl ?: return@LaunchedEffect
         loading = true
         err = null
-        val real = runCatching { Resolve.playable(raw) }.getOrDefault(raw)
-        playUrl = real
+        playUrl = null
+        var resolved = true
+        val real = runCatching { Resolve.playable(raw) }.getOrElse { e ->
+            resolved = false
+            err = e.message ?: "这条线路没法直接播放"
+            raw
+        }
+        if (resolved) {
+            playUrl = real
+        } else {
+            loading = false
+        }
     }
 
     LaunchedEffect(playUrl, retryTick) {
@@ -1065,6 +1085,8 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                         .fillMaxWidth(0.9f)
                         .background(Surface1, RoundedCornerShape(16.dp))
                         .pointerInput(Unit) { detectTapGestures { } }
+                        // 小屏横屏时面板会超出高度，允许滚动，避免「关闭」点不到
+                        .verticalScroll(rememberScrollState())
                         .padding(18.dp)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1075,7 +1097,7 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
 
                     Text("音轨", color = TextSub, fontSize = 11.sp, modifier = Modifier.padding(top = 12.dp))
                     Row(
-                        Modifier.fillMaxWidth().padding(top = 6.dp),
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 6.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         ControlChip(if (audioPick < 0) "自动 ✓" else "自动") {
@@ -1094,7 +1116,7 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                     if (mode == "vod") {
                     Text("片头片尾", color = TextSub, fontSize = 11.sp, modifier = Modifier.padding(top = 14.dp))
                     Row(
-                        Modifier.fillMaxWidth().padding(top = 6.dp),
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 6.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -1262,7 +1284,7 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                         Box(
                             Modifier
                                 .background(Accent.copy(alpha = 0.18f), RoundedCornerShape(8.dp))
-                                .clickable { controls = true; err = null; autoRetry = 0; retryTick += 1 }
+                                .clickable { controls = true; err = null; autoRetry = 0; retryTick += 1; loadTick += 1 }
                                 .padding(horizontal = 14.dp, vertical = 8.dp)
                         ) { Text("重试", color = Accent, fontSize = 12.sp) }
                         Box(
@@ -1276,6 +1298,28 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
             }
         }
     }
+}
+
+/** 把 ExoPlayer 的错误码翻译成能照着操作的提示，码值仍保留在后面方便排查 */
+private fun playerErrorText(error: PlaybackException): String {
+    val hint = when (error.errorCode) {
+        PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS,
+        PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND ->
+            "源返回了错误状态码（可能是线路失效）"
+        PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+        PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT ->
+            "网络连不上这个源，检查网络或换条线路"
+        PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
+        PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED,
+        PlaybackException.ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED,
+        PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED ->
+            "源返回的不是可播放媒体，可能要在站点内解析"
+        PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
+        PlaybackException.ERROR_CODE_DECODING_FAILED ->
+            "本机解码失败，换条线路或换个低码率源"
+        else -> "播放中断"
+    }
+    return "播放失败：$hint（${error.errorCodeName}）"
 }
 
 @Composable

@@ -18,7 +18,9 @@ object Crash {
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
             runCatching { write(app, thread, error) }
-            previous?.uncaughtException(thread, error)
+            // 没有上层处理器时不能把异常吞掉：进程留在半死状态反而会卡死界面
+            if (previous != null) previous.uncaughtException(thread, error)
+            else android.os.Process.killProcess(android.os.Process.myPid())
         }
     }
 

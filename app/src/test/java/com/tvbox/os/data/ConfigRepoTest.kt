@@ -1,5 +1,10 @@
 package com.tvbox.os.data
 
+import kotlinx.coroutines.runBlocking
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -82,5 +87,69 @@ class ConfigRepoTest {
         assertEquals("这是链接，请用“接口地址”导入",
             runCatching { ConfigRepo.parseText("http://x/config.json") }.exceptionOrNull()?.message)
         assertTrue(runCatching { ConfigRepo.parseText("{}") }.getOrNull()?.sites?.isEmpty() == true)
+    }
+
+    @Test
+    fun `多仓并行合并且限制子仓数量`() = runBlocking {
+        val server = MockWebServer()
+        val fetched = java.util.concurrent.atomic.AtomicInteger()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                if (path.startsWith("/repo.json")) {
+                    val urls = org.json.JSONArray()
+                    for (i in 0 until 30) {
+                        urls.put(JSONObject().put("url", server.url("/sub$i.json").toString()))
+                    }
+                    return MockResponse().setBody(JSONObject().put("urls", urls).toString())
+                }
+                fetched.incrementAndGet()
+                val idx = path.removePrefix("/sub").removeSuffix(".json")
+                val body = """{"sites":[{"key":"s$idx","name":"站点$idx","type":1,"api":"http://a$idx/api.php"}],
+                    "lives":[{"name":"直播$idx","url":"http://l$idx/m.m3u8"}]}"""
+                return MockResponse().setBody(body)
+            }
+        }
+        server.start()
+        val cfg = ConfigRepo.load(server.url("/repo.json").toString(), 10, Net { "test" })
+        server.shutdown()
+        // 30 个子仓里最多只拉 24 个，剩下的整体跳过（首页不能无限等）
+        assertEquals(24, cfg.sites.size)
+        assertEquals(24, cfg.lives.size)
+        assertEquals(24, fetched.get())
+    }
+
+    @Test
+    fun `多仓中个别子仓失败不影响整体`() = runBlocking {
+        val server = MockWebServer()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                if (path.startsWith("/repo.json")) {
+                    val urls = org.json.JSONArray()
+                    for (i in 0 until 3) urls.put(JSONObject().put("url", server.url("/sub$i.json").toString()))
+                    return MockResponse().setBody(JSONObject().put("urls", urls).toString())
+                }
+                if (path == "/sub1.json") return MockResponse().setResponseCode(500)
+                val idx = path.removePrefix("/sub").removeSuffix(".json")
+                return MockResponse().setBody(
+                    """{"sites":[{"key":"s$idx","name":"站点$idx","type":0,"api":"http://a$idx/api.php"}]}"""
+                )
+            }
+        }
+        server.start()
+        val cfg = ConfigRepo.load(server.url("/repo.json").toString(), 10, Net { "test" })
+        server.shutdown()
+        assertEquals("坏掉的子仓应被跳过", 2, cfg.sites.size)
+    }
+
+    @Test
+    fun `直链判定`() {
+        assertTrue(Resolve.isDirect("https://a/b/index.m3u8"))
+        assertTrue(Resolve.isDirect("https://a/b/index.m3u8?token=1"))
+        assertTrue(Resolve.isDirect("http://a/x.mp4"))
+        assertTrue(Resolve.isDirect("https://a/live/123/m3u8"))
+        assertTrue(!Resolve.isDirect("https://a/share/abc"))
+        assertTrue(!Resolve.isDirect("https://a/play/123.html"))
     }
 }
