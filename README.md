@@ -4,7 +4,7 @@ Android 影视播放壳，Kotlin + Jetpack Compose 一套代码，同时产出**
 
 只提供播放能力，不内置、不托管、不推荐任何影视内容、直播源或接口地址；导入你自己的 TVBox 接口 / m3u 后才有内容。
 
-官网与下载：https://looomix.github.io/TVboxOS/ ｜ 当前版本 1.6.4 ｜ MIT License
+官网与下载：https://looomix.github.io/TVboxOS/ ｜ 当前版本 1.6.5 ｜ MIT License
 
 ## 功能详解
 
@@ -158,6 +158,11 @@ docs/index.html  官网（GitHub Pages）
 ```
 
 ## 更新记录
+
+### v1.6.5（列表海报修复）
+
+- JSON 采集站列表优先请求 `ac=detail`：苹果 CMS 的 `ac=list` 常省略 `vod_pic`，导致列表页整片空海报；`detail` 列表既带封面又带分页。
+- 站点不可用时仍然按 v1.6.4 逻辑给出可读原因与重试。
 
 ### v1.6.4（列表失败不再伪装成空分类）
 

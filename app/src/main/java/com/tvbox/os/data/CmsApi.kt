@@ -41,12 +41,28 @@ object CmsApi {
                 runCatching {
                     var fallback: PageResult? = null
                     var gotText = false
+                    // JSON 采集站优先 ac=detail：苹果 CMS 的 detail 列表既带 vod_pic 又带分页，
+                    // 而 ac=list 常省略封面，会让列表页整片空海报。XML 站仍先用 list（其 detail 多要求 ids）。
+                    val pg = page.toString()
                     val attempts = buildList {
                         if (typeId.isNotBlank()) {
-                            add(mapOf("ac" to "list", "t" to typeId, "pg" to page.toString()))
-                            add(mapOf("ac" to "detail", "t" to typeId, "pg" to page.toString()))
+                            if (site.type == 1) {
+                                add(mapOf("ac" to "detail", "t" to typeId, "pg" to pg))
+                                add(mapOf("ac" to "list", "t" to typeId, "pg" to pg))
+                            } else {
+                                add(mapOf("ac" to "list", "t" to typeId, "pg" to pg))
+                                add(mapOf("ac" to "detail", "t" to typeId, "pg" to pg))
+                            }
+                            add(mapOf("ac" to "list", "pg" to pg))
+                        } else {
+                            if (site.type == 1) {
+                                add(mapOf("ac" to "detail", "pg" to pg))
+                                add(mapOf("ac" to "list", "pg" to pg))
+                            } else {
+                                add(mapOf("ac" to "list", "pg" to pg))
+                                add(mapOf("ac" to "detail", "pg" to pg))
+                            }
                         }
-                        add(mapOf("ac" to "list", "pg" to page.toString()))
                     }
                     for (params in attempts) {
                         val text = runCatching {

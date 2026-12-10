@@ -50,8 +50,12 @@ class CmsApiIntegrationTest {
                 q.queryParameter("wd")?.let { lastWd = it }
                 return when {
                     q.queryParameter("wd") != null && q.encodedPath.startsWith("/xml") -> MockResponse().setBody(xmlList)
-                    q.queryParameter("ac") == "detail" -> MockResponse().setBody(
+                    // ac=detail 带 ids 才是单条详情；带 pg 的是"详情列表"（苹果 CMS 常见，含封面与分页）
+                    q.queryParameter("ac") == "detail" && q.queryParameter("ids") != null -> MockResponse().setBody(
                         if (q.encodedPath.startsWith("/xml")) xmlDetail else jsonDetail
+                    )
+                    q.queryParameter("ac") == "detail" -> MockResponse().setBody(
+                        if (q.encodedPath.startsWith("/xml")) xmlList else jsonList
                     )
                     q.queryParameter("ac") == "list" && q.encodedPath.startsWith("/xml") -> MockResponse().setBody(xmlList)
                     q.queryParameter("ac") == "list" -> MockResponse().setBody(jsonList)
@@ -90,6 +94,8 @@ class CmsApiIntegrationTest {
         val page = CmsApi.list(site, "1", 1, net())
         assertEquals(2, page.items.size)
         assertEquals(4, page.pageCount)
+        // JSON 站点走 ac=detail 列表，封面必须带回来，避免列表页空海报
+        assertTrue(page.items.first().pic.isNotBlank())
 
         val detail = CmsApi.detail(site, "11", net())
         assertEquals(1, detail!!.lines.size)
