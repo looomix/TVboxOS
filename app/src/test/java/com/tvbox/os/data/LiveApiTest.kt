@@ -56,6 +56,15 @@ class LiveApiTest {
     }
 
     @Test
+    fun `分组名末尾的全角逗号会被清掉`() {
+        val src = "【卫视频道】，#genre#\n湖南卫视,http://live.example.com/hn.m3u8\n东方卫视,http://live.example.com/df.m3u8"
+        val list = LiveApi.parseTxt(src, "默认源")
+        assertEquals(2, list.size)
+        assertEquals("【卫视频道】", list[0].group)
+        assertEquals("【卫视频道】", list[1].group)
+    }
+
+    @Test
     fun `空内容返回空列表`() {
         assertTrue(LiveApi.parseM3u("", "x").isEmpty())
         assertTrue(LiveApi.parseTxt("", "x").isEmpty())

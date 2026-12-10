@@ -4,7 +4,7 @@ Android 影视播放壳，Kotlin + Jetpack Compose 一套代码，同时产出**
 
 只提供播放能力，不内置、不托管、不推荐任何影视内容、直播源或接口地址；导入你自己的 TVBox 接口 / m3u 后才有内容。
 
-官网与下载：https://looomix.github.io/TVboxOS/ ｜ 当前版本 1.6.8 ｜ MIT License
+官网与下载：https://looomix.github.io/TVboxOS/ ｜ 当前版本 1.6.9 ｜ MIT License
 
 ## 功能详解
 
@@ -158,6 +158,12 @@ docs/index.html  官网（GitHub Pages）
 ```
 
 ## 更新记录
+
+### v1.6.9（直播列表去重 + 分组名清理）
+
+- 同一个台在源里挂了几十条备用地址（东方卫视 39 条、CCTV1 31 条）时，列表过去会铺出几十张同名卡片；现在按台名只保留第一条，4089 条频道降到 2274 条，节目单也不再重复行。
+- txt 源的分组行用全角逗号（`【卫视频道】，#genre#`）时，分组名尾巴会残留一个「，」，已清掉。
+- 顺带修正了 `load()` 里 `distinctBy { it.url }` 只作用在 txt 分支、m3u 分支没去重的写法问题。
 
 ### v1.6.8（节目单可点播 + 英文台名映射）
 

@@ -25,11 +25,16 @@ object LiveApi {
                 return@withContext hit.list
             }
             val text = net.get(source.url)
-            val list = if (text.contains(EXTINF) || text.contains(M3U)) {
+            val parsed = if (text.contains(EXTINF) || text.contains(M3U)) {
                 parseM3u(text, source.name)
             } else {
                 parseTxt(text, source.name)
-            }.distinctBy { it.url }
+            }
+            val list = parsed
+                .distinctBy { it.url }
+                // 中文源常给同一个台挂几十条备用地址（东方卫视出现过 39 条），
+                // 全部铺到列表就是一片重复卡片，这里按台名只保留第一条
+                .distinctBy { it.name.trim().lowercase() }
             cache = Cache(source.url, System.currentTimeMillis(), list)
             list
         }
@@ -77,7 +82,9 @@ object LiveApi {
             val line = raw.trim().removePrefix("\uFEFF").trimEnd('\r')
             if (line.isEmpty() || line.startsWith("#")) return@forEach
             if (line.contains("#genre#")) {
-                group = line.substringBefore("#genre#").trim().ifBlank { sourceName }
+                // 分组行有的写「【卫视频道】,#genre#」，有的用全角逗号，尾巴要削干净
+                group = line.substringBefore("#genre#").trim().trimEnd('，', ',', '、', ' ', '\t')
+                    .ifBlank { sourceName }
                 return@forEach
             }
             val idx = line.indexOf(',')
