@@ -4,7 +4,7 @@ Android 影视播放壳，Kotlin + Jetpack Compose 一套代码，同时产出**
 
 只提供播放能力，不内置、不托管、不推荐任何影视内容、直播源或接口地址；导入你自己的 TVBox 接口 / m3u 后才有内容。
 
-官网与下载：https://looomix.github.io/TVboxOS/ ｜ 当前版本 1.6.5 ｜ MIT License
+官网与下载：https://looomix.github.io/TVboxOS/ ｜ 当前版本 1.6.6 ｜ MIT License
 
 ## 功能详解
 
@@ -158,6 +158,10 @@ docs/index.html  官网（GitHub Pages）
 ```
 
 ## 更新记录
+
+### v1.6.6（详情页返回键）
+
+- 详情页海报铺满状态栏区域，返回键改为下移状态栏高度，避免被系统状态栏盖住导致点不到（之前只能靠系统返回/手势）。
 
 ### v1.6.5（列表海报修复）
 

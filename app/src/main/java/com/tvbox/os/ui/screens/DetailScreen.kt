@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -88,7 +89,8 @@ private fun DetailHero(d: VodDetail, tv: Boolean, onBack: () -> Unit) {
         )
         Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(Color(0x66000000), Color(0x00000000))))
         )
-        IconButton(onClick = onBack, modifier = Modifier.padding(6.dp)) {
+        // 海报背景铺到状态栏下面，返回键必须让开状态栏，否则被系统状态栏盖住点不到
+        IconButton(onClick = onBack, modifier = Modifier.statusBarsPadding().padding(6.dp)) {
             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = Color.White)
         }
         Row(
