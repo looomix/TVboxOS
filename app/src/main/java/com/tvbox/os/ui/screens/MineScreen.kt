@@ -1,5 +1,6 @@
 package com.tvbox.os.ui.screens
 
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -32,6 +33,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -50,6 +52,7 @@ import com.tvbox.os.ui.TextButtonSmall
 import com.tvbox.os.ui.theme.Brand
 import com.tvbox.os.ui.theme.Line
 import com.tvbox.os.ui.theme.Surface1
+import com.tvbox.os.ui.theme.Surface2
 import com.tvbox.os.ui.theme.TextMain
 import com.tvbox.os.ui.theme.TextSub
 
@@ -58,6 +61,7 @@ fun MineScreen(tv: Boolean, onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> U
     var tab by remember { mutableStateOf(0) }
     var favFilter by remember { mutableStateOf("全部") }
     var refresh by remember { mutableStateOf(0) }
+    val ctx = LocalContext.current
 
     // 从播放器返回时重新读一遍收藏/历史，避免停留在旧列表
     val owner = LocalLifecycleOwner.current
@@ -73,7 +77,11 @@ fun MineScreen(tv: Boolean, onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> U
     val history = remember(refresh) { Store.history() }
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        PageTitle("我的", "${favorites.size} 部收藏 · ${history.size} 条记录") {
+        PageTitle(
+            "我的",
+            "${favorites.size} 部收藏 · ${history.size} 条记录" +
+                if (favorites.isNotEmpty()) " · 长按海报可取消收藏" else ""
+        ) {
             TextButtonSmall("设置", onOpenSettings)
         }
 
@@ -120,7 +128,15 @@ fun MineScreen(tv: Boolean, onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> U
                         PosterCard(
                             vod,
                             width = if (tv) 140.dp else 104.dp,
-                            focusKey = "fav:${vod.id}"
+                            focusKey = "fav:${vod.id}",
+                            onLongClick = {
+                                val stillFav = Store.toggleFavorite(vod)
+                                Toast.makeText(
+                                    ctx, if (stillFav) "已收藏" else "已取消收藏：${vod.name}",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                                refresh += 1
+                            }
                         ) { onOpenDetail(vod) }
                     }
                 }
@@ -161,7 +177,18 @@ fun MineScreen(tv: Boolean, onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> U
                                     color = TextSub, fontSize = 10.sp
                                 )
                             }
-                            Text("›", color = TextSub, fontSize = 15.sp)
+                            Box(
+                                Modifier
+                                    .size(26.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(Surface2)
+                                    .clickable {
+                                        Store.removeHistory(h.siteKey, h.vodId)
+                                        Toast.makeText(ctx, "已删除这条记录", Toast.LENGTH_SHORT).show()
+                                        refresh += 1
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) { Text("✕", color = TextSub, fontSize = 13.sp) }
                         }
                     }
                     item {

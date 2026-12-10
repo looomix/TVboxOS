@@ -5,7 +5,9 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
@@ -121,12 +123,14 @@ fun BrandMark(size: Dp = 32.dp) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun PosterCard(
     vod: Vod,
     width: Dp = 140.dp,
     source: String? = null,
     focusKey: String? = null,
+    onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
@@ -151,7 +155,10 @@ fun PosterCard(
             .clip(RoundedCornerShape(12.dp))
             .background(if (focused) Surface2 else Surface1)
             .border(if (focused) 2.dp else 1.dp, if (focused) Brand else Line, RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick
+            )
     ) {
         Box(Modifier.fillMaxWidth().aspectRatio(3f / 4f).background(Surface2)) {
             if (vod.pic.isNotBlank()) {

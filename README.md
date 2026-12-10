@@ -4,7 +4,7 @@ Android 影视播放壳，Kotlin + Jetpack Compose 一套代码，同时产出**
 
 只提供播放能力，不内置、不托管、不推荐任何影视内容、直播源或接口地址；导入你自己的 TVBox 接口 / m3u 后才有内容。
 
-官网与下载：https://looomix.github.io/TVboxOS/ ｜ 当前版本 1.6.6 ｜ MIT License
+官网与下载：https://looomix.github.io/TVboxOS/ ｜ 当前版本 1.6.7 ｜ MIT License
 
 ## 功能详解
 
@@ -158,6 +158,12 @@ docs/index.html  官网（GitHub Pages）
 ```
 
 ## 更新记录
+
+### v1.6.7（我的页支持直接删除 + EPG 匹配修复）
+
+- 「我的」页收藏海报支持长按直接取消收藏（Toast 提示片名），不用再跳进详情页。
+- 播放记录每行新增「✕」单条删除，底部「清空播放记录」仍在；收藏/历史都是本地数据，删完即时刷新。
+- EPG 频道匹配增强：iptv-org 的 `tvg-id` 形如 `CCTV10.cn@SD`，现在会逐段截短去匹配 XMLTV 的 `CCTV10`，并去掉频道名里的「(720p)」「高清」等后缀再归一化匹配。
 
 ### v1.6.6（详情页返回键）
 

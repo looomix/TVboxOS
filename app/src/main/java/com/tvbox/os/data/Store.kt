@@ -247,6 +247,28 @@ object Store {
         runCatching { File(dir, "history.json").writeText(arr.toString()) }
     }
 
+    /** 只删一条播放记录，key 用站点 + 片 id，和收藏一致 */
+    fun removeHistory(siteKey: String, vodId: String) {
+        if (!ready) return
+        val list = history().filterNot { it.siteKey == siteKey && it.vodId == vodId }
+        if (list.isEmpty()) {
+            runCatching { File(dir, "history.json").delete() }
+            return
+        }
+        val arr = JSONArray()
+        list.forEach {
+            arr.put(
+                JSONObject().apply {
+                    put("siteKey", it.siteKey); put("vodId", it.vodId); put("name", it.name)
+                    put("pic", it.pic); put("lineIndex", it.lineIndex); put("epIndex", it.epIndex)
+                    put("position", it.position); put("duration", it.duration)
+                    put("updatedAt", it.updatedAt)
+                }
+            )
+        }
+        runCatching { File(dir, "history.json").writeText(arr.toString()) }
+    }
+
     fun clearHistory() {
         if (!ready) return
         runCatching { File(dir, "history.json").delete() }

@@ -29,11 +29,16 @@ object Epg {
             val text = Repo.net.get(url, timeoutSec = 45)
             val parsed = parse(text)
             if (parsed.isEmpty()) return@withContext false
-            byNorm = parsed.entries.associate { normalize(it.key) to it.value }
-            table = parsed
+            apply(parsed)
             loadedUrl = url
             true
         }.getOrDefault(false)
+    }
+
+    /** 装入解析结果，供 load 与单测共用 */
+    internal fun apply(parsed: Map<String, List<Programme>>) {
+        byNorm = parsed.entries.associate { normalize(it.key) to it.value }
+        table = parsed
     }
 
     /** 纯解析，供单测直接调用 */
@@ -71,14 +76,38 @@ object Epg {
             it.copy(start = maxOf(it.start, from), stop = minOf(it.stop, to))
         }
 
+    /**
+     * 频道 → 节目表。
+     * iptv-org 的 tvg-id 形如 CCTV10.cn@SD，而多数 XMLTV 的 channel id 只有 CCTV10，
+     * 所以先按 tvg-id 的几段前缀试精确匹配，再退回频道名归一化匹配。
+     */
     private fun lookup(channel: LiveChannel): List<Programme>? {
-        val key = channel.tvgId.ifBlank { channel.name }
         val snap = table
-        return snap[key] ?: byNorm[normalize(channel.name)]
+        if (snap.isEmpty()) return null
+        for (key in tvKeys(channel)) {
+            snap[key]?.let { return it }
+        }
+        for (key in listOf(channel.name, channel.tvgId)) {
+            if (key.isBlank()) continue
+            byNorm[normalize(key)]?.let { return it }
+        }
+        return null
     }
 
-    private fun normalize(s: String) =
-        s.lowercase().replace(Regex("[^a-z0-9\\u4e00-\\u9fa5]"), "")
+    /** tvg-id 可能带 .地区@清晰度 后缀，逐段截短后作为候选 key */
+    internal fun tvKeys(channel: LiveChannel): List<String> {
+        val raw = channel.tvgId.trim()
+        if (raw.isEmpty()) return emptyList()
+        val out = linkedSetOf(raw, raw.substringBefore('@'), raw.substringBefore('.'))
+        out += out.toList().map { it.substringBefore('@').substringBefore('.') }
+        return out.filter { it.isNotBlank() }.toList()
+    }
+
+    /** 归一化：去掉括号里的清晰度/后缀、常见清晰度词，再压掉标点与空白 */
+    internal fun normalize(s: String) = s.lowercase()
+        .replace(Regex("\\s*[(（\\[【][^)）\\]】]*[)）\\]】]"), "")
+        .replace(Regex("(高清|超清|标清|蓝光|4k|8k|fhd|uhd|hd|sd)"), "")
+        .replace(Regex("[^a-z0-9\\u4e00-\\u9fa5]"), "")
 
     private fun attr(head: String, key: String): String =
         Regex("$key=\"([^\"]*)\"").find(head)?.groupValues?.get(1) ?: ""
