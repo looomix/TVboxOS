@@ -28,12 +28,24 @@ object Repo {
             return@withContext false
         }
         _error.value = null
-        try {
+        // 整体再兜一道 18 秒：多仓里全是死链时，不能让启动一直转圈
+        val done = withTimeoutOrNull(18_000L) { loadAndApply(url) }
+        if (done == null) {
+            val ok = useCache("接口响应超时")
+            if (!ok) _error.value = "接口响应超时，检查网络或换个地址"
+            return@withContext ok
+        }
+        done
+    }
+
+    private suspend fun loadAndApply(url: String): Boolean {
+        return try {
             // 首屏最多等 12 秒，超时就回落到上次缓存
             val cfg = ConfigRepo.load(url, timeoutSec = 12)
             if (cfg.playableSites.isEmpty() && cfg.lives.isEmpty()) {
-                if (!useCache("接口里没有可用的站点或直播源")) _error.value = "接口里没有可用的站点或直播源"
-                return@withContext _config.value != null
+                val ok = useCache("接口里没有可用的站点或直播源")
+                if (!ok) _error.value = "接口里没有可用的站点或直播源"
+                return _config.value != null
             }
             _config.value = cfg
             Store.configCache = ConfigRepo.toJson(cfg)

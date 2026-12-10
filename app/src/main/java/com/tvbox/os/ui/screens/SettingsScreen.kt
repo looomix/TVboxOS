@@ -467,14 +467,16 @@ private fun SitesDialog(config: AppConfig, onDismiss: () -> Unit) {
 @Composable
 private fun LanDialog(current: String, onSubmit: (String) -> Unit, onDismiss: () -> Unit) {
     val ip = remember { localIpAddress() }
-    val server = remember { LanConfigServer() }
-    val url = if (ip != null) server.qrUrl(ip) else ""
+    val server = remember { LanConfigServer(LanConfigServer.freePort()) }
+    var port by remember { mutableStateOf(0) }
+    // 端口要等服务真正起来才知道：8899 被占用时 NanoHTTPD 会抛错，二维码不能指向 -1
+    val url = if (ip != null && port > 0) server.urlFor(ip, port) else ""
     val qr = remember(url) { if (url.isBlank()) null else Qr.bitmap(url, 480) }
 
     DisposableEffect(Unit) {
         server.onSubmit = { onSubmit(it) }
         server.current = { current }
-        runCatching { server.start() }
+        port = runCatching { server.start(); server.listeningPort }.getOrDefault(0)
         onDispose { runCatching { server.stop() } }
     }
 

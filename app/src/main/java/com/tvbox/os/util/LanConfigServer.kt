@@ -13,12 +13,12 @@ class LanConfigServer(private val port: Int = 8899) : NanoHTTPD(port) {
     var onSubmit: ((String) -> Unit)? = null
     var current: () -> String = { "" }
 
-    private val token: String = UUID.randomUUID().toString().replace("-", "").take(12)
+    /** 一次性会话 token，会话过期后页面失效 */
+    val token: String = UUID.randomUUID().toString().replace("-", "").take(12)
     private val startedAt = System.currentTimeMillis()
 
-    /** 二维码应指向的地址（带 token）。用固定端口而不是 listeningPort，
-     * 因为二维码在 start() 之前就要生成，那时 listeningPort 还是 -1。 */
-    fun qrUrl(ip: String): String = "http://$ip:$port/?t=$token"
+    /** 二维码应指向的地址（带 token）；端口用实际监听端口 */
+    fun urlFor(ip: String, actualPort: Int): String = "http://$ip:$actualPort/?t=$token"
 
     private fun expired(): Boolean = System.currentTimeMillis() - startedAt > SESSION_MS
 
@@ -125,7 +125,16 @@ function cmd(k){fetch('/cmd?key='+encodeURIComponent(k)+'$t').catch(function(){}
         .replace("\"", "&quot;")
         .replace("'", "&#39;")
 
-    private companion object {
-        const val SESSION_MS = 5 * 60 * 1000L
+    companion object {
+        private const val SESSION_MS = 5 * 60 * 1000L
+
+        /** 8899 空闲就用 8899（和文档一致），被占用则让系统分配，避免启动直接失败 */
+        fun freePort(preferred: Int = 8899): Int = runCatching {
+            java.net.ServerSocket().use { socket ->
+                socket.reuseAddress = true
+                socket.bind(java.net.InetSocketAddress(preferred))
+            }
+            preferred
+        }.getOrDefault(0)
     }
 }
