@@ -4,7 +4,7 @@ Android 影视播放壳，Kotlin + Jetpack Compose 一套代码，同时产出**
 
 只提供播放能力，不内置、不托管、不推荐任何影视内容、直播源或接口地址；导入你自己的 TVBox 接口 / m3u 后才有内容。
 
-官网与下载：https://looomix.github.io/TVboxOS/ ｜ 当前版本 1.6.3 ｜ MIT License
+官网与下载：https://looomix.github.io/TVboxOS/ ｜ 当前版本 1.6.4 ｜ MIT License
 
 ## 功能详解
 
@@ -158,6 +158,11 @@ docs/index.html  官网（GitHub Pages）
 ```
 
 ## 更新记录
+
+### v1.6.4（列表失败不再伪装成空分类）
+
+- CMS 站点网络不通或整体超时时，`CmsApi.list` 现在抛出可读异常（「站点没有响应，可能已失效」/「请求超时，站点可能已失效」），不再返回空列表。
+- 站点浏览页据此区分「分类确实为空」与「站点请求失败」，失败时给出原因并提供「重试」按钮，不再笼统显示「这个分类下没有内容」。
 
 ### v1.6.3（真机 UI 收尾）
 

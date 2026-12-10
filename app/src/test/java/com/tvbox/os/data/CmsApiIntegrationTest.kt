@@ -96,9 +96,10 @@ class CmsApiIntegrationTest {
     }
 
     @Test
-    fun `站点不可达时返回空结果不抛异常`() = runBlocking {
+    fun `站点不可达时列表给出可读异常，详情返回 null`() = runBlocking {
         val site = Site("dead", "死站", 0, "http://127.0.0.1:1/api.php")
-        assertEquals(0, CmsApi.list(site, "1", 1, net()).items.size)
+        val e = try { runBlocking { CmsApi.list(site, "1", 1, net()) }; null } catch (t: CmsSiteException) { t }
+        assertTrue(e!!.message!!.isNotBlank())
         assertEquals(null, CmsApi.detail(site, "1", net()))
     }
 }

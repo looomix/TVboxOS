@@ -72,12 +72,14 @@ fun BrowseScreen(
     var loading by remember(site.key) { mutableStateOf(true) }
     var more by remember(site.key) { mutableStateOf(false) }
     var error by remember(site.key) { mutableStateOf<String?>(null) }
+    var reloadKey by remember(site.key) { mutableStateOf(0) }
 
     val scope = rememberCoroutineScope()
 
-    LaunchedEffect(site.key) {
+    LaunchedEffect(site.key, reloadKey) {
         loading = true
-        runCatching { CmsApi.categories(site) }.onSuccess { categories = it }
+        error = null
+        if (reloadKey == 0) runCatching { CmsApi.categories(site) }.onSuccess { categories = it }
         runCatching { CmsApi.list(site, selected.first, 1) }
             .onSuccess {
                 list = it.items
@@ -85,7 +87,7 @@ fun BrowseScreen(
                 pageCount = it.pageCount
                 if (it.items.isEmpty()) error = "这个分类下没有内容"
             }
-            .onFailure { error = it.message }
+            .onFailure { error = it.message ?: "站点请求失败" }
         loading = false
     }
 
@@ -135,7 +137,12 @@ fun BrowseScreen(
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when {
                 loading -> LoadingBox()
-                list.isEmpty() -> EmptyBox(error ?: "没有内容，换个分类试试")
+                list.isEmpty() -> EmptyBox(
+                    text = error ?: "没有内容，换个分类试试",
+                    hint = if (error != null) "站点临时不可用时可重试，长期失效请换站点" else "",
+                    action = if (error != null) "重试" else "",
+                    onAction = if (error != null) ({ reloadKey++ }) else null
+                )
                 else -> LazyVerticalGrid(
                     columns = GridCells.Fixed(if (tv) 6 else 3),
                     contentPadding = PaddingValues(16.dp),

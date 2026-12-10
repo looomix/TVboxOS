@@ -14,6 +14,9 @@ import kotlinx.coroutines.withTimeoutOrNull
  * 这里给每个动作加了整体超时：脏站点挂住不返回时，界面最多等 12 秒，
  * 而不是按 OkHttp 的读超时（25 秒）× 回退次数一路干等。
  */
+/** 站点请求失败（网络不通、整体超时等），message 直接可展示给用户 */
+class CmsSiteException(message: String) : Exception(message)
+
 object CmsApi {
 
     /** 单次请求的读超时 */
@@ -34,7 +37,7 @@ object CmsApi {
 
     suspend fun list(site: Site, typeId: String, page: Int, net: Net = Repo.net): PageResult =
         withContext(Dispatchers.IO) {
-            withTimeoutOrNull(TOTAL_MS) {
+            val outcome = withTimeoutOrNull(TOTAL_MS) {
                 runCatching {
                     var fallback: PageResult? = null
                     var gotText = false
@@ -56,10 +59,18 @@ object CmsApi {
                         val known = fallback
                         if (known == null || result.items.size > known.items.size) fallback = result
                     }
-                    if (!gotText) runCatching { Store.bumpSiteFailure(site.key) }
+                    if (!gotText) {
+                        runCatching { Store.bumpSiteFailure(site.key) }
+                        throw CmsSiteException("站点没有响应，可能已失效")
+                    }
                     fallback ?: PageResult(emptyList(), page, 1, 0)
-                }.getOrDefault(PageResult(emptyList(), page, 1, 0))
-            } ?: PageResult(emptyList(), page, 1, 0)
+                }.getOrElse { throw it }
+            }
+            if (outcome == null) {
+                runCatching { Store.bumpSiteFailure(site.key) }
+                throw CmsSiteException("请求超时，站点可能已失效")
+            }
+            outcome
         }
 
     suspend fun detail(site: Site, id: String, net: Net = Repo.net): VodDetail? =

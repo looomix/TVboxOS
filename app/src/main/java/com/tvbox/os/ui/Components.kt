@@ -242,7 +242,7 @@ fun LoadingBox(text: String = "加载中…") {
 }
 
 @Composable
-fun EmptyBox(text: String, hint: String = "") {
+fun EmptyBox(text: String, hint: String = "", action: String = "", onAction: (() -> Unit)? = null) {
     Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Box(
@@ -254,6 +254,10 @@ fun EmptyBox(text: String, hint: String = "") {
             if (hint.isNotBlank()) {
                 Spacer(Modifier.height(6.dp))
                 Text(hint, color = TextSub, fontSize = 11.sp)
+            }
+            if (action.isNotBlank() && onAction != null) {
+                Spacer(Modifier.height(14.dp))
+                Pill(action, false, onAction)
             }
         }
     }
