@@ -28,8 +28,9 @@ object Repo {
             return@withContext false
         }
         _error.value = null
-        // 整体再兜一道 18 秒：多仓里全是死链时，不能让启动一直转圈
-        val done = withTimeoutOrNull(18_000L) { loadAndApply(url) }
+        // 整体兜底：大配置源（数百 KB + 上百站点）在慢网下解析也要时间，
+        // 给到 45 秒，仍保留超时回落缓存，避免死链时无限转圈。
+        val done = withTimeoutOrNull(45_000L) { loadAndApply(url) }
         if (done == null) {
             val ok = useCache("接口响应超时")
             if (!ok) _error.value = "接口响应超时，检查网络或换个地址"

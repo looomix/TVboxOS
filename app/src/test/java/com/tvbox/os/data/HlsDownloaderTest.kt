@@ -121,4 +121,52 @@ class HlsDownloaderTest {
         assertTrue(HlsDownloader.looksLikeHls(client, "https://x/y/index.m3u8?token=1", ua))
         assertTrue(HlsDownloader.looksLikeHls(client, "https://x/y/INDEX.M3U8", ua))
     }
+
+    @Test
+    fun `AES128 相对密钥 URI 能正确解密分片`() = runBlocking {
+        // 16 字节密钥 + 全零 IV，验证相对路径密钥按媒体播放列表地址解析，且密文被真正解密
+        val keyBytes = ByteArray(16) { it.toByte() }
+        val iv = ByteArray(16)
+        val plain = "SECRET-FRAME".toByteArray()
+        val cipher = javax.crypto.Cipher.getInstance("AES/CBC/PKCS5Padding")
+        cipher.init(
+            javax.crypto.Cipher.ENCRYPT_MODE,
+            javax.crypto.spec.SecretKeySpec(keyBytes, "AES"),
+            javax.crypto.spec.IvParameterSpec(iv)
+        )
+        val encrypted = cipher.doFinal(plain)
+
+        val base = server.url("/v/index.m3u8")
+        // 播放列表用相对密钥 URI（key.bin）与相对分片（seg0.ts），IV 用媒体序列号
+        server.enqueue(
+            fb(
+                """
+                #EXTM3U
+                #EXT-X-VERSION:3
+                #EXT-X-TARGETDURATION:4
+                #EXT-X-MEDIA-SEQUENCE:0
+                #EXT-X-KEY:METHOD=AES-128,URI="key.bin",IV=0x00000000000000000000000000000000
+                #EXTINF:4.0,
+                seg0.ts
+                #EXT-X-ENDLIST
+                """.trimIndent()
+            )
+        )
+        // 请求顺序：master 播放列表 → 先取分片 seg0，解密时才取 key.bin
+        server.enqueue(MockResponse().setBody(okio.Buffer().write(encrypted)))
+        // 关键：密钥请求的路径应是 /v/key.bin（相对播放列表目录），而不是错误地以 key 自身为 base
+        server.enqueue(MockResponse().setBody(okio.Buffer().write(keyBytes)))
+
+        val out = File.createTempFile("hls_aes_", ".ts")
+        try {
+            HlsDownloader.download(client, base.toString(), out, ua) { _, _ -> }
+            assertEquals("分片应被 AES 解密成明文", "SECRET-FRAME", out.readText())
+            server.takeRequest(1, java.util.concurrent.TimeUnit.SECONDS) // master
+            server.takeRequest(1, java.util.concurrent.TimeUnit.SECONDS) // seg0.ts
+            val keyPath = server.takeRequest(1, java.util.concurrent.TimeUnit.SECONDS)?.path
+            assertEquals("相对密钥 URI 必须按播放列表目录解析", "/v/key.bin", keyPath)
+        } finally {
+            out.delete()
+        }
+    }
 }

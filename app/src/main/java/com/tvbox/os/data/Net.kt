@@ -53,7 +53,8 @@ class Net(
             var bytes = readCapped(body.byteStream(), body.contentLength())
             // XMLTV/直播源常直接给 gzip 二进制（无 Content-Encoding 头），按魔数判断解压
             if (bytes.size >= 2 && (bytes[0] == 0x1f.toByte() && bytes[1] == 0x8b.toByte())) {
-                bytes = java.util.zip.GZIPInputStream(java.io.ByteArrayInputStream(bytes)).use { it.readBytes() }
+                // 解压后也要限流：压缩比极高的源可把 16MB 压缩包解压成数 GB，直接 readBytes 会 OOM
+                bytes = java.util.zip.GZIPInputStream(java.io.ByteArrayInputStream(bytes)).use { readCapped(it, -1) }
             }
             val charset = runCatching { body.contentType()?.charset() }.getOrNull()
             var text = runCatching { String(bytes, charset ?: Charsets.UTF_8) }.getOrDefault("")
@@ -126,7 +127,7 @@ class Net(
         } else client
 
     /** 边读边计数，防止异常大响应把内存打爆 */
-    private fun readCapped(input: java.io.InputStream, length: Long): ByteArray {
+    internal fun readCapped(input: java.io.InputStream, length: Long): ByteArray {
         if (length > MAX_BYTES) throw IOException("响应过大（${length / 1024 / 1024} MB）")
         val expect = if (length in 1..MAX_BYTES) length.toInt() else 8192
         val out = ByteArrayOutputStream(expect)

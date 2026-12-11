@@ -73,19 +73,6 @@ import com.tvbox.os.util.Qr
 import com.tvbox.os.util.deviceName
 import com.tvbox.os.util.localIpAddress
 
-private const val DEMO_LIVE = "https://guovin.github.io/iptv-api/result.m3u"
-
-/** 公开演示配置：社区维护的 TVBox 接口，含多条可直接播放的 CMS 站点，仅用于验证功能链路 */
-private const val DEMO_CONFIG = "https://raw.githubusercontent.com/25175/tvyuan/master/tvbox_full.json"
-
-/**
- * EPG 演示源。国内各站可用性差异很大（51zmt 直连、e.erw.cc、112114 在部分地区已不可达），
- * 这里放三个实测可用的：epg.pw（覆盖最全，gzip）、老白菜聚合（多源合并）、51zmt 的 Gitee 镜像。
- */
-private const val DEMO_EPG = "https://epg.pw/xmltv/epg_CN.xml.gz"
-private const val DEMO_EPG_ALT = "https://laobaiepg.laobaitv.net/guide.xml.gz"
-private const val DEMO_EPG_MIRROR = "https://gitee.com/taksssss/tv/raw/main/epg/51zmt.xml.gz"
-
 @Composable
 private fun Field(
     value: String,
@@ -196,25 +183,9 @@ fun SettingsScreen(config: AppConfig, onBack: () -> Unit, onReload: () -> Unit) 
                         if (err == null) { say("已从剪贴板导入"); onReload() } else say(err, false)
                     }
                 }
-                Row(Modifier.padding(top = 8.dp)) {
-                    TextButtonSmall("载入公开演示源") {
-                        if (busy) return@TextButtonSmall
-                        scope.launch {
-                            busy = true
-                            val ok = Repo.loadFromUrl(DEMO_CONFIG)
-                            busy = false
-                            if (ok) {
-                                url = DEMO_CONFIG
-                                say("演示源已加载：${Repo.config?.playableSites?.size ?: 0} 个站点")
-                                onReload()
-                            } else say(Repo.error ?: "演示源加载失败（检查网络）", false)
-                        }
-                    }
-                }
                 Hint(
                     "当前：${config.playableSites.size} 个站点 · ${config.lives.size} 个直播源" +
-                        (if (config.unsupportedCount > 0) " · ${config.unsupportedCount} 个 JS 站点不支持" else "") +
-                        "\n「公开演示源」来自社区配置，仅供功能测试，内容由源提供方负责。"
+                        (if (config.unsupportedCount > 0) " · ${config.unsupportedCount} 个 JS 站点不支持" else "")
                 )
             }
 
@@ -229,17 +200,7 @@ fun SettingsScreen(config: AppConfig, onBack: () -> Unit, onReload: () -> Unit) 
                         Store.extraLive = extraLive
                         say("已保存，回直播页刷新即可")
                     }
-                    TextButtonSmall("添加演示源") {
-                        if (extraLive.contains(DEMO_LIVE)) {
-                            say("已经加过了", false)
-                        } else {
-                            extraLive = listOf(extraLive.trim(), DEMO_LIVE).filter { it.isNotBlank() }.joinToString("\n")
-                            Store.extraLive = extraLive
-                            say("已添加公开演示直播源")
-                        }
-                    }
                 }
-                Hint("演示源为开源频道列表（guovin/iptv-api），仅用于验证播放链路。")
             }
 
             Panel("节目单（EPG）") {
@@ -252,13 +213,6 @@ fun SettingsScreen(config: AppConfig, onBack: () -> Unit, onReload: () -> Unit) 
                             say(if (ok) "节目单已加载" else "节目单没拉到，检查地址", ok)
                         }
                     }
-                }
-                Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    TextButtonSmall("epg.pw（推荐）") { epg = DEMO_EPG }
-                    TextButtonSmall("老白菜聚合") { epg = DEMO_EPG_ALT }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    TextButtonSmall("51zmt 镜像") { epg = DEMO_EPG_MIRROR }
                 }
                 Hint("直播页「节目单」按今明两天、频道 × 时间轴展示，带当前时间线。支持 .xml 与 .gz 压缩包。")
             }
@@ -710,7 +664,16 @@ private fun LanDialog(current: String, onSubmit: (String) -> Unit, onDismiss: ()
     DisposableEffect(Unit) {
         server.onSubmit = { onSubmit(it) }
         server.current = { current }
-        port = runCatching { server.start(); server.listeningPort }.getOrDefault(0)
+        // NanoHTTPD.start() 在后台线程 bind，listeningPort 此刻可能还是初始值；
+        // 轮询等待端口就绪（最多 2 秒），避免二维码指向 -1 而永不显示。
+        val started = runCatching { server.start() }.isSuccess
+        if (started) {
+            val deadline = System.currentTimeMillis() + 2000
+            while (server.listeningPort <= 0 && System.currentTimeMillis() < deadline) {
+                Thread.sleep(50)
+            }
+            port = server.listeningPort
+        }
         onDispose { runCatching { server.stop() } }
     }
 
@@ -784,19 +747,6 @@ fun OnboardingScreen(tv: Boolean) {
                     msg = Repo.loadFromText(clip.getText()?.text.orEmpty())
                 }
             }
-            Row(Modifier.padding(top = 10.dp)) {
-                TextButtonSmall("载入公开演示源（含点播+直播，用于测试）") {
-                    if (busy) return@TextButtonSmall
-                    scope.launch {
-                        busy = true
-                        msg = null
-                        val ok = Repo.loadFromUrl(DEMO_CONFIG)
-                        busy = false
-                        if (ok) url = DEMO_CONFIG else msg = Repo.error
-                    }
-                }
-            }
-
             Text("或者先只放一个直播源", color = TextSub, fontSize = 12.sp, modifier = Modifier.padding(top = 26.dp))
             Field(liveUrl, { liveUrl = it.trim() }, "m3u / txt 直播源地址", Modifier.padding(top = 8.dp))
             Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -808,10 +758,6 @@ fun OnboardingScreen(tv: Boolean) {
                             ))
                         msg = Repo.loadFromText(json.toString())
                     } else msg = "先填一个以 http 开头的直播源地址"
-                }
-                TextButtonSmall("填入演示源") {
-                    liveUrl = DEMO_LIVE
-                    msg = "已填入演示直播源，点「只看直播」加载"
                 }
             }
 

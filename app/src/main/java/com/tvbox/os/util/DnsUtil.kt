@@ -1,11 +1,12 @@
 package com.tvbox.os.util
 
+import java.net.InetAddress
+
 import com.tvbox.os.data.Store
 import okhttp3.Dns
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.dnsoverhttps.DnsOverHttps
-import java.net.InetAddress
 
 /**
  * DNS / DoH 解析：设置里可选系统 DNS 或三个公开 DoH 服务，也可填自定义 DoH 地址。
@@ -28,16 +29,18 @@ object DnsUtil {
         }
         if (template.isNullOrBlank()) return Dns.SYSTEM
         val url = template.toHttpUrlOrNull() ?: return Dns.SYSTEM
-        return runCatching {
+        val doh = runCatching {
             DnsOverHttps.Builder()
                 .client(seed)
                 .url(url)
-                .bootstrapDnsHosts(
-                    InetAddress.getByName("1.1.1.1"),
-                    InetAddress.getByName("8.8.8.8")
-                )
                 .includeIPv6(false)
+                // bootstrap 不写死境外 IP（国内常不可达导致 DoH 自身解析失败），交给 seed 客户端用系统 DNS 解析 DoH 域名
                 .build()
-        }.getOrDefault(Dns.SYSTEM)
+        }.getOrNull() ?: return Dns.SYSTEM
+        // DoH 运行时解析失败时回退系统 DNS，兑现「始终回落」的承诺
+        return object : Dns {
+            override fun lookup(hostname: String): List<InetAddress> =
+                runCatching { doh.lookup(hostname) }.getOrElse { Dns.SYSTEM.lookup(hostname) }
+        }
     }
 }

@@ -81,13 +81,13 @@ object HlsDownloader {
             playlist.initSegment?.let { seg ->
                 if (!currentCoroutineContext().isActive) throw kotlinx.coroutines.CancellationException("paused")
                 val bytes = fetchBytes(client, seg.url, userAgent)
-                fos.write(decryptIfNeeded(bytes, seg.key, seg.iv, client, userAgent))
+                fos.write(decryptIfNeeded(bytes, seg.key, seg.iv, client, userAgent, mediaUrl))
             }
 
             playlist.segments.forEachIndexed { index, seg ->
                 if (!currentCoroutineContext().isActive) throw kotlinx.coroutines.CancellationException("paused")
                 val bytes = fetchBytes(client, seg.url, userAgent)
-                fos.write(decryptIfNeeded(bytes, seg.key, seg.iv, client, userAgent))
+                fos.write(decryptIfNeeded(bytes, seg.key, seg.iv, client, userAgent, mediaUrl))
                 fos.flush()
                 onProgress(index + 1L, total)
             }
@@ -182,17 +182,19 @@ object HlsDownloader {
         key: KeyInfo?,
         iv: ByteArray?,
         client: OkHttpClient,
-        userAgent: String
+        userAgent: String,
+        baseUrl: String
     ): ByteArray {
         if (key == null || key.method != "AES-128" || iv == null) return bytes
-        return runCatching {
-            val keyUri = resolveUrl(key.uri, key.uri) // 密钥 URI 可能是相对路径，但通常为绝对；保底原样返回
-            val keyBytes = fetchBytes(client, if (keyUri.startsWith("http")) keyUri else key.uri, userAgent)
-            require(keyBytes.size >= 16) { "AES 密钥长度不足" }
-            val cipher = Cipher.getInstance("AES/CBC/PKCS5Padding")
-            cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(keyBytes.copyOf(16), "AES"), IvParameterSpec(iv))
-            cipher.doFinal(bytes)
-        }.getOrDefault(bytes)
+        // KEY 的 URI 可能是相对路径，必须以媒体播放列表地址为 base 解析，
+        // 否则会向一个无效地址取密钥；取不到密钥/解密失败时必须抛错，
+        // 绝不能把密文当明文写入，否则文件不可播却被标记完成。
+        val keyUri = resolveUrl(baseUrl, key.uri)
+        val keyBytes = fetchBytes(client, keyUri, userAgent)
+        require(keyBytes.size >= 16) { "AES 密钥长度不足" }
+        val cipher = Cipher.getInstance("AES/CBC/PKCS5Padding")
+        cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(keyBytes.copyOf(16), "AES"), IvParameterSpec(iv))
+        return cipher.doFinal(bytes)
     }
 
     private fun fetchBytes(client: OkHttpClient, url: String, userAgent: String): ByteArray {

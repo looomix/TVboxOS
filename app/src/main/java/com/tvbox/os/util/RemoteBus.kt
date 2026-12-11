@@ -13,19 +13,23 @@ import android.os.Looper
 object RemoteBus {
     private val main = Handler(Looper.getMainLooper())
 
-    @Volatile
-    private var listener: ((String) -> Unit)? = null
+    /** 按 key 保存监听器：主界面与播放器可同时注册，播放器关闭只注销自己，不影响主界面 */
+    private val listeners = java.util.concurrent.ConcurrentHashMap<String, (String) -> Unit>()
 
-    fun register(l: (String) -> Unit) {
-        listener = l
+    fun register(key: String, l: (String) -> Unit) {
+        listeners[key] = l
     }
 
-    fun unregister(l: (String) -> Unit) {
-        if (listener === l) listener = null
+    fun unregister(key: String) {
+        listeners.remove(key)
     }
 
     fun send(command: String) {
-        val route = Runnable { listener?.invoke(command) }
+        val route = Runnable {
+            // 播放器优先：存在时只发给播放器，避免主界面同时响应导致双重动作
+            val target = listeners["player"] ?: listeners["main"]
+            target?.invoke(command)
+        }
         if (Looper.myLooper() == Looper.getMainLooper()) route.run() else main.post(route)
     }
 }

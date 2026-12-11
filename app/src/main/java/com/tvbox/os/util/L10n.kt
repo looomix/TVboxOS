@@ -18,14 +18,15 @@ import java.util.Locale
  * 其余未翻译的文案保持中文，属「渐进式国际化」，不影响功能。
  */
 object L10n {
-    private var appContext: Context? = null
+    /** App.onCreate 时缓存真实系统 Locale；后续 wrap() 会改 Locale.getDefault，不能再用它判断"跟随系统" */
+    private var systemLocale: Locale = Locale.getDefault()
 
     /** 语言版本号：设置页切换语言后自增，触发所有读取 t()/isRtl 的 Composable 立即重组 */
     private var revision = mutableStateOf(0)
         private set
 
     fun init(context: Context) {
-        appContext = context.applicationContext
+        systemLocale = Locale.getDefault()
     }
 
     /** 设置页调用：持久化 + 触发界面重组 */
@@ -45,7 +46,7 @@ object L10n {
         val raw = if (Store.isReady) Store.language else 0
         if (raw != 0) return raw
         // 跟随系统：只识别中/英/阿三种，其余按英文
-        return when (Locale.getDefault().language.lowercase(Locale.US)) {
+        return when (systemLocale.language.lowercase(Locale.US)) {
             "zh" -> 1
             "ar" -> 3
             "en" -> 2

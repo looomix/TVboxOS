@@ -827,8 +827,8 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
         val handler: (String) -> Unit = { msg ->
             if (msg.startsWith("key:")) remoteHandler.value(msg.removePrefix("key:"))
         }
-        RemoteBus.register(handler)
-        onDispose { RemoteBus.unregister(handler) }
+        RemoteBus.register("player", handler)
+        onDispose { RemoteBus.unregister("player") }
     }
 
     Box(
@@ -1163,6 +1163,8 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                                 intent.extras?.let { i.putExtras(it) }
                                 i.flags = android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP
                                 ctx.startActivity(i)
+                                // 切内核后必须结束当前播放器，否则返回键会回到仍在播放的旧实例
+                                (ctx as? android.app.Activity)?.finish()
                             }
                         }
                     }

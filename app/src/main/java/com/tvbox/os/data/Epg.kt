@@ -50,7 +50,7 @@ object Epg {
 
     /**
      * 拉取节目单文本。
-     * 不少 XMLTV 源直接提供 .gz（例如 guovin 的 epg.gz），当文本读会得到乱码，
+     * 不少 XMLTV 源直接提供 .gz 压缩包，当文本读会得到乱码，
      * 因此按 gzip 魔数（1F 8B）判定并解压后再交给解析器。
      */
     private fun fetchText(url: String): String? {
@@ -59,7 +59,7 @@ object Epg {
         if (bytes.size >= 2 && bytes[0] == 0x1F.toByte() && bytes[1] == 0x8B.toByte()) {
             return runCatching {
                 java.util.zip.GZIPInputStream(bytes.inputStream()).use {
-                    it.readBytes().toString(Charsets.UTF_8)
+                    Repo.net.readCapped(it, -1).toString(Charsets.UTF_8)
                 }
             }.getOrNull()
         }
@@ -86,7 +86,7 @@ object Epg {
             val blockRegex = Regex("<programme\\b([^>]*)>(.*?)</programme>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
             val attrRegex = Regex("([\\w:-]+)\\s*=\\s*\"([^\"]*)\"")
             val titleRegex = Regex("<title[^>]*>(.*?)</title>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
-            // 有些源（epg.pw 等）channel id 是数字编号，真正的台名在 <channel><display-name> 里。
+            // 有些源用数字 channel id，真正的台名在 <channel><display-name> 里。
             // 只用 channel 属性当键的话，节目表会整片匹配不上，这里先建 id -> 台名 的映射。
             val idNames = channelIdNames(text, attrRegex)
             blockRegex.findAll(text).forEach { m ->
@@ -186,10 +186,16 @@ object Epg {
     private fun parseTime(raw: String?, offsetMin: Int): Long? {
         if (raw.isNullOrBlank()) return null
         val t = raw.trim()
-        val base = runCatching { SimpleDateFormat("yyyyMMddHHmmss Z", Locale.US).parse(t)?.time }.getOrNull()
+        // XMLTV 时区有三种写法：+0800 / +08:00 / Z；SimpleDateFormat 的 Z 只认无冒号形式，
+        // 这里统一去掉时区里的冒号，再按「带时区 → 不带时区(按 UTC)」顺序解析。
+        val normalized = Regex("([+-]\\d{2}):(\\d{2})$").replace(t) { m -> "${m.groupValues[1]}${m.groupValues[2]}" }
+        val base = runCatching { SimpleDateFormat("yyyyMMddHHmmss Z", Locale.US).parse(normalized)?.time }.getOrNull()
+            ?: runCatching { SimpleDateFormat("yyyyMMddHHmmss 'Z'", Locale.US).apply {
+                timeZone = java.util.TimeZone.getTimeZone("UTC")
+            }.parse(normalized)?.time }.getOrNull()
             ?: runCatching { SimpleDateFormat("yyyyMMddHHmmss", Locale.US).apply {
                 timeZone = java.util.TimeZone.getTimeZone("UTC")
-            }.parse(t.take(14))?.time }.getOrNull()
+            }.parse(normalized.take(14))?.time }.getOrNull()
             ?: return null
         return base + offsetMin * 60_000L
     }

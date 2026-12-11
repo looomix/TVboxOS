@@ -188,8 +188,8 @@ private fun MainShell(ctx: Context, tv: Boolean, config: AppConfig) {
                 if (kw.isNotBlank()) stack = listOf(Dest.Search(kw))
             }
         }
-        RemoteBus.register(handler)
-        onDispose { RemoteBus.unregister(handler) }
+        RemoteBus.register("main", handler)
+        onDispose { RemoteBus.unregister("main") }
     }
 
     fun openSite(site: Site) {

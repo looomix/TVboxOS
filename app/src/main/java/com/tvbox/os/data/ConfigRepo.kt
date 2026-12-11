@@ -23,7 +23,7 @@ object ConfigRepo {
 
     suspend fun load(
         url: String,
-        timeoutSec: Long = 12,
+        timeoutSec: Long = 30,
         net: Net = Repo.net
     ): AppConfig = withContext(Dispatchers.IO) {
         val text = net.get(url, timeoutSec = timeoutSec)

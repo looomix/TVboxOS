@@ -135,6 +135,7 @@ class MpvPlayerActivity : ComponentActivity() {
         intent.extras?.let { i.putExtras(it) }
         i.flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
         startActivity(i)
+        finish()
     }
 }
 

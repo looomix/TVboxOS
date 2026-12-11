@@ -1,6 +1,7 @@
 package com.tvbox.os.data
 
 import android.content.Context
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -129,6 +130,9 @@ object Downloads {
     /** 重试：清空进度与本地残片 */
     fun retry(id: String) {
         ensureReady()
+        // 先取消可能仍在运行的旧任务，避免对同一文件并发写
+        running[id]?.cancel()
+        running.remove(id)
         synchronized(lock) {
             val t = internal.firstOrNull { it.id == id } ?: return
             runCatching { localFile(t).delete() }
@@ -228,8 +232,12 @@ object Downloads {
         }
         for (t in queued) {
             if (running.values.count { it.isActive } >= maxConcurrent) break
-            val job = scope.launch { run(t.id) }
+            // 用 CompletableDeferred 握手，把 job 引用安全交给 run，
+            // 避免「launch 已调度但 running[id] 尚未赋值」时 finally 误判。
+            val handoff = CompletableDeferred<kotlinx.coroutines.Job>()
+            val job = scope.launch { run(t.id, handoff.await()) }
             running[t.id] = job
+            handoff.complete(job)
         }
     }
 
@@ -237,11 +245,13 @@ object Downloads {
      * 跑单个任务。所有出口（成功/失败/提前返回）都必须回到这里统一收尾，
      * 否则任务不会被移出 running、也不会补位调度，整条队列会卡在 maxConcurrent 上不动。
      */
-    private suspend fun run(id: String) = withContext(Dispatchers.IO) {
+    private suspend fun run(id: String, me: kotlinx.coroutines.Job) = withContext(Dispatchers.IO) {
         try {
             runInner(id)
         } finally {
-            running.remove(id)
+            // pause/remove/retry 会先 cancel 并移除旧 Job、再让 resume 注册新 Job；
+            // 这里只移除仍指向自己的引用，避免旧任务收尾时误删新 Job。
+            running.remove(id, me)
             schedule()
         }
     }
@@ -358,7 +368,12 @@ object Downloads {
             }
         } catch (e: kotlinx.coroutines.CancellationException) {
             synchronized(lock) {
-                updateLocked(id) { it.copy(status = PAUSED, bytes = runCatching { file.length() }.getOrDefault(0L), total = total) }
+                // 只有仍在下载中的任务才因取消转 PAUSED；若已被用户 resume/remove 改过状态则不覆盖
+                updateLocked(id) {
+                    if (it.status == DOWNLOADING)
+                        it.copy(status = PAUSED, bytes = runCatching { file.length() }.getOrDefault(0L), total = total)
+                    else it
+                }
                 persistLocked()
             }
         } catch (e: Throwable) {

@@ -260,7 +260,13 @@ fun DetailScreen(
                 }
                 favorite = Store.isFavorite(site.key, vodId)
             }
-            .onFailure { error = it.message ?: "详情加载失败" }
+            .onFailure {
+                // 加载失败要清掉上一次的详情，否则切到新影片失败时仍显示旧影片内容，误导用户
+                detail = null
+                lineIndex = 0
+                continueEp = -1
+                error = it.message ?: "详情加载失败"
+            }
         loading = false
     }
 

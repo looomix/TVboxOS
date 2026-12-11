@@ -77,4 +77,19 @@ class EpgTest {
         assertTrue("节目应挂到台名下，而不是数字 id", table.containsKey("CCTV-1"))
         assertEquals("新闻联播", table["CCTV-1"]?.firstOrNull()?.title)
     }
+
+    @Test
+    fun `时区带冒号与不带冒号解析结果一致`() {
+        val noColon = """
+            <tv><programme start="20241208180000 +0800" stop="20241208190000 +0800" channel="c1">
+            <title>A</title></programme></tv>
+        """.trimIndent()
+        val withColon = """
+            <tv><programme start="20241208180000 +08:00" stop="20241208190000 +08:00" channel="c1">
+            <title>A</title></programme></tv>
+        """.trimIndent()
+        val a = Epg.parse(noColon)["c1"]!!.first().start
+        val b = Epg.parse(withColon)["c1"]!!.first().start
+        assertEquals("+08:00 与 +0800 必须解析为同一时刻，否则节目整体偏移 8 小时", a, b)
+    }
 }
