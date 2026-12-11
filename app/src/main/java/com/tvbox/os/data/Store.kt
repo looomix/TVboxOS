@@ -29,6 +29,9 @@ object Store {
     @Volatile
     private var ready = false
 
+    /** 供网络层等外部判断是否已初始化（单测中未 init 时安全回落） */
+    val isReady: Boolean get() = ready
+
     // ---------- 设置 ----------
     var configUrl: String
         get() = sp.getString("config_url", "") ?: ""
@@ -83,6 +86,89 @@ object Store {
         get() = sp.getBoolean("auto_update", true)
         set(v) = sp.edit().putBoolean("auto_update", v).apply()
 
+    // ---------- 主题（0 深色 / 1 浅色 / 2 跟随系统） ----------
+    var theme: Int
+        get() = sp.getInt("theme", 0)
+        set(v) = sp.edit().putInt("theme", v.coerceIn(0, 2)).apply()
+
+    // ---------- DNS 预设（0 系统 / 1 Google / 2 Cloudflare / 3 Quad9） ----------
+    var dnsMode: Int
+        get() = sp.getInt("dns_mode", 0)
+        set(v) = sp.edit().putInt("dns_mode", v.coerceIn(0, 3)).apply()
+
+    /** 自定义 DNS 服务器地址（可选，覆盖预设） */
+    var dnsCustom: String
+        get() = sp.getString("dns_custom", "") ?: ""
+        set(v) = sp.edit().putString("dns_custom", v.trim()).apply()
+
+    // ---------- 无痕模式：不写入收藏/历史 ----------
+    var incognito: Boolean
+        get() = sp.getBoolean("incognito", false)
+        set(v) = sp.edit().putBoolean("incognito", v).apply()
+
+    // ---------- 首次启动隐私说明已确认 ----------
+    var privacyAccepted: Boolean
+        get() = sp.getBoolean("privacy_accepted", false)
+        set(v) = sp.edit().putBoolean("privacy_accepted", v).apply()
+
+    // ---------- EPG 节目单：时区偏移（分钟）与上次拉取时间 ----------
+    var epgOffsetMin: Int
+        get() = sp.getInt("epg_offset", 0)
+        set(v) = sp.edit().putInt("epg_offset", v).apply()
+
+    var epgFetchedAt: Long
+        get() = sp.getLong("epg_fetched_at", 0L)
+        set(v) = sp.edit().putLong("epg_fetched_at", v).apply()
+
+    var epgAutoRefresh: Boolean
+        get() = sp.getBoolean("epg_auto_refresh", true)
+        set(v) = sp.edit().putBoolean("epg_auto_refresh", v).apply()
+
+    // ---------- 追更日历（收藏影片的期望更新日，键 siteKey|vodId -> 周几 1..7） ----------
+    fun followDays(): Map<String, String> = jsonMap("follow_days")
+
+    fun setFollowDay(siteKey: String, id: String, day: Int) {
+        if (!ready) return
+        val map = jsonMap("follow_days").toMutableMap()
+        map["$siteKey|$id"] = day.toString()
+        putJsonMap("follow_days", map)
+    }
+
+    fun clearFollowDay(siteKey: String, id: String) {
+        if (!ready) return
+        val map = jsonMap("follow_days").toMutableMap()
+        map.remove("$siteKey|$id")
+        putJsonMap("follow_days", map)
+    }
+
+    /** 每条影片记忆的音轨选择：vodKey -> 音轨序号 */
+    fun audioPref(vodKey: String): Int = jsonMap("audio_pref")[vodKey]?.toIntOrNull() ?: -1
+
+    fun setAudioPref(vodKey: String, index: Int) {
+        if (!ready || vodKey.isBlank()) return
+        val map = jsonMap("audio_pref").toMutableMap()
+        map[vodKey] = index.toString()
+        putJsonMap("audio_pref", map)
+    }
+
+    /** 遥控器按键映射：源按键 -> 动作，如 "DirectionUp"->"next_episode" */
+    fun keyMap(): Map<String, String> = jsonMap("key_map")
+
+    fun setKeyMap(map: Map<String, String>) {
+        if (!ready) return
+        putJsonMap("key_map", map)
+    }
+
+    /** 站点测速结果：站点 key -> 延迟毫秒 */
+    fun siteLatency(): Map<String, String> = jsonMap("site_latency")
+
+    fun setSiteLatency(key: String, ms: Long) {
+        if (!ready || key.isBlank()) return
+        val map = jsonMap("site_latency").toMutableMap()
+        map[key] = ms.toString()
+        putJsonMap("site_latency", map)
+    }
+
     /** 首页模块开关 */
     var homeHistory: Boolean
         get() = sp.getBoolean("home_history", true)
@@ -91,6 +177,52 @@ object Store {
     var homeSites: Boolean
         get() = sp.getBoolean("home_sites", true)
         set(v) = sp.edit().putBoolean("home_sites", v).apply()
+
+    // ---------- 播放器内核：0 ExoPlayer（默认） / 1 mpv 软解 ----------
+    var playerKernel: Int
+        get() = sp.getInt("player_kernel", 0)
+        set(v) = sp.edit().putInt("player_kernel", v.coerceIn(0, 1)).apply()
+
+    // ---------- 多语言：0 跟随系统 / 1 简体中文 / 2 English / 3 العربية（RTL） ----------
+    var language: Int
+        get() = sp.getInt("language", 0)
+        set(v) = sp.edit().putInt("language", v.coerceIn(0, 3)).apply()
+
+    // ---------- mpv 图形字幕：自动加载内封 PGS / VobSub / DVD 字幕 ----------
+    var graphicSubs: Boolean
+        get() = sp.getBoolean("graphic_subs", true)
+        set(v) = sp.edit().putBoolean("graphic_subs", v).apply()
+
+    // ---------- 多画面并发路数上限（1~4） ----------
+    var multiViewMax: Int
+        get() = sp.getInt("multiview_max", 4)
+        set(v) = sp.edit().putInt("multiview_max", v.coerceIn(2, 4)).apply()
+
+    /** 当前设备能否跑 mpv（原生库要求 Android 8.0 / API 26） */
+    val mpvAvailable: Boolean get() = android.os.Build.VERSION.SDK_INT >= 26
+
+    /** 实际生效内核：老设备强制回落 ExoPlayer */
+    val effectiveKernel: Int get() = if (mpvAvailable) playerKernel else 0
+
+    // ---------- TMDB 元数据 ----------
+    var tmdbEnabled: Boolean
+        get() = sp.getBoolean("tmdb_enabled", true)
+        set(v) = sp.edit().putBoolean("tmdb_enabled", v).apply()
+
+    /** 用户在设置页覆盖的 Bearer Token（为空则用 BuildConfig 内置值） */
+    var tmdbBearerOverride: String
+        get() = sp.getString("tmdb_bearer_override", "") ?: ""
+        set(v) = sp.edit().putString("tmdb_bearer_override", v.trim()).apply()
+
+    /** TMDB 剧集元数据缓存：vodKey -> JSON，24 小时有效 */
+    fun tmdbCache(key: String): String? = jsonMap("tmdb_cache")[key]
+
+    fun setTmdbCache(key: String, json: String) {
+        if (!ready || key.isBlank()) return
+        val map = jsonMap("tmdb_cache").toMutableMap()
+        map[key] = json
+        putJsonMap("tmdb_cache", map)
+    }
 
     /** 按站点记忆倍速：换站点不串味，同一站点换集沿用 */
     fun speedFor(siteKey: String): Float = jsonMap("speed_site")[siteKey]?.toFloatOrNull() ?: 1f
@@ -178,7 +310,8 @@ object Store {
         favorites().any { it.siteKey == siteKey && it.id == id }
 
     fun toggleFavorite(v: Vod): Boolean {
-        if (!ready) return false
+        // 无痕模式：不写收藏
+        if (!ready || incognito) return false
         val list = favorites()
         val removed = list.removeAll { it.siteKey == v.siteKey && it.id == v.id }
         if (!removed) list.add(0, v)
@@ -193,7 +326,8 @@ object Store {
     }
 
     fun addSearch(kw: String) {
-        if (kw.isBlank()) return
+        // 无痕模式：不写搜索历史
+        if (kw.isBlank() || incognito) return
         val list = searchHistory()
         list.remove(kw)
         list.add(0, kw)
@@ -228,7 +362,8 @@ object Store {
     }
 
     fun saveHistory(item: HistoryItem) {
-        if (!ready) return
+        // 无痕模式：完全不写观看历史
+        if (!ready || incognito) return
         val list = history().toMutableList()
         list.removeAll { it.siteKey == item.siteKey && it.vodId == item.vodId }
         list.add(0, item)
@@ -244,7 +379,7 @@ object Store {
                 }
             )
         }
-        runCatching { File(dir, "history.json").writeText(arr.toString()) }
+        writeAtomic("history.json", arr.toString())
     }
 
     /** 只删一条播放记录，key 用站点 + 片 id，和收藏一致 */
@@ -266,7 +401,7 @@ object Store {
                 }
             )
         }
-        runCatching { File(dir, "history.json").writeText(arr.toString()) }
+        writeAtomic("history.json", arr.toString())
     }
 
     fun clearHistory() {
@@ -487,6 +622,21 @@ object Store {
     }
 
     // ---------- 内部 ----------
+    /**
+     * 原子写入：先写 .tmp 再 rename，避免低电量断电时把 history.json 写成半截导致数据全丢。
+     * 读取端解析失败已有 runCatching 兜底，写端再补一层原子性。
+     */
+    private fun writeAtomic(name: String, content: String) {
+        runCatching {
+            val target = File(dir, name)
+            val tmp = File(dir, "$name.tmp")
+            tmp.writeText(content)
+            if (target.exists()) target.delete()
+            runCatching { java.nio.file.Files.move(tmp.toPath(), target.toPath()) }
+                .onFailure { tmp.renameTo(target) }
+        }
+    }
+
     private fun readVods(name: String): List<Vod> {
         val f = File(dir, name)
         if (!f.exists()) return emptyList()
@@ -508,7 +658,7 @@ object Store {
                 put("area", it.area); put("typeName", it.typeName)
             })
         }
-        runCatching { File(dir, name).writeText(arr.toString()) }
+        writeAtomic(name, arr.toString())
     }
 
     private fun readStrings(name: String): List<String> {
@@ -539,6 +689,6 @@ object Store {
     private fun writeStrings(name: String, list: List<String>) {
         val arr = JSONArray()
         list.forEach { arr.put(it) }
-        runCatching { File(dir, name).writeText(arr.toString()) }
+        writeAtomic(name, arr.toString())
     }
 }

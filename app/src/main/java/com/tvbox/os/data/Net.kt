@@ -3,14 +3,19 @@ package com.tvbox.os.data
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
+import com.tvbox.os.util.DnsUtil
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 /**
  * 网络层。UA 通过构造参数注入，默认取设置里的值，方便单测时替换。
+ * [applyDns] 控制是否套用设置里的 DoH（单测里关闭以保持确定性）。
  */
-class Net(private val userAgent: () -> String = { Store.userAgent }) {
+class Net(
+    applyDns: Boolean = true,
+    private val userAgent: () -> String = { Store.userAgent }
+) {
 
     val client: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(12, TimeUnit.SECONDS)
@@ -19,6 +24,15 @@ class Net(private val userAgent: () -> String = { Store.userAgent }) {
         .retryOnConnectionFailure(true)
         .followRedirects(true)
         .followSslRedirects(true)
+        .apply {
+            if (applyDns) {
+                val seed = OkHttpClient.Builder()
+                    .connectTimeout(8, TimeUnit.SECONDS)
+                    .readTimeout(8, TimeUnit.SECONDS)
+                    .build()
+                dns(DnsUtil.resolve(seed))
+            }
+        }
         .build()
 
     fun get(
@@ -36,7 +50,11 @@ class Net(private val userAgent: () -> String = { Store.userAgent }) {
             // 非 2xx 直接抛错：脏站点返回的 404/403 页面当配置解析只会得到空结果
             if (!r.isSuccessful) throw IOException("HTTP ${r.code}")
             val body = r.body ?: return ""
-            val bytes = readCapped(body.byteStream(), body.contentLength())
+            var bytes = readCapped(body.byteStream(), body.contentLength())
+            // XMLTV/直播源常直接给 gzip 二进制（无 Content-Encoding 头），按魔数判断解压
+            if (bytes.size >= 2 && (bytes[0] == 0x1f.toByte() && bytes[1] == 0x8b.toByte())) {
+                bytes = java.util.zip.GZIPInputStream(java.io.ByteArrayInputStream(bytes)).use { it.readBytes() }
+            }
             val charset = runCatching { body.contentType()?.charset() }.getOrNull()
             var text = runCatching { String(bytes, charset ?: Charsets.UTF_8) }.getOrDefault("")
             // 老站点常是 GBK：UTF-8 解出大量替换符时回退一次

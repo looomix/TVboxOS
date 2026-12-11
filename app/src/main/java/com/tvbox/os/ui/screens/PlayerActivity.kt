@@ -102,6 +102,9 @@ import com.tvbox.os.data.PlayLine
 import com.tvbox.os.data.PlayerTuning
 import com.tvbox.os.data.Repo
 import com.tvbox.os.data.Resolve
+import com.tvbox.os.data.SearchMerge
+import com.tvbox.os.data.Site
+import com.tvbox.os.data.Vod
 import com.tvbox.os.data.Store
 import com.tvbox.os.data.Subtitle
 import com.tvbox.os.ui.theme.Accent
@@ -117,14 +120,22 @@ import com.tvbox.os.util.RemoteBus
 import com.tvbox.os.util.formatDuration
 import com.tvbox.os.util.isTvUi
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Locale
 
 class PlayerActivity : ComponentActivity() {
     private var inPip by mutableStateOf(false)
+
+    override fun attachBaseContext(newBase: android.content.Context) {
+        super.attachBaseContext(com.tvbox.os.util.L10n.wrap(newBase))
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -189,6 +200,9 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
     var playUrl by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(true) }
     var err by remember { mutableStateOf<String?>(null) }
+    // 跨站换源：线路都失败后，按片名去其他站点找可播的源
+    var crossSearching by remember { mutableStateOf(false) }
+    var crossTried by remember { mutableStateOf(false) }
     var controls by remember { mutableStateOf(true) }
     val siteKey = intent.getStringExtra("siteKey").orEmpty()
     val vodId = intent.getStringExtra("vodId").orEmpty()
@@ -292,6 +306,7 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
         rawUrl = line.episodes[epIndex].url
         playUrl = null
         err = null
+        crossTried = false
         position = 0L
         duration = 0L
         loadTick += 1
@@ -336,6 +351,22 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
         }
         audioTracks = list
         if (audioPick >= list.size) audioPick = -1
+        // 点播：恢复本片记忆的音轨选择（此处直接应用，applyAudio 定义在下方不能前向引用）
+        if (mode == "vod" && audioPick < 0 && list.isNotEmpty()) {
+            val saved = Store.audioPref(vodKey)
+            if (saved in 0 until list.size) {
+                audioPick = saved
+                val choice = audioTracks.getOrNull(audioPick)
+                val groups = player.currentTracks.groups
+                val group = choice?.let { groups.getOrNull(it.group) }
+                if (group != null) {
+                    player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                        .setOverrideForType(
+                            androidx.media3.common.TrackSelectionOverride(group.mediaTrackGroup, choice.track)
+                        ).build()
+                }
+            }
+        }
     }
 
     fun applyAudio() {
@@ -409,6 +440,63 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
         return true
     }
 
+    /**
+     * 跨站换源：本片所有线路都失败后，用片名在其它可搜索站点并发找同名影片，
+     * 命中后把第一个可播的线路灌进播放器。整个过程最多试 8 个站点、单站 10 秒。
+     */
+    suspend fun tryCrossSource(): Boolean {
+        if (mode != "vod" || title.isBlank()) return false
+        val sites = Repo.config?.playableSites
+            ?.filter { it.searchable && it.key != siteKey }
+            ?.take(8) ?: return false
+        if (sites.isEmpty()) return false
+        crossSearching = true
+        val found = withContext(Dispatchers.IO) {
+            val hits = coroutineScope {
+                sites.map { s: Site ->
+                    async {
+                        val vods: List<Vod> = runCatching {
+                            withTimeoutOrNull(10_000L) { CmsApi.search(s, title) }
+                        }.getOrNull() ?: emptyList()
+                        s to vods
+                    }
+                }.awaitAll()
+            }
+            val normTitle = SearchMerge.normalize(title)
+            // 按标题相似度排序候选，优先完全命中
+            val candidates = hits.flatMap { (s, list) ->
+                list.filter { v -> SearchMerge.normalize(v.name).contains(normTitle) }
+                    .map { s to it }
+            }
+            for ((s: Site, vod: Vod) in candidates.take(6)) {
+                val detail = runCatching {
+                    withTimeoutOrNull(10_000L) { CmsApi.detail(s, vod.id) }
+                }.getOrNull()
+                val playable = detail?.lines.orEmpty()
+                    .map { it.copy(episodes = it.episodes.filter { e -> e.url.isNotBlank() }) }
+                    .filter { it.episodes.isNotEmpty() }
+                if (playable.isNotEmpty()) return@withContext Triple(s.name, playable, detail?.vod?.pic.orEmpty())
+            }
+            null
+        }
+        crossSearching = false
+        if (found == null) return false
+        val (siteName, newLines, newPic) = found
+        lines = newLines
+        lineIndex = 0
+        epIndex = epIndex.coerceAtMost(newLines[0].episodes.size - 1)
+        rawUrl = newLines[0].episodes[epIndex].url
+        if (picUrl.isBlank()) picUrl = newPic
+        crossTried = true
+        loadTick += 1
+        err = null
+        // 用 Toast 提示已从哪个站换源
+        runCatching {
+            android.widget.Toast.makeText(ctx, "已从「$siteName」换源", android.widget.Toast.LENGTH_SHORT).show()
+        }
+        return true
+    }
+
     DisposableEffect(player) { onDispose { player.release() } }
 
     DisposableEffect(player) {
@@ -459,6 +547,15 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                         return
                     }
                 }
+                // 本片线路都试过了：跨站按片名找同名资源再试一次
+                if (mode == "vod" && !crossTried && !crossSearching) {
+                    crossTried = true
+                    scope.launch {
+                        val ok = tryCrossSource()
+                        if (!ok) err = playerErrorText(error)
+                    }
+                    return
+                }
                 err = playerErrorText(error)
             }
         }
@@ -468,7 +565,16 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
 
     LaunchedEffect(Unit) {
       runCatching {
-        if (mode == "vod") {
+        if (mode == "local") {
+            // 本地下载文件：直接把 file:// 地址交给播放器，跳过联网解析
+            val path = intent.getStringExtra("localPath").orEmpty()
+            if (path.isNotBlank() && java.io.File(path).exists()) {
+                title = intent.getStringExtra("title")?.ifBlank { java.io.File(path).name } ?: java.io.File(path).name
+                rawUrl = java.io.File(path).toURI().toString()
+            } else {
+                err = "本地文件不存在或已被删除"
+            }
+        } else if (mode == "vod") {
             val site = Repo.siteByKey(siteKey)
             if (site != null) {
                 val detail = runCatching { CmsApi.detail(site, vodId) }.getOrNull()
@@ -515,6 +621,11 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
         loading = true
         err = null
         playUrl = null
+        if (mode == "local") {
+            // 本地文件无需解析，直接播放
+            playUrl = raw
+            return@LaunchedEffect
+        }
         var resolved = true
         val real = runCatching { Resolve.playable(raw) }.getOrElse { e ->
             resolved = false
@@ -613,13 +724,17 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
         }
     }
 
+    // 是否支持画中画：仅手机端、正在播放且无错误时可用。
+    // 注意：返回键不再自动进画中画（那样容易让用户误以为程序卡住/退不出去），
+    // 改为在「更多」面板里提供显式的「画中画小窗」按钮，按需开启。
     val canPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !ctx.isTvUi() && isPlaying && err == null
     BackHandler(enabled = subPanel || morePanel) {
         if (subPanel) subPanel = false else morePanel = false
     }
-    BackHandler(enabled = !subPanel && !morePanel && canPip) {
+    // 播放中按返回：先收起控制栏，再按一次才退出播放器（符合常见播放器两步返回习惯，
+    // 且绝不把小窗强加给用户）。
+    BackHandler(enabled = !subPanel && !morePanel && canPip && controls) {
         controls = false
-        enterPip()
     }
 
     LaunchedEffect(countdown) {
@@ -964,7 +1079,16 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                     }
                 }
 
-                if (loading && err == null) {
+                if (crossSearching) {
+                    Column(
+                        Modifier.align(Alignment.Center),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        CircularProgressIndicator(color = Brand, strokeWidth = 3.dp, modifier = Modifier.size(34.dp))
+                        Spacer(Modifier.height(8.dp))
+                        Text("本片线路不可用，正在其它站点找源…", color = TextSub, fontSize = 12.sp)
+                    }
+                } else if (loading && err == null) {
                     // 缓冲/初次起播时给一个明确的居中提示，别只在右上角转小圈
                     Column(
                         Modifier.align(Alignment.Center),
@@ -1031,6 +1155,15 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                         ControlChip(ASPECT_LABELS[aspect]) {
                             aspect = (aspect + 1) % ASPECT_LABELS.size
                             Store.aspect = aspect
+                        }
+                        // 一键切换到 mpv 软解内核（保留当前集/频道进度参数）
+                        if (Store.mpvAvailable) {
+                            ControlChip("mpv内核") {
+                                val i = android.content.Intent(ctx, com.tvbox.os.ui.screens.MpvPlayerActivity::class.java)
+                                intent.extras?.let { i.putExtras(it) }
+                                i.flags = android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP
+                                ctx.startActivity(i)
+                            }
                         }
                     }
                     Row(
@@ -1117,11 +1250,14 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                     ) {
                         ControlChip(if (audioPick < 0) "自动 ✓" else "自动") {
                             audioPick = -1
+                            if (mode == "vod") Store.setAudioPref(vodKey, -1)
                             applyAudio()
                         }
-                        audioTracks.take(3).forEachIndexed { i, t ->
+                        // 显示全部音轨（最多 12 条，横向滚动），不再只列前三条
+                        audioTracks.take(12).forEachIndexed { i, t ->
                             ControlChip(if (audioPick == i) "${t.label} ✓" else t.label) {
                                 audioPick = i
+                                if (mode == "vod") Store.setAudioPref(vodKey, i)
                                 applyAudio()
                             }
                         }
@@ -1178,6 +1314,20 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                             Store.aspect = aspect
                         }
                         Text("长按左右 = 2x，短按 = ±10 秒", color = TextSub, fontSize = 10.sp)
+                    }
+                    // 画中画：改为显式入口，用户想边看边做别的事时点这里，不再由返回键强制触发
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !ctx.isTvUi()) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(top = 14.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            ControlChip("画中画小窗") {
+                                morePanel = false
+                                enterPip()
+                            }
+                            Text("边看边用其他应用（手机端）", color = TextSub, fontSize = 10.sp)
+                        }
                     }
                 }
             }

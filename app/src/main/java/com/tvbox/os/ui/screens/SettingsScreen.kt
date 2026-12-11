@@ -45,6 +45,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.tvbox.os.BuildConfig
@@ -61,6 +62,7 @@ import com.tvbox.os.ui.theme.Bg
 import com.tvbox.os.ui.theme.Brand
 import com.tvbox.os.ui.theme.Danger
 import com.tvbox.os.ui.theme.Line
+import com.tvbox.os.ui.theme.Palette
 import com.tvbox.os.ui.theme.Surface1
 import com.tvbox.os.ui.theme.Surface2
 import com.tvbox.os.ui.theme.TextMain
@@ -70,9 +72,19 @@ import com.tvbox.os.util.LanConfigServer
 import com.tvbox.os.util.Qr
 import com.tvbox.os.util.deviceName
 import com.tvbox.os.util.localIpAddress
-import kotlinx.coroutines.launch
 
-private const val DEMO_LIVE = "https://iptv-org.github.io/iptv/countries/cn.m3u"
+private const val DEMO_LIVE = "https://guovin.github.io/iptv-api/result.m3u"
+
+/** 公开演示配置：社区维护的 TVBox 接口，含多条可直接播放的 CMS 站点，仅用于验证功能链路 */
+private const val DEMO_CONFIG = "https://raw.githubusercontent.com/25175/tvyuan/master/tvbox_full.json"
+
+/**
+ * EPG 演示源。国内各站可用性差异很大（51zmt 直连、e.erw.cc、112114 在部分地区已不可达），
+ * 这里放三个实测可用的：epg.pw（覆盖最全，gzip）、老白菜聚合（多源合并）、51zmt 的 Gitee 镜像。
+ */
+private const val DEMO_EPG = "https://epg.pw/xmltv/epg_CN.xml.gz"
+private const val DEMO_EPG_ALT = "https://laobaiepg.laobaitv.net/guide.xml.gz"
+private const val DEMO_EPG_MIRROR = "https://gitee.com/taksssss/tv/raw/main/epg/51zmt.xml.gz"
 
 @Composable
 private fun Field(
@@ -126,6 +138,18 @@ fun SettingsScreen(config: AppConfig, onBack: () -> Unit, onReload: () -> Unit) 
     var showHistory by remember { mutableStateOf(Store.homeHistory) }
     var showSitesHome by remember { mutableStateOf(Store.homeSites) }
     var autoUpdate by remember { mutableStateOf(Store.autoUpdate) }
+    var themeMode by remember { mutableStateOf(Store.theme) }
+    var dnsMode by remember { mutableStateOf(Store.dnsMode) }
+    var dnsCustom by remember { mutableStateOf(Store.dnsCustom) }
+    var incognito by remember { mutableStateOf(Store.incognito) }
+    var epgOffset by remember { mutableStateOf(Store.epgOffsetMin) }
+    var epgAuto by remember { mutableStateOf(Store.epgAutoRefresh) }
+    var kernel by remember { mutableStateOf(Store.playerKernel) }
+    var tmdbEnabled by remember { mutableStateOf(Store.tmdbEnabled) }
+    var tmdbBearer by remember { mutableStateOf(Store.tmdbBearerOverride) }
+    var lang by remember { mutableStateOf(Store.language) }
+    var graphicSubs by remember { mutableStateOf(Store.graphicSubs) }
+    var multiMax by remember { mutableStateOf(Store.multiViewMax) }
     var cacheText by remember { mutableStateOf("占用计算中…") }
     val ctx = LocalContext.current
     var crashText by remember { mutableStateOf(Crash.read(ctx)) }
@@ -172,9 +196,25 @@ fun SettingsScreen(config: AppConfig, onBack: () -> Unit, onReload: () -> Unit) 
                         if (err == null) { say("已从剪贴板导入"); onReload() } else say(err, false)
                     }
                 }
+                Row(Modifier.padding(top = 8.dp)) {
+                    TextButtonSmall("载入公开演示源") {
+                        if (busy) return@TextButtonSmall
+                        scope.launch {
+                            busy = true
+                            val ok = Repo.loadFromUrl(DEMO_CONFIG)
+                            busy = false
+                            if (ok) {
+                                url = DEMO_CONFIG
+                                say("演示源已加载：${Repo.config?.playableSites?.size ?: 0} 个站点")
+                                onReload()
+                            } else say(Repo.error ?: "演示源加载失败（检查网络）", false)
+                        }
+                    }
+                }
                 Hint(
                     "当前：${config.playableSites.size} 个站点 · ${config.lives.size} 个直播源" +
-                        if (config.unsupportedCount > 0) " · ${config.unsupportedCount} 个 JS 站点不支持" else ""
+                        (if (config.unsupportedCount > 0) " · ${config.unsupportedCount} 个 JS 站点不支持" else "") +
+                        "\n「公开演示源」来自社区配置，仅供功能测试，内容由源提供方负责。"
                 )
             }
 
@@ -195,11 +235,11 @@ fun SettingsScreen(config: AppConfig, onBack: () -> Unit, onReload: () -> Unit) 
                         } else {
                             extraLive = listOf(extraLive.trim(), DEMO_LIVE).filter { it.isNotBlank() }.joinToString("\n")
                             Store.extraLive = extraLive
-                            say("已添加 iptv-org 公开直播源")
+                            say("已添加公开演示直播源")
                         }
                     }
                 }
-                Hint("演示源为 iptv-org 开源频道列表，仅用于验证播放链路。")
+                Hint("演示源为开源频道列表（guovin/iptv-api），仅用于验证播放链路。")
             }
 
             Panel("节目单（EPG）") {
@@ -213,7 +253,14 @@ fun SettingsScreen(config: AppConfig, onBack: () -> Unit, onReload: () -> Unit) 
                         }
                     }
                 }
-                Hint("直播页「节目单」按今明两天、频道 × 时间轴展示，带当前时间线。")
+                Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    TextButtonSmall("epg.pw（推荐）") { epg = DEMO_EPG }
+                    TextButtonSmall("老白菜聚合") { epg = DEMO_EPG_ALT }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    TextButtonSmall("51zmt 镜像") { epg = DEMO_EPG_MIRROR }
+                }
+                Hint("直播页「节目单」按今明两天、频道 × 时间轴展示，带当前时间线。支持 .xml 与 .gz 压缩包。")
             }
 
             Panel("网络") {
@@ -252,6 +299,139 @@ fun SettingsScreen(config: AppConfig, onBack: () -> Unit, onReload: () -> Unit) 
                 Hint("上次成功更新：" + if (Store.configAt > 0)
                     java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.US).format(java.util.Date(Store.configAt))
                 else "从未")
+            }
+
+            Panel("外观主题") {
+                Text("界面配色", color = TextSub, fontSize = 11.sp)
+                Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Pill("深色", themeMode == 0) {
+                        themeMode = 0; Store.theme = 0; Palette.applyTheme(0)
+                    }
+                    Pill("浅色", themeMode == 1) {
+                        themeMode = 1; Store.theme = 1; Palette.applyTheme(1)
+                    }
+                    Pill("跟随系统", themeMode == 2) {
+                        themeMode = 2; Store.theme = 2; Palette.applyTheme(2)
+                    }
+                }
+                Hint("切换后立即生效，重启后保留你的选择。")
+            }
+
+            Panel("语言 / Language") {
+                Text("界面语言", color = TextSub, fontSize = 11.sp)
+                Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Pill("跟随系统", lang == 0) { lang = 0; com.tvbox.os.util.L10n.setLanguage(0); say("已切换语言") }
+                    Pill("简体中文", lang == 1) { lang = 1; com.tvbox.os.util.L10n.setLanguage(1); say("已切换语言") }
+                    Pill("English", lang == 2) { lang = 2; com.tvbox.os.util.L10n.setLanguage(2); say("Language switched") }
+                    Pill("العربية", lang == 3) { lang = 3; com.tvbox.os.util.L10n.setLanguage(3); say("تم تبديل اللغة") }
+                }
+                Hint("阿拉伯语会从右向左排列布局；导航与常用文案已本地化，其余文案逐步翻译。")
+            }
+
+            Panel("字幕与图形字幕") {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("图形字幕优先（PGS / VobSub）", color = TextMain, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                    Pill(if (graphicSubs) "已开启" else "已关闭", graphicSubs) {
+                        graphicSubs = !graphicSubs; Store.graphicSubs = graphicSubs
+                    }
+                }
+                Hint("开启后 mpv 内核自动加载内封 PGS / VobSub / DVD 图形字幕；播放页「字幕」按钮可手动切换轨道。需先用 mpv 内核。")
+            }
+
+            Panel("多画面") {
+                Text("同时播放的路数", color = TextSub, fontSize = 11.sp)
+                Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Pill("2 路", multiMax == 2) { multiMax = 2; Store.multiViewMax = 2 }
+                    Pill("3 路", multiMax == 3) { multiMax = 3; Store.multiViewMax = 3 }
+                    Pill("4 路", multiMax == 4) { multiMax = 4; Store.multiViewMax = 4 }
+                }
+                Hint("直播页点「多画面」同屏看多个频道、点击某路切换声音。路数越多越吃带宽与解码，弱网可调低。")
+            }
+
+            Panel("DNS / DoH") {
+                Text("DNS 模式（重启应用生效）", color = TextSub, fontSize = 11.sp)
+                Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Pill("系统", dnsMode == 0) { dnsMode = 0; Store.dnsMode = 0 }
+                    Pill("Google", dnsMode == 1) { dnsMode = 1; Store.dnsMode = 1 }
+                    Pill("Cloudflare", dnsMode == 2) { dnsMode = 2; Store.dnsMode = 2 }
+                    Pill("Quad9", dnsMode == 3) { dnsMode = 3; Store.dnsMode = 3 }
+                }
+                Field(
+                    dnsCustom, { dnsCustom = it.trim() },
+                    "自定义 DoH 地址（选填，留空用预设）",
+                    singleLine = true, textSize = 12
+                )
+                Row(Modifier.padding(top = 8.dp)) {
+                    TextButtonSmall("保存 DNS 设置") {
+                        Store.dnsCustom = dnsCustom
+                        say("DNS 已保存，重启应用后生效")
+                    }
+                }
+                Hint("部分运营商会劫持 DNS 导致接口/直播源解析失败；DoH 走 HTTPS 查询可绕过劫持。")
+            }
+
+            Panel("节目单（EPG）高级") {
+                Text("时区偏移（分钟）", color = TextSub, fontSize = 11.sp)
+                Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Pill("0（UTC）", epgOffset == 0) { epgOffset = 0; Store.epgOffsetMin = 0 }
+                    Pill("+480（北京）", epgOffset == 480) { epgOffset = 480; Store.epgOffsetMin = 480 }
+                    Pill("+540（东京）", epgOffset == 540) { epgOffset = 540; Store.epgOffsetMin = 540 }
+                }
+                Row(Modifier.padding(top = 10.dp)) {
+                    Pill("自动刷新节目单", epgAuto) {
+                        epgAuto = !epgAuto; Store.epgAutoRefresh = epgAuto
+                    }
+                }
+                Hint(Store.epgFetchedAt.let { t ->
+                    if (t > 0) "上次拉取：" + java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.US).format(java.util.Date(t))
+                    else "尚未拉取节目单"
+                } + "。XMLTV 时间通常按 UTC 标注，选 +480 可对齐北京时间。")
+            }
+
+            Panel("播放体验") {
+                Text("播放器内核", color = TextMain, fontSize = 12.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Pill("ExoPlayer（硬解优先）", kernel == 0) {
+                        kernel = 0; Store.playerKernel = 0
+                    }
+                    Pill("mpv（软解）", kernel == 1) {
+                        if (Store.mpvAvailable) { kernel = 1; Store.playerKernel = 1 }
+                        else say("mpv 需要 Android 8.0 及以上", false)
+                    }
+                }
+                Hint(
+                    if (Store.mpvAvailable)
+                        "mpv 软解兼容更多格式（H.265 10bit / AV1），播放页也可随时切换；默认 ExoPlayer 更省电。"
+                    else "当前系统版本低于 Android 8.0，mpv 不可用，已自动使用 ExoPlayer。"
+                )
+            }
+
+            Panel("TMDB 元数据") {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("详情页展示影片资料", color = TextMain, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                    Pill(if (tmdbEnabled) "已开启" else "已关闭", tmdbEnabled) {
+                        tmdbEnabled = !tmdbEnabled; Store.tmdbEnabled = tmdbEnabled
+                    }
+                }
+                Hint("自动补全海报、评分、类型与简介；无网络或 TMDB 不可用时静默跳过，不影响播放。")
+                Spacer(Modifier.height(8.dp))
+                Field(tmdbBearer, { tmdbBearer = it.trim() }, "Bearer Token（可选，留空用内置令牌）")
+                Row(Modifier.padding(top = 8.dp)) {
+                    TextButtonSmall("保存令牌") { Store.tmdbBearerOverride = tmdbBearer; say("TMDB 令牌已保存到本机") }
+                    Spacer(Modifier.width(8.dp))
+                    TextButtonSmall("清除") { tmdbBearer = ""; Store.tmdbBearerOverride = ""; say("已清除，改用内置令牌") }
+                }
+                Hint("令牌仅保存在本设备，不会上传；源码提交到 GitHub 时不包含任何密钥。")
+            }
+
+            Panel("隐私") {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("无痕模式", color = TextMain, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                    Pill(if (incognito) "已开启" else "已关闭", incognito) {
+                        incognito = !incognito; Store.incognito = incognito
+                    }
+                }
+                Hint("无痕模式下不写入观看历史、收藏与搜索记录；已存在的数据不会被删除。")
             }
 
             Panel("站点管理") {
@@ -427,26 +607,77 @@ fun SettingsScreen(config: AppConfig, onBack: () -> Unit, onReload: () -> Unit) 
 @Composable
 private fun SitesDialog(config: AppConfig, onDismiss: () -> Unit) {
     var tick by remember { mutableStateOf(0) }
+    var testing by remember { mutableStateOf(false) }
+    var testDone by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     AlertDialog(
         onDismissRequest = onDismiss,
         confirmButton = { TextButton(onClick = onDismiss) { Text("关闭") } },
         title = { Text("站点管理", color = TextMain) },
         text = {
             Column(Modifier.heightIn(max = 430.dp).verticalScroll(rememberScrollState())) {
-                config.playableSites.forEach { site ->
+                Row(
+                    Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButtonSmall(if (testing) "测速中…" else "测速全部站点") {
+                        if (testing) return@TextButtonSmall
+                        testing = true
+                        scope.launch {
+                            val sites = config.playableSites
+                            // 并发测速：同时发起，取响应耗时，超时算失败
+                            val jobs = sites.map { s ->
+                                async(Dispatchers.IO) {
+                                    val t0 = System.currentTimeMillis()
+                                    val ok = kotlinx.coroutines.withTimeoutOrNull(6000) {
+                                        runCatching { com.tvbox.os.data.CmsApi.categories(s) }.isSuccess
+                                    } ?: false
+                                    val ms = System.currentTimeMillis() - t0
+                                    if (ok) Store.setSiteLatency(s.key, ms)
+                                    else Store.setSiteLatency(s.key, -1)
+                                }
+                            }
+                            jobs.forEach { it.join() }
+                            testing = false
+                            testDone = true
+                            tick += 1
+                        }
+                    }
+                    if (testDone) Text("测速完成，按延迟排序", color = Accent, fontSize = 11.sp)
+                }
+                val latencies = remember(tick) { Store.siteLatency() }
+                val sorted = remember(tick) {
+                    config.playableSites.sortedWith(
+                        compareBy<com.tvbox.os.data.Site> { s ->
+                            val ms = latencies[s.key]?.toLongOrNull() ?: Long.MAX_VALUE
+                            if (ms < 0) Long.MAX_VALUE else ms
+                        }.thenBy { it.name }
+                    )
+                }
+                sorted.forEach { site ->
                     val pinned = remember(tick, site.key) { site.key in Store.pinnedSites() }
                     val hidden = remember(tick, site.key) { Store.isSiteHidden(site.key) }
+                    val latency = latencies[site.key]?.toLongOrNull()
                     Row(
                         Modifier.fillMaxWidth().padding(vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            site.name,
-                            color = if (hidden) TextSub else TextMain,
-                            fontSize = 12.sp,
-                            maxLines = 1,
-                            modifier = Modifier.weight(1f)
-                        )
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                site.name,
+                                color = if (hidden) TextSub else TextMain,
+                                fontSize = 12.sp,
+                                maxLines = 1
+                            )
+                            if (latency != null) {
+                                Text(
+                                    if (latency < 0) "超时/失败" else "响应 $latency ms",
+                                    color = if (latency in 0..1500) Accent else TextSub,
+                                    fontSize = 10.sp
+                                )
+                            }
+                        }
                         TextButtonSmall(if (pinned) "取消置顶" else "置顶") {
                             Store.togglePinSite(site.key)
                             tick += 1
@@ -553,6 +784,18 @@ fun OnboardingScreen(tv: Boolean) {
                     msg = Repo.loadFromText(clip.getText()?.text.orEmpty())
                 }
             }
+            Row(Modifier.padding(top = 10.dp)) {
+                TextButtonSmall("载入公开演示源（含点播+直播，用于测试）") {
+                    if (busy) return@TextButtonSmall
+                    scope.launch {
+                        busy = true
+                        msg = null
+                        val ok = Repo.loadFromUrl(DEMO_CONFIG)
+                        busy = false
+                        if (ok) url = DEMO_CONFIG else msg = Repo.error
+                    }
+                }
+            }
 
             Text("或者先只放一个直播源", color = TextSub, fontSize = 12.sp, modifier = Modifier.padding(top = 26.dp))
             Field(liveUrl, { liveUrl = it.trim() }, "m3u / txt 直播源地址", Modifier.padding(top = 8.dp))
@@ -568,7 +811,7 @@ fun OnboardingScreen(tv: Boolean) {
                 }
                 TextButtonSmall("填入演示源") {
                     liveUrl = DEMO_LIVE
-                    msg = "已填入 iptv-org 演示直播源，点「只看直播」加载"
+                    msg = "已填入演示直播源，点「只看直播」加载"
                 }
             }
 

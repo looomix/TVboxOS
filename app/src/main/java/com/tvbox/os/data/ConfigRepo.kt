@@ -71,6 +71,15 @@ object ConfigRepo {
     }
 
     /** 只收 http(s) 且字段完整的站点，脏数据直接丢掉，避免点进去必然空屏 */
+    /**
+     * 源站名字常带测速/归属标签，例如「[113ms|vv] 影视 • 索尼[直连]」。
+     * 直接展示会把整个站点列表刷成一片方括号，这里只去掉开头连续的 [xxx] 标签。
+     */
+    internal fun cleanName(raw: String): String {
+        val stripped = raw.replace(Regex("^\\s*(\\[[^\\]]{1,24}\\]\\s*)+"), "").trim()
+        return stripped.ifBlank { raw.trim() }
+    }
+
     private fun validApi(raw: String): Boolean {
         val u = raw.trim()
         return u.startsWith("https://") || u.startsWith("http://")
@@ -83,7 +92,7 @@ object ConfigRepo {
                 val o = arr.optJSONObject(i) ?: continue
                 val key = o.optString("key").ifBlank { "site_$i" }
                 val api = o.optString("api")
-                val name = o.optString("name").ifBlank { key }
+                val name = cleanName(o.optString("name").ifBlank { key })
                 val type = o.optInt("type", 0)
                 // 只收自己能播的站点：CMS 必须给 http 地址，爬虫站交给「不支持」提示
                 if (type != 3 && !validApi(api)) continue
@@ -103,7 +112,7 @@ object ConfigRepo {
                 val o = arr.optJSONObject(i) ?: continue
                 val rawUrl = o.optString("url")
                 if (rawUrl.isBlank()) continue
-                val name = o.optString("name").ifBlank { "直播源 ${i + 1}" }
+                val name = cleanName(o.optString("name").ifBlank { "直播源 ${i + 1}" })
                 // 有些源用逗号串联多个地址
                 rawUrl.split(",").forEach { u ->
                     val trimmed = u.trim()
@@ -119,7 +128,7 @@ object ConfigRepo {
                 val u = o.optString("url")
                 if (u.isBlank()) continue
                 parses += ParseBean(
-                    name = o.optString("name").ifBlank { "解析 ${i + 1}" },
+                    name = cleanName(o.optString("name").ifBlank { "解析 ${i + 1}" }),
                     type = o.optInt("type", 1),
                     url = u
                 )

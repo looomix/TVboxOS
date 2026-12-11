@@ -60,4 +60,21 @@ class EpgTest {
         assertTrue(Epg.parse("").isEmpty())
         assertTrue(Epg.parse("<tv><programme>乱码</programme></tv>").isEmpty())
     }
+
+    @Test
+    fun `数字型 channel id 也能映射到 display-name 台名`() {
+        // epg.pw 这类源的 channel id 是数字编号，台名只在 <channel><display-name> 里
+        val xml = """
+            <tv>
+              <channel id="539631"><display-name lang="CN">CCTV-1</display-name></channel>
+              <programme start="20241208180000 +0800" stop="20241208190000 +0800" channel="539631">
+                <title>新闻联播</title>
+              </programme>
+            </tv>
+        """.trimIndent()
+        val table = Epg.parse(xml)
+        assertEquals(1, table.size)
+        assertTrue("节目应挂到台名下，而不是数字 id", table.containsKey("CCTV-1"))
+        assertEquals("新闻联播", table["CCTV-1"]?.firstOrNull()?.title)
+    }
 }

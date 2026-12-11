@@ -3,6 +3,15 @@ plugins {
     id 'org.jetbrains.kotlin.android'
 }
 
+// TMDB 凭证只从 gitignore 的 tmdb.properties 读取；文件不存在时留空，功能自动降级
+def tmdbProps = new Properties()
+def tmdbFile = rootProject.file('tmdb.properties')
+if (tmdbFile.exists()) {
+    tmdbFile.withInputStream { tmdbProps.load(it) }
+}
+def tmdbBearer = (tmdbProps.getProperty('tmdb.bearer') ?: '').trim()
+def tmdbApiKey = (tmdbProps.getProperty('tmdb.apikey') ?: '').trim()
+
 android {
     namespace 'com.tvbox.os'
     compileSdk 34
@@ -11,9 +20,11 @@ android {
         applicationId "com.tvbox.os"
         minSdk 21
         targetSdk 34
-        versionCode 18
-        versionName "1.6.9"
+        versionCode 20
+        versionName "1.7.1"
         resValue "string", "app_name", "TVbox OS"
+        buildConfigField "String", "TMDB_BEARER", "\"${tmdbBearer.replace('\\', '\\\\').replace('"', '\\"')}\""
+        buildConfigField "String", "TMDB_API_KEY", "\"${tmdbApiKey.replace('\\', '\\\\').replace('"', '\\"')}\""
     }
 
     flavorDimensions "form"
@@ -29,6 +40,12 @@ android {
             applicationIdSuffix ".mobile"
             resValue "string", "app_name", "TVbox OS"
         }
+    }
+
+    // 单元测试跑在 JVM 上：android.util.Log 等桩方法返回默认值而不是抛异常，
+    // 这样带日志的下载逻辑也能被真实覆盖到。
+    testOptions {
+        unitTests.returnDefaultValues = true
     }
 
     // 正式签名：密钥与密码只从环境变量/CI Secrets 读取，绝不写入仓库
@@ -116,6 +133,13 @@ dependencies {
     implementation 'androidx.media3:media3-session:1.3.1'
 
     implementation 'com.squareup.okhttp3:okhttp:4.12.0'
+    // DoH（DNS over HTTPS）支持，设置页可选 Google / Cloudflare / Quad9 / 自定义
+    implementation 'com.squareup.okhttp3:okhttp-dnsoverhttps:4.12.0'
+    // mpv 软解内核（0.5.1 兼容 compileSdk 34；原生库要求 API 26+，运行时做降级）
+    implementation('dev.jdtech.mpv:libmpv:0.5.1') {
+        exclude group: 'org.jetbrains.kotlin', module: 'kotlin-stdlib'
+        exclude group: 'androidx.annotation', module: 'annotation'
+    }
     implementation 'io.coil-kt:coil-compose:2.6.0'
     implementation 'com.google.zxing:core:3.5.3'
     implementation 'org.nanohttpd:nanohttpd:2.3.1'

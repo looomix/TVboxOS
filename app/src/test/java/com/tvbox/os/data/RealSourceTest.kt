@@ -15,11 +15,11 @@ class RealSourceTest {
     private val net = Net { "Mozilla/5.0 (Linux; Android 12) TVboxOS/1.0" }
 
     @Test
-    fun `iptv-org 公开直播源可解析且可播放`() = runBlocking {
+    fun `公开演示直播源（guovin iptv-api）可解析且可播放`() = runBlocking {
         assumeTrue("未设置 TVBOX_REAL=1，跳过真实源测试", System.getenv("TVBOX_REAL") == "1")
-        val text = net.get("https://iptv-org.github.io/iptv/countries/cn.m3u", timeoutSec = 90)
+        val text = net.get("https://guovin.github.io/iptv-api/result.m3u", timeoutSec = 90)
         val list = LiveApi.parseM3u(text, "iptv-org-cn")
-        println("iptv-org 中国频道：${list.size} 个，分组 ${list.map { it.group }.distinct().size} 个")
+        println("guovin 频道：${list.size} 个，分组 ${list.map { it.group }.distinct().size} 个")
         assertTrue("解析到的频道太少：${list.size}", list.size >= 20)
         assertTrue(list.all { it.url.startsWith("http") || it.url.startsWith("rtmp") })
 

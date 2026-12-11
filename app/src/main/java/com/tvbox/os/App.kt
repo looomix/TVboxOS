@@ -8,9 +8,11 @@ import coil.ImageLoaderFactory
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
 import com.tvbox.os.data.Repo
+import com.tvbox.os.data.Downloads
 import com.tvbox.os.data.Store
 import com.tvbox.os.util.Crash
 import com.tvbox.os.util.Perf
+import com.tvbox.os.ui.theme.Palette
 
 class App : Application(), ImageLoaderFactory {
     override fun onCreate() {
@@ -20,7 +22,10 @@ class App : Application(), ImageLoaderFactory {
         val am = getSystemService(ACTIVITY_SERVICE) as ActivityManager
         Perf.reduceMotion = am.isLowRamDevice
         Store.init(this)
+        Downloads.init(this)
         Repo.init()
+        Palette.initFromStore()
+        com.tvbox.os.util.L10n.init(this)
     }
 
     /** 海报图限制内存占比，避免大列表滚动时 OOM */

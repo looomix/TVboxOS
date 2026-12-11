@@ -13,17 +13,51 @@ class LanConfigServer(private val port: Int = 8899) : NanoHTTPD(port) {
     var onSubmit: ((String) -> Unit)? = null
     var current: () -> String = { "" }
 
-    /** 一次性会话 token，会话过期后页面失效 */
-    val token: String = UUID.randomUUID().toString().replace("-", "").take(12)
+    /** 一次性会话 token：从 12 位提升到 24 位，显著提高暴力猜测成本 */
+    val token: String = UUID.randomUUID().toString().replace("-", "") +
+        UUID.randomUUID().toString().replace("-", "").take(8)
     private val startedAt = System.currentTimeMillis()
+
+    /** 失败计数：连续 token 校验失败达到阈值后临时封禁该来源，防暴力枚举 */
+    private val failCounts = java.util.concurrent.ConcurrentHashMap<String, Int>()
+    private val blockedUntil = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
     /** 二维码应指向的地址（带 token）；端口用实际监听端口 */
     fun urlFor(ip: String, actualPort: Int): String = "http://$ip:$actualPort/?t=$token"
 
     private fun expired(): Boolean = System.currentTimeMillis() - startedAt > SESSION_MS
 
-    private fun valid(session: IHTTPSession): Boolean =
-        !expired() && session.parameters["t"]?.firstOrNull() == token
+    /** 来源 IP（取 X-Forwarded-For 首段或远程地址），仅用于失败限速 */
+    private fun clientIp(session: IHTTPSession): String =
+        session.headers["x-forwarded-for"]?.split(",")?.firstOrNull()?.trim()
+            ?: session.remoteIpAddress ?: "unknown"
+
+    private fun rateLimited(ip: String): Boolean {
+        val until = blockedUntil[ip] ?: 0L
+        if (until > System.currentTimeMillis()) return true
+        if (until > 0L && until <= System.currentTimeMillis()) {
+            // 封禁结束，清零重新计数
+            blockedUntil.remove(ip)
+            failCounts.remove(ip)
+        }
+        return false
+    }
+
+    private fun noteFailure(ip: String) {
+        val n = (failCounts[ip] ?: 0) + 1
+        failCounts[ip] = n
+        // 10 次失败后封禁 60 秒
+        if (n >= 10) blockedUntil[ip] = System.currentTimeMillis() + 60_000L
+    }
+
+    private fun valid(session: IHTTPSession): Boolean {
+        if (expired()) return false
+        val ip = clientIp(session)
+        if (rateLimited(ip)) return false
+        val ok = session.parameters["t"]?.firstOrNull() == token
+        if (!ok) noteFailure(ip) else failCounts.remove(ip)
+        return ok
+    }
 
     override fun serve(session: IHTTPSession): Response {
         val uri = session.uri ?: "/"

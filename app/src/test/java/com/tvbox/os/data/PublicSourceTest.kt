@@ -1,6 +1,8 @@
 package com.tvbox.os.data
 
 import kotlinx.coroutines.runBlocking
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -33,7 +35,7 @@ class PublicSourceTest {
     fun `单仓配置可解析出大量站点`() = runBlocking {
         realOnly()
         val started = System.currentTimeMillis()
-        val cfg = ConfigRepo.load("https://raw.githubusercontent.com/qist/tvbox/master/jsm.json", 20, net)
+        val cfg = ConfigRepo.load("https://raw.githubusercontent.com/25175/tvyuan/master/tvbox_full.json", 20, net)
         val cost = System.currentTimeMillis() - started
         println("单仓：站点 ${cfg.sites.size}（可播放 ${cfg.playableSites.size}，不支持 ${cfg.unsupportedCount}），" +
             "直播 ${cfg.lives.size}，耗时 ${cost}ms")
@@ -53,15 +55,34 @@ class PublicSourceTest {
 
     @Test
     fun `多仓配置并行合并`() = runBlocking {
-        realOnly()
-        val started = System.currentTimeMillis()
-        val cfg = ConfigRepo.load("https://jihulab.com/duomv/apps/-/raw/main/duo.json", 25, net)
-        val cost = System.currentTimeMillis() - started
-        println("多仓：站点 ${cfg.sites.size}，直播 ${cfg.lives.size}，解析 ${cfg.parses.size}，耗时 ${cost}ms")
-        assertTrue("多仓合并后站点太少：${cfg.sites.size}", cfg.sites.size >= 20)
-        println("多仓中可播放站点：${cfg.playableSites.size}，说明该公共多仓以 JS 站为主")
-        assertEquals("站点 key 不应重复", cfg.sites.size, cfg.sites.distinctBy { it.key }.size)
-        assertTrue("多仓应能并行拉完，实际 ${cost}ms", cost < 25_000)
+        // 用本地 MockWebServer 复现「主仓 urls[] 指向多个子仓」的结构，确定性验证并行合并逻辑，
+        // 不依赖任何外部域名（jihulab.com 已长期 DNS 失败，用它做断言不可靠）。
+        val server = MockWebServer()
+        server.start()
+        try {
+            val base = server.url("/").toString().trimEnd('/')
+            val subA = """{"sites":[{"key":"a1","name":"A1","type":1,"api":"http://a.com/api"},{"key":"dup","name":"子仓A重名","type":1,"api":"http://a.com/dup"}],"lives":[{"name":"CCTV","url":"http://a.com/live.m3u8"}],"parses":[{"name":"PA","url":"http://a.com/p"}]}"""
+            val subB = """{"sites":[{"key":"b1","name":"B1","type":1,"api":"http://b.com/api"},{"key":"dup","name":"子仓B重名","type":1,"api":"http://b.com/dup"}],"lives":[{"name":"卫视","url":"http://b.com/live.m3u8"}],"parses":[{"name":"PB","url":"http://b.com/p"}]}"""
+            val root = """{"urls":[{"url":"$base/subA","name":"子仓A"},{"url":"$base/subB","name":"子仓B"}]}"""
+            // 入队顺序：主仓、子仓A、子仓B
+            server.enqueue(MockResponse().setBody(root))
+            server.enqueue(MockResponse().setBody(subA))
+            server.enqueue(MockResponse().setBody(subB))
+
+            val started = System.currentTimeMillis()
+            val cfg = ConfigRepo.load(server.url("/root").toString(), 20, net)
+            val cost = System.currentTimeMillis() - started
+
+            println("多仓：站点 ${cfg.sites.size}，直播 ${cfg.lives.size}，解析 ${cfg.parses.size}，耗时 ${cost}ms")
+            assertTrue("应合并出两个子仓的站点：${cfg.sites.size}", cfg.sites.size >= 2)
+            assertTrue("应合并两个子仓的直播源", cfg.lives.size == 2)
+            assertTrue("应合并两个子仓的解析接口", cfg.parses.size == 2)
+            assertEquals("重复 key 应去重为 1 个", 1, cfg.sites.count { it.key == "dup" })
+            assertEquals("站点 key 不应重复", cfg.sites.size, cfg.sites.distinctBy { it.key }.size)
+            assertTrue("本地多仓应很快完成，实际 ${cost}ms", cost < 10_000)
+        } finally {
+            server.shutdown()
+        }
     }
 
     @Test
@@ -109,7 +130,7 @@ class PublicSourceTest {
     @Test
     fun `m3u 直播源解析`() = runBlocking {
         realOnly()
-        val text = net.get("https://iptv-org.github.io/iptv/countries/cn.m3u", timeoutSec = 60)
+        val text = net.get("https://guovin.github.io/iptv-api/result.m3u", timeoutSec = 60)
         val list = LiveApi.parseM3u(text, "iptv-org-cn")
         println("m3u：频道 ${list.size}，分组 ${list.map { it.group }.distinct().size}")
         assertTrue("频道太少：${list.size}", list.size >= 20)

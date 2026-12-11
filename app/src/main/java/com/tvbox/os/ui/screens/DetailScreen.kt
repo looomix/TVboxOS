@@ -43,13 +43,18 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import android.widget.Toast
+import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import coil.compose.AsyncImage
 import com.tvbox.os.data.CmsApi
+import com.tvbox.os.data.Downloads
 import com.tvbox.os.data.Episode
+import com.tvbox.os.data.PlayLine
 import com.tvbox.os.data.Site
 import com.tvbox.os.data.Store
+import com.tvbox.os.data.Tmdb
 import com.tvbox.os.data.VodDetail
 import com.tvbox.os.ui.EmptyBox
 import com.tvbox.os.ui.LoadingBox
@@ -60,6 +65,9 @@ import com.tvbox.os.ui.theme.Surface1
 import com.tvbox.os.ui.theme.Surface2
 import com.tvbox.os.ui.theme.TextMain
 import com.tvbox.os.ui.theme.TextSub
+
+/** 单次「缓存本片」最多入队的集数，防止上千集的长剧一次堆爆下载队列 */
+private const val CACHE_BATCH = 30
 
 @Composable
 private fun DetailHero(d: VodDetail, tv: Boolean, onBack: () -> Unit) {
@@ -220,6 +228,7 @@ fun DetailScreen(
     var continueEp by remember { mutableStateOf(-1) }
     var reversed by remember { mutableStateOf(false) }
     var epPage by remember { mutableStateOf(0) }
+    var tmdb by remember { mutableStateOf<Tmdb.Meta?>(null) }
 
     LaunchedEffect(site?.key, vodId) {
         if (site == null) {
@@ -255,6 +264,48 @@ fun DetailScreen(
         loading = false
     }
 
+    // 把当前线路的集数加入离线下载队列（#13）
+    // 一部长剧可能有上千集，一次性全入队会瞬间堆出上千个任务、把存储和列表都拖垮，
+    // 因此单次最多入队 CAP 集，并明确告知用户实际加入了几集，避免「点了没反应」的误解。
+    val ctx = LocalContext.current
+    fun cacheLine(name: String, line: PlayLine?) {
+        if (line == null || site == null) return
+        val all = line.episodes.filter { it.url.isNotBlank() }
+        if (all.isEmpty()) {
+            Toast.makeText(ctx, "这条线路没有可缓存的集数", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val picked = all.take(CACHE_BATCH)
+        val items = picked.map { ep ->
+            Downloads.Task(
+                id = Downloads.taskId(site.key, vodId, ep.name),
+                title = name,
+                epName = ep.name,
+                rawUrl = ep.url,
+                fileName = Downloads.fileNameFor(name, ep.name, ep.url)
+            )
+        }
+        Downloads.enqueue(items)
+        val msg = if (all.size > picked.size) {
+            "已加入前 ${picked.size} 集（本线路共 ${all.size} 集），可在下载页查看进度"
+        } else {
+            "已加入 ${picked.size} 集到下载队列"
+        }
+        Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show()
+    }
+
+    // TMDB 元数据：先读缓存秒开，再后台联网刷新；失败静默，不影响详情主体
+    LaunchedEffect(site?.key, vodId, detail?.vod?.name) {
+        val d = detail ?: return@LaunchedEffect
+        val key = "${site?.key}|$vodId"
+        val cached = withContext(Dispatchers.IO) { Tmdb.cached(key) }
+        if (cached != null) tmdb = cached
+        if (Tmdb.configured() && Store.tmdbEnabled && cached?.isFresh != true) {
+            val fresh = Tmdb.lookup(d.vod.name, d.vod.year, key)
+            if (fresh != null && fresh.hasValue) tmdb = fresh
+        }
+    }
+
     when {
         loading -> Box(Modifier.fillMaxSize()) { LoadingBox() }
         detail == null -> Column(Modifier.fillMaxSize()) {
@@ -281,6 +332,10 @@ fun DetailScreen(
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 26.dp)) {
                 item { DetailHero(d, tv, onBack) }
 
+                if (tmdb != null && tmdb!!.hasValue) {
+                    item { TmdbCard(tmdb!!, tv) }
+                }
+
                 item {
                     Row(
                         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
@@ -297,8 +352,12 @@ fun DetailScreen(
                         }
                         ActionButton(
                             if (favorite) "★ 已收藏" else "☆ 收藏",
-                            false, Modifier.width(if (tv) 130.dp else 108.dp)
+                            false, Modifier.width(if (tv) 118.dp else 92.dp)
                         ) { favorite = Store.toggleFavorite(d.vod) }
+                        ActionButton(
+                            "⬇ 缓存本片",
+                            false, Modifier.width(if (tv) 130.dp else 104.dp)
+                        ) { cacheLine(d.vod.name, playLines.getOrNull(lineIndex)) }
                     }
                 }
 
@@ -314,6 +373,26 @@ fun DetailScreen(
                             listOf("在追", "看完", "弃剧").forEach { g ->
                                 Pill(g, current == g) {
                                     Store.setFavGroup(site.key, d.vod.id, if (current == g) "" else g)
+                                    groupTick += 1
+                                }
+                            }
+                        }
+                    }
+                    item {
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 2.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("更新日", color = TextSub, fontSize = 11.sp)
+                            val curDay = remember(groupTick) {
+                                Store.followDays()["${site.key}|${d.vod.id}"]?.toIntOrNull() ?: 0
+                            }
+                            val days = listOf("不限", "一", "二", "三", "四", "五", "六", "日")
+                            days.forEachIndexed { idx, label ->
+                                Pill(label, curDay == idx) {
+                                    if (idx == 0) Store.clearFollowDay(site.key, d.vod.id)
+                                    else Store.setFollowDay(site.key, d.vod.id, idx)
                                     groupTick += 1
                                 }
                             }
@@ -421,6 +500,75 @@ fun DetailScreen(
                 } else {
                     item { EmptyBox("这个视频没有播放地址（可能是 JS 爬虫站点）") }
                 }
+            }
+        }
+    }
+}
+
+/** TMDB 元数据卡：海报 + 评分 + 类型 + 简介。只读展示，TMDB 不可用时不出现。 */
+@Composable
+private fun TmdbCard(m: Tmdb.Meta, tv: Boolean) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 6.dp)
+            .background(Surface1, RoundedCornerShape(12.dp))
+            .padding(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        if (m.poster.isNotBlank()) {
+            AsyncImage(
+                model = m.poster,
+                contentDescription = "TMDB 海报",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .width(if (tv) 92.dp else 76.dp)
+                    .height(if (tv) 138.dp else 114.dp)
+                    .clip(RoundedCornerShape(8.dp))
+            )
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    "TMDB 资料",
+                    color = Brand,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                if (m.rating > 0) {
+                    Text("★ ${m.ratingText}", color = Color(0xFFFFC107), fontSize = 12.sp)
+                }
+                if (m.year.isNotBlank()) {
+                    Text(m.year, color = TextSub, fontSize = 11.sp)
+                }
+            }
+            Text(
+                m.title.ifBlank { m.originalTitle },
+                color = TextMain,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (m.genres.isNotEmpty()) {
+                Text(
+                    m.genres.take(4).joinToString(" · "),
+                    color = TextSub,
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            val overview = m.overview.replace("\r", "").trim()
+            if (overview.isNotBlank()) {
+                Text(
+                    overview,
+                    color = TextSub,
+                    fontSize = 11.sp,
+                    lineHeight = 17.sp,
+                    maxLines = if (tv) 4 else 3,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
     }

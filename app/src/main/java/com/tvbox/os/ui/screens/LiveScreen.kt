@@ -5,6 +5,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.Box
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -117,19 +119,17 @@ fun LiveScreen(config: AppConfig, tv: Boolean, onSettings: () -> Unit) {
         loading = false
         val epg = Store.epgUrl
         if (epg.isNotBlank()) {
-            val ok = runCatching { Epg.load(epg) }.getOrDefault(false)
+            // 自动刷新：仅在开启且上次拉取超过 12 小时（或未拉取）时重新联网，否则用缓存
+            val stale = System.currentTimeMillis() - Store.epgFetchedAt > 12 * 3600_000L
+            val force = Store.epgAutoRefresh && stale
+            val ok = runCatching { Epg.load(epg, force) }.getOrDefault(false)
             if (ok) epgReady = true
         }
     }
 
     // 直播页与节目单共用的播放入口
     val play: (LiveChannel) -> Unit = { ch ->
-        ctx.startActivity(Intent(ctx, PlayerActivity::class.java).apply {
-            putExtra("mode", "live")
-            putExtra("sourceUrl", source?.url.orEmpty())
-            putExtra("channelUrl", ch.url)
-            putExtra("title", ch.name)
-        })
+        com.tvbox.os.util.PlayerLaunch.live(ctx, source?.url.orEmpty(), ch.url, ch.name)
     }
 
     val favorites = remember(favVersion) { Store.liveFavorites() }
@@ -158,32 +158,50 @@ fun LiveScreen(config: AppConfig, tv: Boolean, onSettings: () -> Unit) {
         PageTitle(
             "电视直播",
             "共 ${channels.size} 个频道 · ${sources.size} 个源" + if (epgReady) " · 已加载节目单" else ""
+        )
+        // 操作按钮单独一行、可横向滚动：手机上 4 个按钮挤在标题右侧会溢出/压缩标题
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButtonSmall("节目单") { guideOpen = true }
-                Spacer(Modifier.width(8.dp))
-                TextButtonSmall(if (testing) "测速中" else "测速") {
-                    if (testing) return@TextButtonSmall
-                    testing = true
-                    scope.launch {
-                        // 200 个频道并发探测，用信号量压住并发数；原来的分批串行要等到 30 秒以上
-                        val pairs = withContext(Dispatchers.IO) {
-                            val sem = Semaphore(MEASURE_CONCURRENCY)
-                            coroutineScope {
-                                channels.take(200).map { ch ->
-                                    async {
-                                        sem.withPermit { ch.url to Repo.net.probe(ch.url, MEASURE_TIMEOUT_MS) }
-                                    }
-                                }.awaitAll()
-                            }
+            TextButtonSmall("节目单") { guideOpen = true }
+            TextButtonSmall(if (testing) "测速中…" else "测速") {
+                if (testing) return@TextButtonSmall
+                testing = true
+                scope.launch {
+                    // 200 个频道并发探测，用信号量压住并发数；原来的分批串行要等到 30 秒以上
+                    val pairs = withContext(Dispatchers.IO) {
+                        val sem = Semaphore(MEASURE_CONCURRENCY)
+                        coroutineScope {
+                            channels.take(200).map { ch ->
+                                async {
+                                    sem.withPermit { ch.url to Repo.net.probe(ch.url, MEASURE_TIMEOUT_MS) }
+                                }
+                            }.awaitAll()
                         }
-                        latency = latency + pairs.toMap()
-                        testing = false
                     }
+                    latency = latency + pairs.toMap()
+                    testing = false
                 }
-                Spacer(Modifier.width(8.dp))
-                TextButtonSmall("设置", onSettings)
             }
+            TextButtonSmall("多画面") {
+                // 把当前筛选后的频道交给多画面页，最多 4 路（#20）
+                val picked = shown.take(Store.multiViewMax.coerceIn(2, 4))
+                if (picked.size < 2) {
+                    android.widget.Toast.makeText(ctx, "至少要有 2 个频道才能多画面", android.widget.Toast.LENGTH_SHORT).show()
+                } else {
+                    com.tvbox.os.util.PlayerLaunch.multiview(
+                        ctx,
+                        MultiViewActivity.toJson(picked.map { MultiViewActivity.Channel(it.name, it.url) }),
+                        sources.getOrNull(selectedSource)?.name.orEmpty()
+                    )
+                }
+            }
+            TextButtonSmall("设置", onSettings)
         }
 
         if (sources.size > 1) {

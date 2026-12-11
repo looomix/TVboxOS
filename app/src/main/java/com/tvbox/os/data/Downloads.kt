@@ -1,0 +1,435 @@
+package com.tvbox.os.data
+
+import android.content.Context
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
+
+/**
+ * 离线下载管理器（#13）。
+ *
+ * - 剧集批量入队、限并发下载，支持断点续传（HTTP Range）。
+ * - 暂停 / 继续 / 重试 / 删除，进度通过 StateFlow 暴露给 Compose。
+ * - 任务列表持久化到 files/data/downloads.json；进程被杀后再启动，未完成的标记为暂停，可手动续传。
+ * - 下载目录在 files/downloads，不写外部存储，无需运行时权限。
+ *
+ * 线程安全：下载协程（IO）与 UI 线程会同时读写任务表，所有对 [internal] 与持久化文件的访问
+ * 统一走 [lock] 互斥，避免 ConcurrentModificationException 与进度/状态互相覆盖。
+ */
+object Downloads {
+    const val QUEUED = 0
+    const val DOWNLOADING = 1
+    const val PAUSED = 2
+    const val DONE = 3
+    const val FAILED = 4
+
+    data class Task(
+        val id: String,
+        val title: String,
+        val epName: String,
+        val rawUrl: String,
+        val fileName: String,
+        val status: Int = QUEUED,
+        val bytes: Long = 0L,
+        val total: Long = 0L,
+        val error: String = ""
+    ) {
+        val localFile: File get() = dir.resolve(fileName)
+        val exists: Boolean get() = localFile.exists() && localFile.length() > 0
+    }
+
+    private lateinit var dir: File
+    private lateinit var indexFile: File
+    @Volatile private var ready = false
+
+    /** 保护 internal 及其持久化；注意持锁期间不做网络 IO */
+    private val lock = Any()
+    private val internal = mutableListOf<Task>()
+    private val _tasks = MutableStateFlow<List<Task>>(emptyList())
+    val tasks: StateFlow<List<Task>> = _tasks
+
+    private val running = ConcurrentHashMap<String, Job>()
+    private val maxConcurrent = 2
+    private val scope = CoroutineScope(
+        SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler { _, _ -> }
+    )
+    private val client = OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.SECONDS)
+        .followRedirects(true)
+        .followSslRedirects(true)
+        .build()
+
+    fun init(context: Context) {
+        if (ready) return
+        dir = File(context.filesDir, "downloads").apply { mkdirs() }
+        indexFile = File(context.filesDir, "data/downloads.json").apply { parentFile?.mkdirs() }
+        load()
+        ready = true
+    }
+
+    fun localFile(task: Task): File = dir.resolve(task.fileName)
+
+    /** 已下载完成占用的字节数 */
+    fun downloadedBytes(): Long = synchronized(lock) {
+        internal.filter { it.status == DONE }.sumOf { runCatching { it.localFile.length() }.getOrDefault(0) }
+    }
+
+    fun enqueue(items: List<Task>) {
+        ensureReady()
+        var added = false
+        synchronized(lock) {
+            for (t in items) {
+                if (t.rawUrl.isBlank()) continue
+                // 同一 id 或同一个本地文件不重复入队
+                if (internal.any { it.id == t.id || it.fileName == t.fileName }) continue
+                internal.add(0, t.copy(status = QUEUED, bytes = existingBytes(t.fileName)))
+                added = true
+            }
+            if (added) { emitLocked(); persistLocked() }
+        }
+        if (added) schedule()
+    }
+
+    fun pause(id: String) {
+        ensureReady()
+        running[id]?.cancel()
+        running.remove(id)
+        synchronized(lock) {
+            updateLocked(id) { it.copy(status = PAUSED) }
+            persistLocked()
+        }
+        schedule()
+    }
+
+    fun resume(id: String) {
+        ensureReady()
+        synchronized(lock) {
+            updateLocked(id) { it.copy(status = QUEUED, error = "") }
+            persistLocked()
+        }
+        schedule()
+    }
+
+    /** 重试：清空进度与本地残片 */
+    fun retry(id: String) {
+        ensureReady()
+        synchronized(lock) {
+            val t = internal.firstOrNull { it.id == id } ?: return
+            runCatching { localFile(t).delete() }
+            updateLocked(id) { it.copy(status = QUEUED, bytes = 0, total = 0, error = "") }
+            persistLocked()
+        }
+        schedule()
+    }
+
+    fun remove(id: String) {
+        ensureReady()
+        running[id]?.cancel()
+        running.remove(id)
+        synchronized(lock) {
+            val t = internal.firstOrNull { it.id == id }
+            if (t != null) runCatching { localFile(t).delete() }
+            internal.removeAll { it.id == id }
+            emitLocked(); persistLocked()
+        }
+        schedule()
+    }
+
+    fun clearDone() {
+        ensureReady()
+        synchronized(lock) {
+            val done = internal.filter { it.status == DONE }
+            done.forEach { runCatching { localFile(it).delete() } }
+            internal.removeAll { it.status == DONE }
+            emitLocked(); persistLocked()
+        }
+    }
+
+    /** 当前仓库里是否已有这条任务 */
+    fun contains(id: String): Boolean = synchronized(lock) {
+        ready && internal.any { it.id == id && it.status != FAILED }
+    }
+
+    private fun ensureReady() {
+        check(ready) { "Downloads 未在 App.onCreate 初始化" }
+    }
+
+    private fun existingBytes(fileName: String): Long =
+        runCatching { dir.resolve(fileName).length() }.getOrDefault(0L)
+
+    /** 统一失败出口：置 FAILED、记录人话原因，并清掉已写下的残片，避免占空间又骗人 */
+    private fun markFailed(id: String, reason: String) {
+        android.util.Log.w("Downloads", "failed id=$id reason=$reason")
+        synchronized(lock) {
+            val t = internal.firstOrNull { it.id == id } ?: return
+            runCatching { localFile(t).delete() }
+            updateLocked(id) { it.copy(status = FAILED, bytes = 0, total = 0, error = reason.take(80)) }
+            persistLocked()
+        }
+    }
+
+    /**
+     * 校验下回来的文件到底是不是媒体。
+     * 源站的错误页 / 网页 / JSON 都会以 HTTP 200 返回，不校验就会标成「已完成」，
+     * 用户点播放才发现根本放不出来——这是必须拦住的假成功。
+     * @return 不可用的原因；null 表示看起来是正常媒体
+     */
+    internal fun mediaRejectReason(file: File, contentType: String?): String? {
+        val len = runCatching { file.length() }.getOrDefault(0L)
+        if (len <= 0L) return "下到的文件是空的"
+        val ct = contentType.orEmpty().lowercase()
+        if (ct.contains("text/html") || ct.contains("application/xhtml") ||
+            ct.contains("application/json") || ct.contains("text/plain")
+        ) return "源返回的是网页/文本，不是视频（这条线路可能在站点内解析）"
+        val head = ByteArray(512)
+        val n = runCatching { file.inputStream().use { it.read(head) } }.getOrDefault(-1)
+        if (n > 0) {
+            val text = String(head, 0, n, Charsets.UTF_8).trimStart('\uFEFF', ' ', '\r', '\n', '\t')
+            if (text.startsWith("<") || text.startsWith("{") || text.startsWith("#EXTM3U"))
+                return "源返回的是网页或播放列表，不是视频（这条线路可能在站点内解析）"
+        }
+        if (len < 1024L) return "下到的文件只有 $len 字节，不是有效视频"
+        return null
+    }
+
+    /** 调用方必须已持有 [lock] */
+    private fun updateLocked(id: String, transform: (Task) -> Task) {
+        val idx = internal.indexOfFirst { it.id == id }
+        if (idx >= 0) { internal[idx] = transform(internal[idx]); emitLocked() }
+    }
+
+    /** 调用方必须已持有 [lock] */
+    private fun emitLocked() {
+        _tasks.value = internal.toList()
+    }
+
+    /** 启动尽可能多的排队任务，最多 maxConcurrent 个同时跑 */
+    private fun schedule() {
+        val active = running.values.count { it.isActive }
+        if (active >= maxConcurrent) return
+        val queued = synchronized(lock) {
+            internal.filter { it.status == QUEUED && !running.containsKey(it.id) }
+        }
+        for (t in queued) {
+            if (running.values.count { it.isActive } >= maxConcurrent) break
+            val job = scope.launch { run(t.id) }
+            running[t.id] = job
+        }
+    }
+
+    /**
+     * 跑单个任务。所有出口（成功/失败/提前返回）都必须回到这里统一收尾，
+     * 否则任务不会被移出 running、也不会补位调度，整条队列会卡在 maxConcurrent 上不动。
+     */
+    private suspend fun run(id: String) = withContext(Dispatchers.IO) {
+        try {
+            runInner(id)
+        } finally {
+            running.remove(id)
+            schedule()
+        }
+    }
+
+    private suspend fun runInner(id: String) {
+        // 在锁内取快照并立刻标记下载中，避免同一任务被重复调度
+        val snapshot = synchronized(lock) {
+            val t = internal.firstOrNull { it.id == id } ?: return@synchronized null
+            updateLocked(id) { it.copy(status = DOWNLOADING, error = "") }
+            persistLocked()
+            t
+        } ?: return
+
+        val real: String = try {
+            // 解析线路（网页/分享链 -> 真直链），失败则用原地址再试
+            Resolve.playable(snapshot.rawUrl)
+        } catch (e: Resolve.NotAStreamException) {
+            // 这条线路本身就是网页：再下下去只会得到一份 HTML，绝不能当「已完成」
+            markFailed(id, e.message ?: "这条线路是站点网页，无法离线缓存")
+            return
+        } catch (_: Throwable) {
+            snapshot.rawUrl
+        }
+        if (real.isBlank()) {
+            markFailed(id, "没有可用的下载地址")
+            return
+        }
+
+        val file = localFile(snapshot)
+
+        // HLS(m3u8) 不能当普通文件下载——那样只会拿到几十 KB 的播放列表文本。
+        // 走专用下载器：解析分片、AES 解密、合并成可播放文件。
+        try {
+            if (HlsDownloader.looksLikeHls(client, real, Store.userAgent)) {
+                android.util.Log.i("Downloads", "HLS start id=${snapshot.id} url=$real")
+                HlsDownloader.download(client, real, file, Store.userAgent) { done, total ->
+                    synchronized(lock) {
+                        updateLocked(id) { it.copy(bytes = done, total = total) }
+                    }
+                }
+                val size = runCatching { file.length() }.getOrDefault(0L)
+                val reject = mediaRejectReason(file, null)
+                if (reject != null) {
+                    markFailed(id, reject)
+                    return
+                }
+                android.util.Log.i("Downloads", "HLS done id=${snapshot.id} size=$size bytes file=${file.name}")
+                synchronized(lock) {
+                    updateLocked(id) { it.copy(status = DONE, bytes = size, total = size, error = "") }
+                    persistLocked()
+                }
+                return
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            android.util.Log.i("Downloads", "HLS paused id=${snapshot.id}")
+            synchronized(lock) {
+                updateLocked(id) { it.copy(status = PAUSED) }
+                persistLocked()
+            }
+            return
+        } catch (e: Throwable) {
+            markFailed(id, e.message?.take(60) ?: "HLS 下载失败")
+            return
+        }
+
+        var done = runCatching { file.length() }.getOrDefault(0L)
+        var total = done
+        try {
+            val reqBuilder = Request.Builder().url(real).header("User-Agent", Store.userAgent)
+            if (done > 0) reqBuilder.header("Range", "bytes=$done-")
+            val response = client.newCall(reqBuilder.build()).execute()
+            response.use { resp ->
+                if (!resp.isSuccessful && resp.code != 206) {
+                    throw java.io.IOException("HTTP ${resp.code}")
+                }
+                val body = resp.body ?: throw java.io.IOException("空响应")
+                val append = resp.code == 206 && done > 0
+                if (!append) { done = 0; runCatching { file.delete() } }
+                val contentLen = body.contentLength()
+                total = if (append && contentLen > 0) done + contentLen else contentLen.coerceAtLeast(0)
+
+                val out = FileOutputStream(file, append)
+                out.use { fos ->
+                    val input = body.byteStream()
+                    val buf = ByteArray(64 * 1024)
+                    var n: Int
+                    var lastEmit = 0L
+                    while (input.read(buf).also { n = it } != -1) {
+                        if (!kotlinx.coroutines.currentCoroutineContext().isActive) throw kotlinx.coroutines.CancellationException("paused")
+                        fos.write(buf, 0, n)
+                        done += n
+                        val now = System.currentTimeMillis()
+                        if (now - lastEmit > 250) {
+                            synchronized(lock) {
+                                updateLocked(id) { it.copy(bytes = done, total = total) }
+                            }
+                            lastEmit = now
+                        }
+                    }
+                    fos.flush()
+                }
+                if (total <= 0) total = done
+                // 校验内容：源站错误页/网页同样会以 200 返回，不能当成功
+                val reject = mediaRejectReason(file, resp.header("Content-Type"))
+                if (reject != null) {
+                    markFailed(id, reject)
+                    return
+                }
+                // 有些 CDN 忽略 Range 从 0 回传，done 已按实际写入累计，直接用它
+                synchronized(lock) {
+                    updateLocked(id) { it.copy(status = DONE, bytes = done, total = if (total >= done) total else done, error = "") }
+                    persistLocked()
+                }
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            synchronized(lock) {
+                updateLocked(id) { it.copy(status = PAUSED, bytes = runCatching { file.length() }.getOrDefault(0L), total = total) }
+                persistLocked()
+            }
+        } catch (e: Throwable) {
+            synchronized(lock) {
+                updateLocked(id) {
+                    it.copy(
+                        status = FAILED,
+                        bytes = runCatching { file.length() }.getOrDefault(0L),
+                        total = total,
+                        error = e.message?.take(60) ?: "下载失败"
+                    )
+                }
+                persistLocked()
+            }
+        }
+    }
+
+    // ---------- 持久化（调用方需持有 lock，除 load 在 init 单线程调用） ----------
+    private fun load() {
+        val text = runCatching { indexFile.readText() }.getOrNull() ?: return
+        runCatching {
+            val arr = JSONArray(text)
+            internal.clear()
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                var status = o.optInt("status", PAUSED)
+                // 进程重启后不可能还在下载，一律回到暂停，用户可续传
+                if (status == DOWNLOADING || status == QUEUED) status = PAUSED
+                internal += Task(
+                    id = o.optString("id"),
+                    title = o.optString("title"),
+                    epName = o.optString("epName"),
+                    rawUrl = o.optString("rawUrl"),
+                    fileName = o.optString("fileName"),
+                    status = status,
+                    bytes = o.optLong("bytes"),
+                    total = o.optLong("total"),
+                    error = o.optString("error")
+                )
+            }
+            emitLocked()
+        }
+    }
+
+    /** 调用方必须已持有 [lock] */
+    private fun persistLocked() {
+        if (!ready) return
+        runCatching {
+            val arr = JSONArray()
+            internal.forEach {
+                arr.put(JSONObject().apply {
+                    put("id", it.id); put("title", it.title); put("epName", it.epName)
+                    put("rawUrl", it.rawUrl); put("fileName", it.fileName)
+                    put("status", it.status); put("bytes", it.bytes); put("total", it.total)
+                    put("error", it.error)
+                })
+            }
+            val tmp = File(indexFile.parentFile, "downloads.json.tmp")
+            tmp.writeText(arr.toString())
+            if (indexFile.exists()) indexFile.delete()
+            tmp.renameTo(indexFile)
+        }
+    }
+
+    /** 生成安全文件名：片名 + 集名 + 地址哈希，避免重名和非法字符 */
+    fun taskId(siteKey: String, vodId: String, epName: String): String =
+        "$siteKey|$vodId|$epName"
+
+    fun fileNameFor(title: String, epName: String, rawUrl: String): String {
+        val safe = { s: String -> s.replace(Regex("[\\\\/:*?\"<>|\\r\\n]"), "_").take(60) }
+        val hash = Integer.toHexString((title + epName + rawUrl).hashCode())
+        return "${safe(title)}_${safe(epName)}_$hash.mp4"
+    }
+}

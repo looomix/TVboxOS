@@ -69,6 +69,7 @@ fun SearchScreen(
     var searching by remember { mutableStateOf(false) }
     var searched by remember { mutableStateOf(false) }
     var history by remember { mutableStateOf(Store.searchHistory().toList()) }
+    var strict by remember { mutableStateOf(false) }
 
     val scope = rememberCoroutineScope()
 
@@ -93,7 +94,7 @@ fun SearchScreen(
                         }.awaitAll()
                     }
                 }.flatMap { (name, vods) -> vods.map { SearchMerge.Hit(name, it) } }
-                results = SearchMerge.merge(hits, kw, 300)
+                results = SearchMerge.merge(hits, kw, 300, strict = strict)
             } finally {
                 searching = false
             }
@@ -119,6 +120,15 @@ fun SearchScreen(
             Box(Modifier.padding(start = 10.dp)) {
                 TextButtonSmall(if (searching) "搜索中…" else "搜索") { doSearch() }
             }
+        }
+
+        Row(
+            Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp),
+            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+        ) {
+            Text("严格匹配", color = TextSub, fontSize = 12.sp)
+            Spacer(Modifier.padding(start = 8.dp))
+            Pill(if (strict) "已开启" else "已关闭", strict) { strict = !strict; if (searched && keyword.isNotBlank()) doSearch() }
         }
 
         if (history.isNotEmpty() && !searched) {

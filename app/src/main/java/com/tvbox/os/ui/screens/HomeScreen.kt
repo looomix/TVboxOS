@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -201,7 +202,11 @@ fun HomeScreen(
     val favCount = remember(tick) { Store.favorites().size }
     val columns = if (tv) 4 else 2
 
-    LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = 20.dp)) {
+    LazyColumn(
+        Modifier.fillMaxSize().statusBarsPadding(),
+        state = listState,
+        contentPadding = PaddingValues(bottom = 20.dp)
+    ) {
         item { Hero(config, tv, onOpenSearch, onOpenSettings) }
 
         item {

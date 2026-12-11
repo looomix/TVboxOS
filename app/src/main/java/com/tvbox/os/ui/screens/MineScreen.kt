@@ -44,6 +44,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.tvbox.os.data.Store
 import com.tvbox.os.data.Vod
+import com.tvbox.os.data.Downloads
 import com.tvbox.os.ui.EmptyBox
 import com.tvbox.os.ui.PageTitle
 import com.tvbox.os.ui.Pill
@@ -57,7 +58,12 @@ import com.tvbox.os.ui.theme.TextMain
 import com.tvbox.os.ui.theme.TextSub
 
 @Composable
-fun MineScreen(tv: Boolean, onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> Unit) {
+fun MineScreen(
+    tv: Boolean,
+    onOpenDetail: (Vod) -> Unit,
+    onOpenSettings: () -> Unit,
+    onOpenDownloads: () -> Unit
+) {
     var tab by remember { mutableStateOf(0) }
     var favFilter by remember { mutableStateOf("全部") }
     var refresh by remember { mutableStateOf(0) }
@@ -82,7 +88,10 @@ fun MineScreen(tv: Boolean, onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> U
             "${favorites.size} 部收藏 · ${history.size} 条记录" +
                 if (favorites.isNotEmpty()) " · 长按海报可取消收藏" else ""
         ) {
-            TextButtonSmall("设置", onOpenSettings)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButtonSmall("下载", onOpenDownloads)
+                TextButtonSmall("设置", onOpenSettings)
+            }
         }
 
         Row(
@@ -91,6 +100,7 @@ fun MineScreen(tv: Boolean, onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> U
         ) {
             Pill("收藏 ${favorites.size}", tab == 0) { tab = 0 }
             Pill("历史 ${history.size}", tab == 1) { tab = 1 }
+            Pill("追更日历", tab == 2) { tab = 2 }
         }
 
         if (tab == 0 && favorites.isNotEmpty()) {
@@ -138,6 +148,56 @@ fun MineScreen(tv: Boolean, onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> U
                                 refresh += 1
                             }
                         ) { onOpenDetail(vod) }
+                    }
+                }
+                tab == 2 -> {
+                    val follow = remember(refresh) {
+                        val days = Store.followDays()
+                        favorites.mapNotNull { vod ->
+                            val d = days["${vod.siteKey}|${vod.id}"]?.toIntOrNull() ?: return@mapNotNull null
+                            d to vod
+                        }.sortedBy { it.first }
+                    }
+                    if (follow.isEmpty()) {
+                        EmptyBox(
+                            "还没有设置追更",
+                            "在收藏影片的详情页点「更新日」，选好每周几更新，就会显示在这里按星期排列。"
+                        )
+                    } else {
+                        val weekNames = listOf("", "周一", "周二", "周三", "周四", "周五", "周六", "周日")
+                        val todayIdx = java.util.Calendar.getInstance().get(java.util.Calendar.DAY_OF_WEEK)
+                            .let { if (it == java.util.Calendar.SUNDAY) 7 else it - 1 }
+                        LazyColumn(
+                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 24.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            items(follow) { (day, vod) ->
+                                Row(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(if (day == todayIdx) Surface2 else Surface1)
+                                        .border(1.dp, Line, RoundedCornerShape(12.dp))
+                                        .clickable { onOpenDetail(vod) }
+                                        .padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Box(
+                                        Modifier.size(38.dp).background(Brand.copy(alpha = 0.16f), RoundedCornerShape(9.dp)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(weekNames.getOrNull(day) ?: "", color = Brand, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                    Spacer(Modifier.width(10.dp))
+                                    Text(vod.name, color = TextMain, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    if (day == todayIdx) {
+                                        Spacer(Modifier.width(8.dp))
+                                        Text("今天", color = Brand, fontSize = 10.sp)
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
                 history.isEmpty() ->

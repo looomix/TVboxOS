@@ -152,4 +152,14 @@ class ConfigRepoTest {
         assertTrue(!Resolve.isDirect("https://a/share/abc"))
         assertTrue(!Resolve.isDirect("https://a/play/123.html"))
     }
+
+    @Test
+    fun `站点名去掉源里的测速标签`() {
+        assertEquals("影视 • 索尼[直连]", ConfigRepo.cleanName("[113ms|vv] 影视 • 索尼[直连]"))
+        assertEquals("索尼资源", ConfigRepo.cleanName("[137ms|我的] 索尼资源"))
+        // 没有标签的正常名字不能被改
+        assertEquals("影视 • 建安", ConfigRepo.cleanName("影视 • 建安"))
+        // 全是标签时保留原文，不能清成空
+        assertEquals("[123ms]", ConfigRepo.cleanName("[123ms]"))
+    }
 }

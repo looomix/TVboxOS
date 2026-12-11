@@ -51,11 +51,13 @@ import com.tvbox.os.ui.BrandMark
 import com.tvbox.os.BuildConfig
 import com.tvbox.os.ui.screens.BrowseScreen
 import com.tvbox.os.ui.screens.DetailScreen
+import com.tvbox.os.ui.screens.DownloadScreen
 import com.tvbox.os.ui.screens.HomeScreen
 import com.tvbox.os.ui.screens.LiveScreen
 import com.tvbox.os.ui.screens.MineScreen
 import com.tvbox.os.ui.screens.OnboardingScreen
 import com.tvbox.os.ui.screens.PlayerActivity
+import com.tvbox.os.util.PlayerLaunch
 import com.tvbox.os.ui.screens.SearchScreen
 import com.tvbox.os.ui.screens.SettingsScreen
 import com.tvbox.os.ui.theme.Bg
@@ -74,15 +76,21 @@ sealed interface Dest {
     data class Detail(val siteKey: String, val vodId: String) : Dest
     data class Search(val initialKeyword: String = "") : Dest
     data object Settings : Dest
+    data object Downloads : Dest
 }
 
 class MainActivity : ComponentActivity() {
+    override fun attachBaseContext(newBase: android.content.Context) {
+        // 多语言（#36）：套一层带目标 Locale / RTL 的 Context
+        super.attachBaseContext(com.tvbox.os.util.L10n.wrap(newBase))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         setContent {
             TVBoxTheme {
-                AppRoot()
+                com.tvbox.os.ui.theme.RtlProvider { AppRoot() }
             }
         }
     }
@@ -113,11 +121,55 @@ fun AppRoot() {
         }
     }
 
+    // 首次启动隐私说明：确认后才进入应用，仅本机记录一次
+    var showPrivacy by remember { mutableStateOf(!Store.privacyAccepted) }
+
     val config = Repo.config
     when {
+        showPrivacy -> PrivacyNotice(onAccept = {
+            Store.privacyAccepted = true
+            showPrivacy = false
+        })
         config != null -> MainShell(ctx, tv, config)
         booting -> Box(Modifier.fillMaxSize().background(Bg)) { LoadingBox("正在加载接口…") }
         else -> OnboardingScreen(tv = tv)
+    }
+}
+
+@Composable
+private fun PrivacyNotice(onAccept: () -> Unit) {
+    Box(Modifier.fillMaxSize().background(Bg), contentAlignment = Alignment.Center) {
+        Column(
+            if (LocalContext.current.isTvUi()) Modifier.fillMaxWidth(0.62f) else Modifier.fillMaxWidth(0.92f),
+            horizontalAlignment = Alignment.Start
+        ) {
+            androidx.compose.material3.Text(
+                "隐私与使用说明", color = TextMain, fontSize = 22.sp, fontWeight = FontWeight.Bold
+            )
+            Spacer(Modifier.height(16.dp))
+            androidx.compose.material3.Text(
+                "· 本应用只提供播放能力，不内置任何影视内容与直播源。\n" +
+                    "· 观看历史、收藏、设置仅保存在本机，不会上传。\n" +
+                    "· 请在设置中填入你有权访问的接口地址。\n" +
+                    "· 局域网配置页仅在本地WiFi开启，会话5分钟后失效。\n" +
+                    "· 使用第三方源产生的内容与版权责任由源提供方与使用方承担。",
+                color = TextSub, fontSize = 13.sp, lineHeight = 22.sp
+            )
+            Spacer(Modifier.height(24.dp))
+            Box(
+                Modifier
+                    .background(Brand, RoundedCornerShape(10.dp))
+                    .clickable { onAccept() }
+                    .padding(horizontal = 28.dp, vertical = 13.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                androidx.compose.material3.Text(
+                    "我已了解并继续",
+                    color = androidx.compose.ui.graphics.Color.White,
+                    fontSize = 14.sp
+                )
+            }
+        }
     }
 }
 
@@ -179,7 +231,8 @@ private fun MainShell(ctx: Context, tv: Boolean, config: AppConfig) {
                 else -> MineScreen(
                     tv = tv,
                     onOpenDetail = ::openDetail,
-                    onOpenSettings = { stack = stack + Dest.Settings }
+                    onOpenSettings = { stack = stack + Dest.Settings },
+                    onOpenDownloads = { stack = stack + Dest.Downloads }
                 )
             }
             is Dest.Browse -> BrowseScreen(
@@ -194,15 +247,7 @@ private fun MainShell(ctx: Context, tv: Boolean, config: AppConfig) {
                 tv = tv,
                 onBack = { stack = stack.dropLast(1) },
                 onPlay = { siteKey, vodId, line, ep ->
-                    ctx.startActivity(
-                        Intent(ctx, PlayerActivity::class.java).apply {
-                            putExtra("mode", "vod")
-                            putExtra("siteKey", siteKey)
-                            putExtra("vodId", vodId)
-                            putExtra("lineIndex", line)
-                            putExtra("epIndex", ep)
-                        }
-                    )
+                    PlayerLaunch.vod(ctx, siteKey, vodId, line, ep)
                 }
             )
             is Dest.Search -> SearchScreen(
@@ -217,6 +262,10 @@ private fun MainShell(ctx: Context, tv: Boolean, config: AppConfig) {
                 config = config,
                 onBack = { stack = stack.dropLast(1) },
                 onReload = { stack = emptyList() }
+            )
+            Dest.Downloads -> DownloadScreen(
+                onPlayLocal = { path, title -> PlayerLaunch.local(ctx, path, title) },
+                onBack = { stack = stack.dropLast(1) }
             )
         }
     }
@@ -256,12 +305,12 @@ private fun NavRail(selected: Int, onSelect: (Int) -> Unit, onSettings: () -> Un
                 Text("v" + BuildConfig.VERSION_NAME.removeSuffix("-tv"), color = TextSub, fontSize = 10.sp)
             }
         }
-        RailItem("⌂", "首页", selected == 0) { onSelect(0) }
-        RailItem("◉", "直播", selected == 1) { onSelect(1) }
-        RailItem("◔", "我的", selected == 2) { onSelect(2) }
+        RailItem("⌂", com.tvbox.os.util.L10n.t("home"), selected == 0) { onSelect(0) }
+        RailItem("◉", com.tvbox.os.util.L10n.t("live"), selected == 1) { onSelect(1) }
+        RailItem("◔", com.tvbox.os.util.L10n.t("mine"), selected == 2) { onSelect(2) }
         Box(Modifier.padding(horizontal = 22.dp, vertical = 14.dp).fillMaxWidth().height(1.dp).background(Line))
-        RailItem("⌕", "搜索", false) { onSearch() }
-        RailItem("⚙", "设置", false) { onSettings() }
+        RailItem("⌕", com.tvbox.os.util.L10n.t("search"), false) { onSearch() }
+        RailItem("⚙", com.tvbox.os.util.L10n.t("settings"), false) { onSettings() }
     }
 }
 
@@ -307,7 +356,11 @@ private fun BottomBar(selected: Int, onSelect: (Int) -> Unit) {
             .background(Surface1)
             .border(1.dp, Line.copy(alpha = 0.6f))
     ) {
-        listOf(Triple("⌂", "首页", 0), Triple("◉", "直播", 1), Triple("◔", "我的", 2)).forEach { (glyph, label, index) ->
+        listOf(
+            Triple("⌂", com.tvbox.os.util.L10n.t("home"), 0),
+            Triple("◉", com.tvbox.os.util.L10n.t("live"), 1),
+            Triple("◔", com.tvbox.os.util.L10n.t("mine"), 2)
+        ).forEach { (glyph, label, index) ->
             Box(
                 Modifier
                     .weight(1f)
