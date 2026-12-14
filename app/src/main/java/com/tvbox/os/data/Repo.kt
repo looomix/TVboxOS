@@ -110,7 +110,8 @@ object Repo {
         val cache = Store.configCache
         if (cache.isNotBlank()) {
             val cfg = runCatching { ConfigRepo.parse(JSONObject(cache)) }.getOrNull()
-            if (cfg != null && (cfg.sites.isNotEmpty() || cfg.lives.isNotEmpty())) {
+            // 与 loadAndApply 保持一致：只有爬虫站的缓存不算可用，否则会进到全空的首页
+            if (cfg != null && (cfg.playableSites.isNotEmpty() || cfg.lives.isNotEmpty())) {
                 _config.value = cfg
                 return@withContext true
             }
@@ -125,7 +126,8 @@ object Repo {
  * 播放地址解析：先判直链，再依次尝试配置里的 JSON 解析接口。
  */
 object Resolve {
-    private val directRegex = Regex("\\.(m3u8|mp4|flv|mkv|avi|ts|mov)(\\?|$)|/m3u8", RegexOption.IGNORE_CASE)
+    /** 只看路径本身是否以媒体后缀结尾，避免把 m3u8.php?url=… 这类解析接口误判成直链 */
+    private val directExtRegex = Regex("\\.(m3u8|mp4|flv|mkv|avi|ts|mov)$", RegexOption.IGNORE_CASE)
 
     /** 单个解析接口最多等 5 秒，解析接口常年失联，不能让它把播放拖住 */
     private const val PARSE_TIMEOUT_MS = 5000L
@@ -136,7 +138,12 @@ object Resolve {
     /** 地址其实是网页时抛这个，界面上直接给出人话 */
     class NotAStreamException(message: String) : RuntimeException(message)
 
-    fun isDirect(url: String): Boolean = directRegex.containsMatchIn(url)
+    fun isDirect(url: String): Boolean {
+        val path = url.substringBefore('?').substringBefore('#')
+        if (directExtRegex.containsMatchIn(path)) return true
+        // 少数直播源把 m3u8 直接当路径段（https://host/m3u8/123），没有后缀
+        return path.trimEnd('/').substringAfterLast('/').equals("m3u8", ignoreCase = true)
+    }
 
     suspend fun playable(raw: String): String = withContext(Dispatchers.IO) {
         if (raw.isBlank()) return@withContext raw

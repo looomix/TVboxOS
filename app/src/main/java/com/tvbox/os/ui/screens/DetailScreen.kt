@@ -274,7 +274,7 @@ fun DetailScreen(
     // 一部长剧可能有上千集，一次性全入队会瞬间堆出上千个任务、把存储和列表都拖垮，
     // 因此单次最多入队 CAP 集，并明确告知用户实际加入了几集，避免「点了没反应」的误解。
     val ctx = LocalContext.current
-    fun cacheLine(name: String, line: PlayLine?) {
+    fun cacheLine(name: String, line: PlayLine?, li: Int) {
         if (line == null || site == null) return
         val all = line.episodes.filter { it.url.isNotBlank() }
         if (all.isEmpty()) {
@@ -284,7 +284,8 @@ fun DetailScreen(
         val picked = all.take(CACHE_BATCH)
         val items = picked.map { ep ->
             Downloads.Task(
-                id = Downloads.taskId(site.key, vodId, ep.name),
+                // 任务 ID 必须带线路：同一集在不同线路上是不同源，否则第二条线路的下载会被判重复
+                id = Downloads.taskId(site.key, vodId, li, ep.name),
                 title = name,
                 epName = ep.name,
                 rawUrl = ep.url,
@@ -314,7 +315,7 @@ fun DetailScreen(
 
     when {
         loading -> Box(Modifier.fillMaxSize()) { LoadingBox() }
-        detail == null -> Column(Modifier.fillMaxSize()) {
+        detail == null -> Column(Modifier.fillMaxSize().statusBarsPadding()) {
             Row(Modifier.fillMaxWidth().padding(6.dp)) {
                 IconButton(onClick = onBack) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = TextMain)
@@ -363,7 +364,7 @@ fun DetailScreen(
                         ActionButton(
                             "⬇ 缓存本片",
                             false, Modifier.width(if (tv) 130.dp else 104.dp)
-                        ) { cacheLine(d.vod.name, playLines.getOrNull(lineIndex)) }
+                        ) { cacheLine(d.vod.name, playLines.getOrNull(lineIndex), lineIndex) }
                     }
                 }
 
@@ -460,8 +461,12 @@ fun DetailScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             itemsIndexed(playLines, key = { i, line -> "$i:${line.name}" }) { idx, line ->
-                                Pill("${line.name}（${line.episodes.size}）", lineIndex == idx) {
+                                val recentFail = site != null && Store.lineFailedRecently(site.key, d.vod.id, idx)
+                                val label = "${line.name}（${line.episodes.size}）" + if (recentFail) " · 上次失败" else ""
+                                Pill(label, lineIndex == idx) {
                                     lineIndex = idx
+                                    // 换线路后集数编号可能变化，「继续第 N 集」必须失效，否则会跳错集
+                                    continueEp = -1
                                     epPage = 0
                                 }
                             }

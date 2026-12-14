@@ -27,12 +27,22 @@ object PlayerLaunch {
         })
     }
 
-    fun live(ctx: Context, sourceUrl: String, channelUrl: String, title: String) {
+    fun live(
+        ctx: Context,
+        sourceUrl: String,
+        channelUrl: String,
+        title: String,
+        channelUa: String = "",
+        channelReferer: String = ""
+    ) {
         ctx.startActivity(Intent(ctx, playerClass()).apply {
             putExtra("mode", "live")
             putExtra("sourceUrl", sourceUrl)
             putExtra("channelUrl", channelUrl)
             putExtra("title", title)
+            // 部分直播源要求频道级 UA / Referer，两套内核都从 intent 里取
+            putExtra("channelUa", channelUa)
+            putExtra("channelReferer", channelReferer)
         })
     }
 

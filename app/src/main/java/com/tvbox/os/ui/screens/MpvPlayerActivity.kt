@@ -2,6 +2,8 @@ package com.tvbox.os.ui.screens
 
 import android.app.Activity
 import android.content.Intent
+import android.content.IntentFilter
+import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
 import android.view.SurfaceHolder
@@ -39,6 +41,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -50,6 +53,8 @@ import com.tvbox.os.data.LiveApi
 import com.tvbox.os.data.LiveChannel
 import com.tvbox.os.data.LiveSource
 import com.tvbox.os.data.PlayLine
+import com.tvbox.os.data.PlaybackHeaders
+import com.tvbox.os.data.PlaybackLog
 import com.tvbox.os.data.Repo
 import com.tvbox.os.data.Resolve
 import com.tvbox.os.data.Store
@@ -58,10 +63,12 @@ import com.tvbox.os.ui.theme.Surface1
 import com.tvbox.os.ui.theme.TextMain
 import com.tvbox.os.ui.theme.TextSub
 import com.tvbox.os.ui.theme.TVBoxTheme
+import com.tvbox.os.util.PlaybackLocks
 import com.tvbox.os.util.RemoteBus
 import com.tvbox.os.util.formatDuration
 import dev.jdtech.mpv.MPVLib
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import java.util.Locale
@@ -104,7 +111,7 @@ class MpvPlayerActivity : ComponentActivity() {
 
         // 老设备保险：理论上设置页已拦截，但这里再兜一次底
         if (Build.VERSION.SDK_INT < 26) {
-            switchToExo()
+            switchToExo(0L, 0f, "", null)
             finish()
             return
         }
@@ -118,7 +125,7 @@ class MpvPlayerActivity : ComponentActivity() {
             false
         }
         if (!nativeOk) {
-            switchToExo()
+            switchToExo(0L, 0f, "", null)
             finish()
             return
         }
@@ -126,15 +133,24 @@ class MpvPlayerActivity : ComponentActivity() {
         val mode = intent.getStringExtra("mode") ?: "vod"
         setContent {
             TVBoxTheme {
-                MpvScreen(mode = mode, intent = intent, onFinish = { finish() }, onSwitchExo = { switchToExo() })
+                MpvScreen(
+                    mode = mode,
+                    intent = intent,
+                    onFinish = { finish() },
+                    onSwitchExo = { pos, spd, headers, url -> switchToExo(pos, spd, headers, url) }
+                )
             }
         }
     }
 
-    /** 把当前 intent 的所有参数原样传给 ExoPlayer 版，实现无缝切内核 */
-    private fun switchToExo() {
+    /** 把当前 intent 参数 + 真实进度/倍速/请求头/地址传给 ExoPlayer 版，实现无缝切内核 */
+    private fun switchToExo(positionMs: Long, speed: Float, headersJson: String, url: String?) {
         val i = Intent(this, PlayerActivity::class.java)
         intent.extras?.let { i.putExtras(it) }
+        i.putExtra("startMs", positionMs)
+        if (speed > 0f) i.putExtra("speed", speed)
+        if (headersJson.isNotBlank()) i.putExtra("headersJson", headersJson)
+        if (!url.isNullOrBlank()) i.putExtra("playUrl", url) else i.removeExtra("playUrl")
         i.flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
         startActivity(i)
         finish()
@@ -142,7 +158,12 @@ class MpvPlayerActivity : ComponentActivity() {
 }
 
 @Composable
-private fun MpvScreen(mode: String, intent: Intent, onFinish: () -> Unit, onSwitchExo: () -> Unit) {
+private fun MpvScreen(
+    mode: String,
+    intent: Intent,
+    onFinish: () -> Unit,
+    onSwitchExo: (Long, Float, String, String?) -> Unit
+) {
     val siteKey = intent.getStringExtra("siteKey").orEmpty()
     val vodId = intent.getStringExtra("vodId").orEmpty()
     var lineIndex by remember { mutableStateOf(intent.getIntExtra("lineIndex", 0)) }
@@ -171,9 +192,45 @@ private fun MpvScreen(mode: String, intent: Intent, onFinish: () -> Unit, onSwit
     var subTracks by remember { mutableStateOf<List<MpvTrack>>(emptyList()) }
     var subPanel by remember { mutableStateOf(false) }
     var graphicsSubs by remember { mutableStateOf(Store.graphicSubs) }
+    var subSize by remember { mutableStateOf(Store.subSize.coerceIn(12, 44)) }
+    var subDelaySec by remember { mutableStateOf((Store.subDelayMs / 1000L).coerceIn(-60L, 60L)) }
+    // hwdec 是文件级选项：运行中切换需要重载当前地址，并回到原位置
+    var pendingSeek by remember {
+        mutableStateOf<Long?>(intent.getLongExtra("startMs", 0L).takeIf { it > 2_000 })
+    }
+    var skipOutroDone by remember { mutableStateOf(false) }
+    // 当前这条地址解析出的请求头；切台/换集重新解析，不再沿用上一个频道
+    var activeHeaders by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    // 从 Exo 切过来时带过来的请求头，用一次即清空
+    var switchHeaders by remember {
+        mutableStateOf(PlaybackHeaders.fromJson(intent.getStringExtra("headersJson")))
+    }
+    // 断流/卡死的自动恢复次数：每条地址最多 2 次。刻意不被 FILE_LOADED 重置，
+    // 否则「END_FILE → 重载 → FILE_LOADED 清零 → 再 END_FILE」会变成无限循环
+    var recoveries by remember { mutableStateOf(0) }
+    // 原地重载的触发器：真正 loadfile 与超时兜底统一由下面那个 LaunchedEffect 负责
+    var reloadTick by remember { mutableStateOf(0) }
+    var eofReached by remember { mutableStateOf(false) }
+    var lastLoopPos by remember { mutableStateOf(-1L) }
+    var stallTicks by remember { mutableStateOf(0) }
+    val vodKey = siteKey + "|" + vodId
+    val mark = remember { Store.markFor(vodKey) }
     val appCtx = androidx.compose.ui.platform.LocalContext.current.applicationContext
 
     val mainHandler = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
+
+    /**
+     * 原地重载当前地址并回到当前位置（断流、卡死、切换硬解共用）。
+     * 只递增 [reloadTick]，真正的 loadfile 与 25s 起播超时兜底都在同一条链路里，
+     * 避免这里直接 loadfile 之后卡在「正在起播」没人管。
+     */
+    fun reloadCurrent(reason: String) {
+        pendingSeek = position.takeIf { it > 1_000 } ?: pendingSeek
+        loading = true
+        err = null
+        PlaybackLog.log("mpv", "$reason，原地重载 ${PlaybackLog.hostOf(playUrl.orEmpty())}")
+        reloadTick++
+    }
 
     /**
      * 读取 mpv 的 track-list（JSON），筛出字幕轨。
@@ -210,22 +267,40 @@ private fun MpvScreen(mode: String, intent: Intent, onFinish: () -> Unit, onSwit
     // ---------- 内容加载（与 ExoPlayer 版一致） ----------
     LaunchedEffect(mode, siteKey, vodId, sourceUrl) {
         if (mode == "vod") {
-            val site = Repo.siteByKey(siteKey)
-            if (site == null) {
-                err = "站点信息丢失，返回重新打开"; loading = false
+            val direct = intent.getStringExtra("playUrl").orEmpty()
+            if (direct.isNotBlank()) {
+                // 从 Exo 切过来：地址已解析好，直接起播；线路列表后台补
+                rawUrl = direct
+                if (title.isBlank()) title = intent.getStringExtra("title").orEmpty()
+                withContext(Dispatchers.IO) {
+                    val site = Repo.siteByKey(siteKey) ?: return@withContext
+                    val detail = runCatching { CmsApi.detail(site, vodId) }.getOrNull() ?: return@withContext
+                    val playable = detail.lines
+                        .map { it.copy(episodes = it.episodes.filter { e -> e.url.isNotBlank() }) }
+                        .filter { it.episodes.isNotEmpty() }
+                    withContext(Dispatchers.Main) {
+                        if (playable.isNotEmpty()) lines = playable
+                        if (detail.vod.name.isNotBlank() && title.isBlank()) title = detail.vod.name
+                    }
+                }
             } else {
-                val detail = runCatching { CmsApi.detail(site, vodId) }.getOrNull()
-                val playable = detail?.lines
-                    ?.map { it.copy(episodes = it.episodes.filter { e -> e.url.isNotBlank() }) }
-                    ?.filter { it.episodes.isNotEmpty() }.orEmpty()
-                lines = playable
-                if (playable.isEmpty()) {
-                    err = "没有取到播放线路"; loading = false
+                val site = Repo.siteByKey(siteKey)
+                if (site == null) {
+                    err = "站点信息丢失，返回重新打开"; loading = false
                 } else {
-                    lineIndex = lineIndex.coerceIn(0, playable.size - 1)
-                    epIndex = epIndex.coerceIn(0, playable[lineIndex].episodes.size - 1)
-                    if (detail != null && title.isBlank()) title = detail.vod.name
-                    rawUrl = playable[lineIndex].episodes[epIndex].url
+                    val detail = runCatching { CmsApi.detail(site, vodId) }.getOrNull()
+                    val playable = detail?.lines
+                        ?.map { it.copy(episodes = it.episodes.filter { e -> e.url.isNotBlank() }) }
+                        ?.filter { it.episodes.isNotEmpty() }.orEmpty()
+                    lines = playable
+                    if (playable.isEmpty()) {
+                        err = "没有取到播放线路"; loading = false
+                    } else {
+                        lineIndex = lineIndex.coerceIn(0, playable.size - 1)
+                        epIndex = epIndex.coerceIn(0, playable[lineIndex].episodes.size - 1)
+                        if (detail != null && title.isBlank()) title = detail.vod.name
+                        rawUrl = playable[lineIndex].episodes[epIndex].url
+                    }
                 }
             }
         } else {
@@ -245,10 +320,19 @@ private fun MpvScreen(mode: String, intent: Intent, onFinish: () -> Unit, onSwit
         val raw = rawUrl ?: return@LaunchedEffect
         loading = true
         err = null
-        val real = runCatching { Resolve.playable(raw) }.getOrElse { e ->
+        val parsed = if (mode == "live") {
+            PlaybackHeaders.forChannel(channels.getOrNull(channelIndex), raw)
+        } else {
+            PlaybackHeaders.parse(raw)
+        }
+        activeHeaders = parsed.headers
+        val real = runCatching { Resolve.playable(parsed.url) }.getOrElse { e ->
             err = e.message ?: "地址解析失败"; loading = false; return@LaunchedEffect
         }
-        playUrl = real
+        val realParsed = PlaybackHeaders.parse(real)
+        if (realParsed.headers.isNotEmpty()) activeHeaders = activeHeaders + realParsed.headers
+        playUrl = realParsed.url
+        PlaybackLog.log("resolve", "mpv 解析完成 ${PlaybackLog.hostOf(realParsed.url)}")
     }
 
     // ---------- 观看历史 ----------
@@ -341,6 +425,16 @@ private fun MpvScreen(mode: String, intent: Intent, onFinish: () -> Unit, onSwit
         MPVLib.setOptionString("sub-visibility", "yes")
         MPVLib.setOptionString("audio-pitch-correction", "yes")
         MPVLib.setOptionString("cache", "auto")
+        // 长片稳定性：网络超时放宽、前向缓存加大，HTTP 连接被掐时让 ffmpeg 自己重连
+        MPVLib.setOptionString("network-timeout", "30")
+        MPVLib.setOptionString("demuxer-max-bytes", "64MiB")
+        MPVLib.setOptionString("demuxer-readahead-secs", "20")
+        runCatching {
+            MPVLib.setOptionString(
+                "stream-lavf-o",
+                "reconnect=1,reconnect_streamed=1,reconnect_delay_max=5"
+            )
+        }
         val observer = object : MPVLib.EventObserver {
             override fun eventProperty(p: String) {}
             override fun eventProperty(p: String, value: Long) {
@@ -359,14 +453,44 @@ private fun MpvScreen(mode: String, intent: Intent, onFinish: () -> Unit, onSwit
             }
             override fun eventProperty(p: String, value: Boolean) {
                 if (p == "pause") mainHandler.post { isPlaying = !value }
-                else if (p == "eof-reached" && value && mode == "vod") mainHandler.post { nextEpisode() }
+                else if (p == "eof-reached") {
+                    mainHandler.post { eofReached = value }
+                    if (value && mode == "vod") mainHandler.post { nextEpisode() }
+                }
             }
             override fun eventProperty(p: String, value: String) {}
             override fun event(eventId: Int) {
+                if (eventId == MPVLib.MPV_EVENT_END_FILE) {
+                    // 正常播完由 eof-reached 处理；播放中途 END_FILE 且没到结尾 = 断流
+                    mainHandler.post {
+                        if (mode == "vod" && mpvReady && !loading && !eofReached &&
+                            recoveries < 2 && duration > 0 &&
+                            position > 5_000 && position < duration - 8_000
+                        ) {
+                            recoveries++
+                            reloadCurrent("播放中途断流")
+                        }
+                    }
+                }
                 if (eventId == MPVLib.MPV_EVENT_FILE_LOADED) mainHandler.post {
                     loading = false
                     mpvReady = true
+                    eofReached = false
+                    skipOutroDone = false
                     MPVLib.setPropertyDouble("speed", speed.toDouble())
+                    // 字幕样式（与 ExoPlayer 版共享同一组设置）
+                    MPVLib.setPropertyInt("sub-font-size", subSize)
+                    MPVLib.setPropertyDouble("sub-delay", subDelaySec.toDouble())
+                    // 换内核/切硬解后的回跳，或按「自动跳过片头」直接跳到片头结尾
+                    val seekTo = pendingSeek
+                        ?: if (mode == "vod" && Store.autoSkipIntro && mark.skip && mark.introEndMs > 1_000 &&
+                            (duration <= 0 || mark.introEndMs < duration - 1_000)
+                        ) mark.introEndMs else null
+                    pendingSeek = null
+                    if (seekTo != null) {
+                        MPVLib.command(arrayOf("seek", (seekTo / 1000.0).toString(), "absolute"))
+                        position = seekTo
+                    }
                     // 文件载入后枚举字幕轨（含 PGS / VobSub），供底部「字幕」按钮选择
                     refreshSubTracks()
                 }
@@ -387,14 +511,130 @@ private fun MpvScreen(mode: String, intent: Intent, onFinish: () -> Unit, onSwit
         }
     }
 
-    // 真正把 URL 交给 mpv
-    LaunchedEffect(playUrl, mpvReady) {
+    // 换地址（切集/换台/换线路）才重置自动恢复额度；原地重载不清零
+    LaunchedEffect(playUrl) { recoveries = 0 }
+
+    // 真正把 URL 交给 mpv：首次加载与原地重载共用这条链路
+    LaunchedEffect(playUrl, mpvReady, reloadTick) {
         val url = playUrl ?: return@LaunchedEffect
         if (!mpvReady) return@LaunchedEffect
         loading = true
-        MPVLib.command(arrayOf("loadfile", url, "replace"))
-        MPVLib.setPropertyBoolean("pause", false)
-        isPlaying = true
+        err = null
+        // 请求头按当前这条媒体设置；为空时显式清空，避免切台沿用上一个频道的 UA/Referer
+        val headers = LinkedHashMap<String, String>().apply {
+            putAll(switchHeaders)
+            putAll(activeHeaders)
+        }
+        switchHeaders = emptyMap()
+        // 记回落盘用的请求头：断流重载/切换硬解时还能原样带过去（switchHeaders 只用一次）
+        activeHeaders = headers
+        runCatching {
+            MPVLib.setPropertyString(
+                "http-header-fields",
+                if (headers.isEmpty()) "" else headers.entries.joinToString(",") { "${it.key}: ${it.value}" }
+            )
+        }
+        PlaybackLog.log("load", "mpv 开始加载 ${PlaybackLog.hostOf(url)} headers=${headers.keys}")
+        fun startLoad() {
+            MPVLib.command(arrayOf("loadfile", url, "replace"))
+            MPVLib.setPropertyBoolean("pause", false)
+            isPlaying = true
+        }
+        startLoad()
+        // 起播超时兜底：坏源/被墙时 FILE_LOADED 永远不来；25s 后原地重载一次
+        var waited = 0L
+        while (loading && waited < 25_000L) {
+            delay(500)
+            waited += 500
+        }
+        if (loading) {
+            pendingSeek = position.takeIf { it > 2_000 } ?: pendingSeek
+            loading = true
+            PlaybackLog.log("mpv", "起播 25s 未就绪，原地重载一次")
+            startLoad()
+            waited = 0L
+            while (loading && waited < 25_000L) {
+                delay(500)
+                waited += 500
+            }
+        }
+        if (loading) {
+            loading = false
+            err = "mpv 起播超时：这条源可能不可播或网络过慢，可切 ExoPlayer 重试"
+            PlaybackLog.log("mpv", "起播失败 ${PlaybackLog.hostOf(url)}")
+        }
+    }
+
+    // 音频焦点 / 耳机拔出 / WiFi 锁：mpv 不会自己处理这些系统事件
+    DisposableEffect(Unit) {
+        PlaybackLocks.acquire(appCtx)
+        val am = appCtx.getSystemService(android.content.Context.AUDIO_SERVICE) as? AudioManager
+        var resumeOnGain = false
+        val focusListener = AudioManager.OnAudioFocusChangeListener { change ->
+            when (change) {
+                AudioManager.AUDIOFOCUS_LOSS, AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+                    resumeOnGain = isPlaying
+                    runCatching { MPVLib.setPropertyBoolean("pause", true) }
+                }
+                AudioManager.AUDIOFOCUS_GAIN -> {
+                    if (resumeOnGain) runCatching { MPVLib.setPropertyBoolean("pause", false) }
+                    resumeOnGain = false
+                }
+            }
+        }
+        @Suppress("DEPRECATION")
+        runCatching { am?.requestAudioFocus(focusListener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN) }
+        val noisy = object : android.content.BroadcastReceiver() {
+            override fun onReceive(context: android.content.Context, intent: Intent) {
+                runCatching { MPVLib.setPropertyBoolean("pause", true) }
+            }
+        }
+        runCatching {
+            appCtx.registerReceiver(noisy, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY))
+        }
+        onDispose {
+            runCatching { appCtx.unregisterReceiver(noisy) }
+            @Suppress("DEPRECATION")
+            runCatching { am?.abandonAudioFocus(focusListener) }
+            PlaybackLocks.release()
+        }
+    }
+
+    // 片尾按比例跳过：mpv 只有一个 eof-reached，提前跳需要自己轮询位置
+    LaunchedEffect(playUrl, mpvReady) {
+        while (true) {
+            if (mode == "vod" && Store.autoSkipIntro && mark.skip && duration > 0 &&
+                (mark.outroRatio > 0f || mark.outroMs > 0)
+            ) {
+                val outro = mpvOutroMs(mark, duration)
+                if (!skipOutroDone && position >= duration - outro) {
+                    skipOutroDone = true
+                    nextEpisode()
+                }
+            }
+            // 卡死检测：mpv 显示在播但位置 10 秒不动，原地重载一次，再不行提示切 Exo
+            if (mpvReady && isPlaying && !loading) {
+                if (position != lastLoopPos) {
+                    lastLoopPos = position
+                    stallTicks = 0
+                } else {
+                    stallTicks++
+                }
+                if (stallTicks >= 10) {
+                    stallTicks = 0
+                    if (recoveries < 2) {
+                        recoveries++
+                        reloadCurrent("位置 10s 未前进")
+                    } else {
+                        err = "mpv 播放卡住：可切 ExoPlayer 或换条线路"
+                    }
+                }
+            } else if (!isPlaying) {
+                lastLoopPos = -1
+                stallTicks = 0
+            }
+            delay(1000)
+        }
     }
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
@@ -433,7 +673,9 @@ private fun MpvScreen(mode: String, intent: Intent, onFinish: () -> Unit, onSwit
             Box(Modifier.fillMaxSize().background(Color(0xCC000000)), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(err!!, color = Color(0xFFFF8A80), fontSize = 13.sp)
-                    MpvChip("返回 ExoPlayer 重试") { onSwitchExo() }
+                    MpvChip("返回 ExoPlayer 重试") {
+                        onSwitchExo(position, speed, PlaybackHeaders.toJson(activeHeaders), playUrl)
+                    }
                     MpvChip("返回") { onFinish() }
                 }
             }
@@ -461,7 +703,7 @@ private fun MpvScreen(mode: String, intent: Intent, onFinish: () -> Unit, onSwit
                     else "第 ${epIndex + 1} 集 · mpv · ${if (softDecode) "软解" else "硬解"}"
                     Text(sub, color = TextSub, fontSize = 11.sp)
                 }
-                MpvChip("切内核") { onSwitchExo() }
+                MpvChip("切内核") { onSwitchExo(position, speed, PlaybackHeaders.toJson(activeHeaders), playUrl) }
             }
 
             // 底栏
@@ -511,11 +753,23 @@ private fun MpvScreen(mode: String, intent: Intent, onFinish: () -> Unit, onSwit
                     }
                     MpvChip(if (softDecode) "软解" else "硬解") {
                         softDecode = !softDecode
-                        // hwdec 是运行时可改属性，立刻生效，无需重载
+                        // hwdec 属文件级选项，运行中改不会影响当前文件：记录位置后重载，
+                        // 由 FILE_LOADED 回调 seek 回去，用户只会看到一次极短的重新起播
                         MPVLib.setPropertyString("hwdec", if (softDecode) "no" else "auto-safe")
+                        reloadCurrent(if (softDecode) "切换软解" else "切换硬解")
                     }
                     if (mode == "vod" && lines.size > 1) {
-                        MpvChip("换线路") { loadEpisode((lineIndex + 1) % lines.size, 0) }
+                        MpvChip("换线路") {
+                            val at = position
+                            val next = lines.indices
+                                .filter { it != lineIndex && lines[it].episodes.isNotEmpty() }
+                                .firstOrNull()
+                            if (next != null) {
+                                saveHistoryNow()
+                                pendingSeek = at.takeIf { it > 2_000 }
+                                loadEpisode(next, epIndex.coerceAtMost(lines[next].episodes.size - 1))
+                            }
+                        }
                     }
                 }
                 // 字幕轨面板：mpv 原生渲染内封 PGS / VobSub / 文本字幕
@@ -537,6 +791,17 @@ private fun MpvScreen(mode: String, intent: Intent, onFinish: () -> Unit, onSwit
                             MPVLib.setPropertyString("sub-auto", if (graphicsSubs) "all" else "fuzzy")
                         }
                         MpvChip("关闭字幕") { selectSub(-1) }
+                        // 字幕字号 / 延迟：与 ExoPlayer 版共享同一组 Store 设置
+                        MpvChip("字号 ${subSize}") {
+                            subSize = if (subSize >= 40) 14 else subSize + 2
+                            Store.subSize = subSize
+                            MPVLib.setPropertyInt("sub-font-size", subSize)
+                        }
+                        MpvChip("延迟 ${String.format(Locale.US, "%+.1f", subDelaySec.toDouble())}s") {
+                            subDelaySec = if (subDelaySec >= 5) -5 else subDelaySec + 1
+                            Store.subDelayMs = subDelaySec * 1000L
+                            MPVLib.setPropertyDouble("sub-delay", subDelaySec.toDouble())
+                        }
                         subTracks.filter { it.type == "sub" }.forEach { t ->
                             MpvChip((if (t.selected) "✓ " else "") + t.label) { selectSub(t.id) }
                         }
@@ -552,14 +817,23 @@ private fun MpvScreen(mode: String, intent: Intent, onFinish: () -> Unit, onSwit
 
 @Composable
 private fun MpvChip(label: String, onClick: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
     Text(
         label,
         color = TextMain,
         fontSize = 12.sp,
         modifier = Modifier
             .clip(RoundedCornerShape(16.dp))
-            .background(Surface1)
+            .background(if (focused) Color(0x66FFFFFF) else Surface1)
+            .onFocusChanged { focused = it.isFocused }
             .clickable { onClick() }
             .padding(horizontal = 12.dp, vertical = 7.dp)
     )
+}
+
+/** 片尾距离：优先比例（换集时长不同不误跳），旧数据回退毫秒 */
+private fun mpvOutroMs(mark: Store.PlayMark, duration: Long): Long {
+    if (duration <= 0) return mark.outroMs
+    val raw = if (mark.outroRatio > 0f) (duration * mark.outroRatio).toLong() else mark.outroMs
+    return raw.coerceIn(0L, duration)
 }

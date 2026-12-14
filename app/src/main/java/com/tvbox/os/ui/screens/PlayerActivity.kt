@@ -10,6 +10,7 @@ import android.content.res.Configuration
 import android.graphics.Color as AndroidColor
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.util.Rational
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -73,6 +74,7 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -81,15 +83,20 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
-import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.extractor.DefaultExtractorsFactory
+import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
+import androidx.media3.extractor.ts.TsExtractor
 import androidx.media3.session.MediaSession
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
@@ -99,6 +106,13 @@ import com.tvbox.os.data.LiveApi
 import com.tvbox.os.data.LiveChannel
 import com.tvbox.os.data.LiveSource
 import com.tvbox.os.data.PlayLine
+import com.tvbox.os.data.PlaybackCache
+import com.tvbox.os.data.PlaybackHeaders
+import com.tvbox.os.data.PlaybackLog
+import com.tvbox.os.data.PlaybackPrefetch
+import com.tvbox.os.data.PlaybackRecovery
+import com.tvbox.os.data.PlaybackWatchdog
+import com.tvbox.os.data.PlayerHttpDataSourceFactory
 import com.tvbox.os.data.PlayerTuning
 import com.tvbox.os.data.Repo
 import com.tvbox.os.data.Resolve
@@ -116,6 +130,8 @@ import com.tvbox.os.ui.theme.Surface2
 import com.tvbox.os.ui.theme.TextMain
 import com.tvbox.os.ui.theme.TextSub
 import com.tvbox.os.ui.theme.TVBoxTheme
+import com.tvbox.os.util.NetMonitor
+import com.tvbox.os.util.PlaybackLocks
 import com.tvbox.os.util.RemoteBus
 import com.tvbox.os.util.formatDuration
 import com.tvbox.os.util.isTvUi
@@ -182,6 +198,13 @@ private fun digitOf(key: Key): Int? = when (key) {
 private val ASPECT_LABELS = listOf("适应", "裁剪", "拉伸", "铺满")
 private val SPEEDS = listOf(0.75f, 1f, 1.25f, 1.5f, 2f)
 
+/** 片尾距离：优先用比例（换集时长不同也不会提前跳），旧备份只有毫秒时回退 */
+private fun outroMsOf(mark: Store.PlayMark, duration: Long): Long {
+    if (duration <= 0) return mark.outroMs
+    val raw = if (mark.outroRatio > 0f) (duration * mark.outroRatio).toLong() else mark.outroMs
+    return raw.coerceIn(0L, duration)
+}
+
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
 private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
@@ -218,7 +241,37 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
     var aspect by remember { mutableStateOf(Store.aspect.coerceIn(0, ASPECT_LABELS.size - 1)) }
     var retryTick by remember { mutableStateOf(0) }
     var loadTick by remember { mutableStateOf(0) }
-    var autoRetry by remember { mutableStateOf(0) }
+    // 同一条源原地重试次数（READY 后清零），与「换源次数」分开算
+    var sameRetries by remember { mutableStateOf(0) }
+    var switchedSources by remember { mutableStateOf(0) }
+    var failedLines by remember { mutableStateOf<Set<Int>>(emptySet()) }
+    // 换源/换集/切内核后要跳回的位置；READY 时统一消费
+    var pendingSeekMs by remember { mutableStateOf<Long?>(null) }
+    // 当前地址解析出的请求头与播放中的真实地址（切内核要原样带过去）
+    var activeHeaders by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    // 从另一个内核切过来时带过来的请求头，用一次即清空
+    var switchHeaders by remember {
+        mutableStateOf(PlaybackHeaders.fromJson(intent.getStringExtra("headersJson")))
+    }
+    // 看门狗：每次 setMediaItem 递增，用来区分「这一条媒体」是否已经 READY/见过首帧
+    var mediaSeq by remember { mutableStateOf(0) }
+    var readySeq by remember { mutableStateOf(-1) }
+    var mediaStartedAt by remember { mutableStateOf(0L) }
+    var watchdogRetried by remember { mutableStateOf(false) }
+    var stallTicks by remember { mutableStateOf(0) }
+    var lastWatchPos by remember { mutableStateOf(-1L) }
+    var lastWatchBuf by remember { mutableStateOf(-1L) }
+    var rebufferCount by remember { mutableStateOf(0) }
+    var rebufferMs by remember { mutableStateOf(0L) }
+    var bufferingSince by remember { mutableStateOf(0L) }
+    var rebufferHintShown by remember { mutableStateOf(false) }
+    var netLost by remember { mutableStateOf(false) }
+    var kernelAutoSwitched by remember { mutableStateOf(false) }
+    var prefetchJob by remember { mutableStateOf<Job?>(null) }
+    // 同一集只预取一次，避免每次 READY/重缓冲都取消重来
+    var prefetchStartedFor by remember { mutableStateOf(-1) }
+    var channelSwitchJob by remember { mutableStateOf<Job?>(null) }
+    var stageText by remember { mutableStateOf("正在解析地址…") }
     var position by remember { mutableStateOf(0L) }
     var duration by remember { mutableStateOf(0L) }
     var isPlaying by remember { mutableStateOf(false) }
@@ -244,27 +297,49 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
     var digitJob by remember { mutableStateOf<Job?>(null) }
     val scope = rememberCoroutineScope()
 
-    // 断点位置只在进页面读一次；线路/集数变化后不再续播旧位置
-    val resumeAt = remember {
-        if (mode != "vod") null else runCatching {
-            Store.history().firstOrNull {
-                it.siteKey == siteKey && it.vodId == vodId &&
-                    it.lineIndex == lineIndex && it.epIndex == epIndex
-            }?.position
-        }.getOrNull()
+    // 断点位置只在进页面读一次；读历史走 IO，避免播放器首帧卡在 JSON 解析上。
+    // 线路/集数变化后不再续播旧位置（本 Activity 一次只放一集）。
+    var resumeAt by remember { mutableStateOf<Long?>(null) }
+    LaunchedEffect(Unit) {
+        resumeAt = if (mode != "vod") null else withContext(Dispatchers.IO) {
+            runCatching {
+                Store.history().firstOrNull {
+                    it.siteKey == siteKey && it.vodId == vodId &&
+                        it.lineIndex == lineIndex && it.epIndex == epIndex
+                }?.position
+            }.getOrNull()
+        }
+    }
+
+    // 播放专用 OkHttp：独立连接池、读超时 40s，避免接口/下载把播放连接抢走
+    // 工厂自身按条保存请求头（见 PlayerHttpDataSourceFactory），不会把上个频道的头带到下一条
+    val httpFactory = remember {
+        PlayerHttpDataSourceFactory(Repo.net.playerClient, Store.userAgent)
+    }
+    // TS/直播流解析参数：开 HDMV DTS 音轨、放宽时间戳搜索范围（部分 IPTV 源靠这个才起播）
+    val extractorsFactory = remember {
+        DefaultExtractorsFactory()
+            .setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_ENABLE_HDMV_DTS_AUDIO_STREAMS)
+            .setTsExtractorTimestampSearchBytes(TsExtractor.DEFAULT_TIMESTAMP_SEARCH_BYTES * 10)
+    }
+    // 数据源：点播 = 缓存(EOF 恢复(默认分派))，直播/本地 = EOF 恢复(默认分派)；直播不写缓存
+    val dataSourceFactory = remember(mode) {
+        val upstream = androidx.media3.datasource.DefaultDataSource.Factory(ctx, httpFactory)
+        val recovered = com.tvbox.os.data.HttpEofRecoveryDataSource.Factory(upstream)
+        if (mode == "vod") PlaybackCache.dataSourceFactory(ctx, recovered) ?: recovered else recovered
     }
 
     val player = remember {
-        val http = DefaultHttpDataSource.Factory()
-            .setUserAgent(Store.userAgent)
-            .setAllowCrossProtocolRedirects(true)
-        // DefaultDataSource 认 http/https，同时按 scheme 分派 file / rtmp / udp，
-        // 光用 DefaultHttpDataSource 的话直播源里的 rtmp 与本地文件都播不了
-        val ds = androidx.media3.datasource.DefaultDataSource.Factory(ctx, http)
-        val lowLatency = mode == "live" && Store.liveBuffer == 1
+        // 硬解失败自动换软解：由 ExoPlayer 的解码器回退负责，开关放在这里才真正生效
+        val renderers = DefaultRenderersFactory(ctx)
+            .setEnableDecoderFallback(Store.hwDecFallback)
+        val profile = if (mode == "live" && Store.liveBuffer == 1) {
+            PlayerTuning.PROFILE_LOW_LATENCY
+        } else Store.bufferProfile
         ExoPlayer.Builder(ctx)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(ds))
-            .setLoadControl(PlayerTuning.loadControl(lowLatency))
+            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory, extractorsFactory))
+            .setLoadControl(PlayerTuning.loadControl(profile))
+            .setRenderersFactory(renderers)
             // 音频焦点：来电/耳机断开/其他应用播放时自动暂停与恢复
             .setAudioAttributes(
                 AudioAttributes.Builder()
@@ -300,15 +375,63 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
         onDispose { runCatching { ctx.unregisterReceiver(receiver) } }
     }
 
-    fun loadEpisode(li: Int, ei: Int) {
+    /** 落一次进度：调大小时也调它，避免被系统杀进程时整段进度全丢 */
+    fun saveProgress() {
+        if (mode != "vod" || vodId.isBlank()) return
+        // 用播放器真实位置，不用 800ms 采样值，少丢最后不到 1 秒
+        val at = player.currentPosition.takeIf { it > 0 } ?: position
+        if (at <= 0) return
+        Store.saveHistory(
+            HistoryItem(
+                siteKey = siteKey,
+                vodId = vodId,
+                name = title,
+                pic = picUrl,
+                lineIndex = lineIndex,
+                epIndex = epIndex,
+                position = at,
+                duration = duration.coerceAtLeast(0),
+                updatedAt = System.currentTimeMillis()
+            )
+        )
+    }
+
+    // 切后台：默认暂停；只有用户显式打开「后台播放」才继续出声
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, player) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) {
+                if (!Store.backgroundAudio && player.isPlaying) player.pause()
+                // 退后台前用播放器真实位置落一次，进程被杀也不丢最后几秒
+                saveProgress()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    /**
+     * 切集/换源统一入口。
+     * [seekMs] 非空时，新源 READY 后跳回这个位置：换线路、自动换源、跨站换源都不再从头播。
+     */
+    fun loadEpisode(li: Int, ei: Int, seekMs: Long? = null) {
         val line = lines.getOrNull(li) ?: return
         if (line.episodes.isEmpty()) return
+        saveProgress()
         lineIndex = li
         epIndex = ei.coerceIn(0, line.episodes.size - 1)
         rawUrl = line.episodes[epIndex].url
         playUrl = null
         err = null
         crossTried = false
+        // crossSearching 是「正在跨站搜索」的互斥标志，换集后必须放开，
+        // 否则上一集的搜索状态会残留，后面所有线路都失败时再也走不到跨站换源
+        crossSearching = false
+        sameRetries = 0
+        switchedSources = 0
+        watchdogRetried = false
+        stallTicks = 0
+        pendingSeekMs = seekMs?.takeIf { it > 2_000 }
         position = 0L
         duration = 0L
         loadTick += 1
@@ -316,12 +439,16 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
 
     fun nextEpisode() {
         val line = lines.getOrNull(lineIndex) ?: return
-        autoRetry = 0
+        sameRetries = 0
+        switchedSources = 0
+        failedLines = emptySet()
         if (epIndex + 1 < line.episodes.size) loadEpisode(lineIndex, epIndex + 1) else err = "已经是最后一集"
     }
 
     fun prevEpisode() {
-        autoRetry = 0
+        sameRetries = 0
+        switchedSources = 0
+        failedLines = emptySet()
         if (epIndex > 0) loadEpisode(lineIndex, epIndex - 1)
     }
 
@@ -329,15 +456,21 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
         if (channels.isEmpty()) return
         val next = (channelIndex + delta + channels.size) % channels.size
         channelIndex = next
-        autoRetry = 0
         triedLiveUrls = emptySet()
         title = channels[next].name
-        rawUrl = channels[next].url
-        playUrl = null
         err = null
+        sameRetries = 0
+        pendingSeekMs = null
         position = 0L
         duration = 0L
-        loadTick += 1
+        // 连按「下一个」只加载最终停留的那个台，避免连续 loadfile/prepare
+        channelSwitchJob?.cancel()
+        channelSwitchJob = scope.launch {
+            delay(250)
+            rawUrl = channels.getOrNull(channelIndex)?.url
+            playUrl = null
+            loadTick += 1
+        }
     }
 
     fun refreshAudio(tracks: androidx.media3.common.Tracks) {
@@ -393,12 +526,13 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
         if (channels.isEmpty() || n !in 1..channels.size) return
         val idx = n - 1
         channelIndex = idx
-        autoRetry = 0
         triedLiveUrls = emptySet()
         title = channels[idx].name
         rawUrl = channels[idx].url
         playUrl = null
         err = null
+        sameRetries = 0
+        pendingSeekMs = null
         position = 0L
         duration = 0L
         loadTick += 1
@@ -450,6 +584,8 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
      */
     suspend fun tryCrossSource(): Boolean {
         if (mode != "vod" || title.isBlank()) return false
+        // 跨站搜索要几十秒，先记住搜索前的进度，别等搜完已经归零
+        val keepPos = player.currentPosition.coerceAtLeast(0)
         val sites = Repo.config?.playableSites
             ?.filter { it.searchable && it.key != siteKey }
             ?.take(8) ?: return false
@@ -486,19 +622,219 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
         crossSearching = false
         if (found == null) return false
         val (siteName, newLines, newPic) = found
+        val keep = keepPos
         lines = newLines
         lineIndex = 0
         epIndex = epIndex.coerceAtMost(newLines[0].episodes.size - 1)
         rawUrl = newLines[0].episodes[epIndex].url
         if (picUrl.isBlank()) picUrl = newPic
         crossTried = true
+        sameRetries = 0
+        switchedSources = 0
+        failedLines = emptySet()
+        pendingSeekMs = keep.takeIf { it > 2_000 }
         loadTick += 1
         err = null
+        PlaybackLog.log("switch", "跨站换源到「$siteName」，从 ${keep}ms 继续")
         // 用 Toast 提示已从哪个站换源
         runCatching {
             android.widget.Toast.makeText(ctx, "已从「$siteName」换源", android.widget.Toast.LENGTH_SHORT).show()
         }
         return true
+    }
+
+    fun currentSeekPosition(): Long =
+        player.currentPosition.coerceAtLeast(0).takeIf { it > 1_000 } ?: position
+
+    /** 同一条源从当前位置重连（Exo 会对 seek 后的请求自动带 Range） */
+    fun retrySameSource(reason: String) {
+        val at = currentSeekPosition()
+        pendingSeekMs = at.takeIf { it > 2_000 }
+        err = null
+        loading = true
+        stageText = if (mode == "live") "正在重连直播源…" else "正在从 ${formatDuration(at)} 重连…"
+        PlaybackLog.log("retry", "同源重连 @${at}ms：$reason")
+        // 解析阶段就失败时没有 playUrl，重跑解析
+        if (playUrl == null) loadTick += 1 else retryTick += 1
+    }
+
+    /** 换下一条线路；线路都试过再跨站找同名资源。换源保持当前进度 */
+    fun switchToNextSource(reason: String, fallbackText: String? = null) {
+        if (mode == "live") {
+            val current = channels.getOrNull(channelIndex)
+            val failed = rawUrl.orEmpty()
+            if (Store.liveAutoSwitch && current != null && failed.isNotBlank()) {
+                val nextUrl = LiveApi.fallbackUrls(current.name, failed).firstOrNull { it !in triedLiveUrls }
+                if (nextUrl != null) {
+                    triedLiveUrls = triedLiveUrls + failed
+                    err = null
+                    rawUrl = nextUrl
+                    sameRetries = 0
+                    PlaybackLog.log("switch", "直播换备用源：${PlaybackLog.hostOf(nextUrl)}（$reason）")
+                    return
+                }
+            }
+            if (sameRetries < Store.playbackRetryLimit) {
+                sameRetries++
+                retrySameSource(reason)
+            } else {
+                err = fallbackText ?: "这个频道暂时播不了，按「下一个」换台或稍后再试"
+            }
+            return
+        }
+        if (mode != "vod") {
+            err = fallbackText ?: "播放失败"
+            return
+        }
+        Store.markLineFailed(siteKey, vodId, lineIndex)
+        failedLines = failedLines + lineIndex
+        val at = currentSeekPosition()
+        val remaining = lines.indices
+            .filter { it != lineIndex && it !in failedLines && lines[it].episodes.isNotEmpty() }
+            // 最近失败过的线路排到最后，别在两个坏线路之间来回跳
+            .sortedBy { if (Store.lineFailedRecently(siteKey, vodId, it)) 1 else 0 }
+        val next = remaining.firstOrNull()
+        if (next != null && switchedSources < Store.sourceSwitchLimit) {
+            switchedSources++
+            PlaybackLog.log("switch", "换到线路 ${next + 1}，从 ${at}ms 继续（$reason）")
+            loadEpisode(next, epIndex.coerceAtMost(lines[next].episodes.size - 1), at)
+            return
+        }
+        if (!crossTried && !crossSearching) {
+            crossTried = true
+            scope.launch {
+                val ok = runCatching { tryCrossSource() }.getOrDefault(false)
+                if (!ok) err = fallbackText ?: "线路都试过了，换站也没找到可播源"
+            }
+            return
+        }
+        err = fallbackText ?: "线路都试过了，可以稍后再试或换个站点"
+    }
+
+    /** 解码失败时带着进度切 mpv 软解（只自动切一次，避免来回跳） */
+    fun switchToMpv(reason: String) {
+        val url = playUrl ?: return
+        val i = Intent(ctx, MpvPlayerActivity::class.java).apply {
+            intent.extras?.let { putExtras(it) }
+            putExtra("playUrl", url)
+            putExtra("startMs", currentSeekPosition())
+            putExtra("speed", speed)
+            putExtra("title", title)
+            putExtra("headersJson", PlaybackHeaders.toJson(activeHeaders))
+            for (h in activeHeaders) {
+                if (h.key.equals("User-Agent", true)) putExtra("channelUa", h.value)
+                if (h.key.equals("Referer", true)) putExtra("channelReferer", h.value)
+            }
+            if (mode == "live") {
+                // 切台后当前频道已不是 intent 里的初始频道，必须带最新的
+                channels.getOrNull(channelIndex)?.let { ch ->
+                    putExtra("channelUrl", ch.url)
+                    putExtra("sourceUrl", intent.getStringExtra("sourceUrl").orEmpty())
+                }
+            }
+        }
+        i.flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        kernelAutoSwitched = true
+        PlaybackLog.log("kernel", "切 mpv 软解 @${currentSeekPosition()}ms（$reason）")
+        runCatching { android.widget.Toast.makeText(ctx, "解码失败，已切 mpv 软解", android.widget.Toast.LENGTH_SHORT).show() }
+        ctx.startActivity(i)
+        (ctx as? Activity)?.finish()
+    }
+
+    /** 预取下一集开头一段到点播缓存：仅开启、仅直链、仅非计费网络 */
+    fun startPrefetch() {
+        if (mode != "vod" || !Store.preloadNext || Store.exoCacheMb <= 0) return
+        val line = lines.getOrNull(lineIndex) ?: return
+        val next = line.episodes.getOrNull(epIndex + 1) ?: return
+        val parsed = PlaybackHeaders.parse(next.url)
+        if (!Resolve.isDirect(parsed.url)) return
+        val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
+        if (cm?.isActiveNetworkMetered == true) return
+        // 条件都满足才占坑，避免「先标记已预取、再因为计费网络跳过」导致这一集永远不预取
+        val token = lineIndex * 1000 + epIndex
+        if (prefetchStartedFor == token) return
+        prefetchStartedFor = token
+        prefetchJob?.cancel()
+        prefetchJob = scope.launch(Dispatchers.IO) {
+            runCatching {
+                PlaybackPrefetch.run(
+                    ctx,
+                    parsed.url,
+                    PlaybackCache.keyFor(siteKey, vodId, lineIndex, epIndex + 1),
+                    parsed.headers
+                )
+            }
+        }
+    }
+
+    fun handlePlaybackError(error: PlaybackException) {
+        loading = false
+        countdown = null
+        morePanel = false
+        subPanel = false
+        val kind = PlaybackRecovery.kindOf(error.errorCode)
+        PlaybackLog.log(
+            "error",
+            "${error.errorCodeName} kind=$kind url=${PlaybackLog.hostOf(playUrl ?: rawUrl.orEmpty())} pos=${currentSeekPosition()}"
+        )
+        if (mode == "live") {
+            switchToNextSource(error.errorCodeName, PlaybackRecovery.textFor(error))
+            return
+        }
+        if (mode != "vod") {
+            err = PlaybackRecovery.textFor(error)
+            return
+        }
+        val hasOther = lines.indices.any { it != lineIndex && lines[it].episodes.isNotEmpty() }
+        val canSwitchKernel = Store.mpvAvailable && !kernelAutoSwitched
+        val action = PlaybackRecovery.decide(
+            kind = kind,
+            sameSourceRetries = sameRetries,
+            maxSameSourceRetries = Store.playbackRetryLimit,
+            kernelCanSwitch = canSwitchKernel,
+            hasOtherSource = hasOther
+        )
+        when (action) {
+            PlaybackRecovery.Action.RETRY_SAME -> {
+                sameRetries++
+                retrySameSource(error.errorCodeName)
+            }
+            PlaybackRecovery.Action.SWITCH_KERNEL -> switchToMpv(error.errorCodeName)
+            PlaybackRecovery.Action.SWITCH_SOURCE ->
+                switchToNextSource(error.errorCodeName, PlaybackRecovery.textFor(error))
+            PlaybackRecovery.Action.FATAL -> err = PlaybackRecovery.textFor(error)
+        }
+    }
+
+    // 播放期间保持 WiFi 高性能；退出时释放，不影响省电策略
+    DisposableEffect(Unit) {
+        PlaybackLocks.acquire(ctx)
+        onDispose {
+            prefetchJob?.cancel()
+            PlaybackLocks.release()
+        }
+    }
+
+    // 网络掉线/恢复：恢复后从当前位置重试，而不是让用户退出播放器
+    DisposableEffect(player) {
+        val monitor = if (!Store.netAutoResume) null else NetMonitor.register(
+            ctx,
+            onLost = {
+                netLost = true
+                PlaybackLog.log("network", "网络断开")
+            },
+            onAvailable = {
+                if (netLost) {
+                    netLost = false
+                    PlaybackLog.log("network", "网络恢复，准备续播")
+                    if (err != null || player.playerError != null) {
+                        sameRetries = 0
+                        retrySameSource("网络恢复")
+                    }
+                }
+            }
+        )
+        onDispose { runCatching { monitor?.close() } }
     }
 
     DisposableEffect(player) { onDispose { player.release() } }
@@ -513,69 +849,70 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                 refreshAudio(tracks)
             }
 
+            override fun onRenderedFirstFrame() {
+                loading = false
+                stageText = ""
+                if (mediaSeq == readySeq) watchdogRetried = false
+                PlaybackLog.log("ready", "首帧已渲染 ${PlaybackLog.hostOf(playUrl.orEmpty())}")
+            }
+
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (player.duration > 0) duration = player.duration
                 if (playbackState == Player.STATE_READY) {
                     loading = false
+                    readySeq = mediaSeq
+                    watchdogRetried = false
+                    stallTicks = 0
+                    sameRetries = 0
+                    stageText = ""
                     if (mode == "vod") {
-                        if (!introSeekDone && mark.skip && mark.introEndMs > 1_000 &&
+                        val pending = pendingSeekMs
+                        pendingSeekMs = null
+                        if (pending != null && pending > 1_000 && (duration <= 0 || pending < duration - 5_000)) {
+                            player.seekTo(pending)
+                            PlaybackLog.log("seek", "换源/重连回到 ${pending}ms")
+                        } else if (!introSeekDone && Store.autoSkipIntro && mark.skip && mark.introEndMs > 1_000 &&
                             mark.introEndMs < duration - 1_000 &&
                             player.currentPosition < mark.introEndMs
                         ) {
                             introSeekDone = true
                             player.seekTo(mark.introEndMs)
                         } else if (!resumed) {
-                            if (resumeAt != null && resumeAt > 1_000 && resumeAt < duration - 5_000) {
-                                player.seekTo(resumeAt)
-                            }
+                            val r = resumeAt
+                            if (r != null && r > 1_000 && r < duration - 5_000) player.seekTo(r)
                         }
                         resumed = true
+                        startPrefetch()
+                    } else {
+                        pendingSeekMs = null
                     }
                 }
-                if (playbackState == Player.STATE_BUFFERING) loading = true
+                if (playbackState == Player.STATE_BUFFERING) {
+                    loading = true
+                    if (readySeq == mediaSeq && bufferingSince == 0L) {
+                        bufferingSince = SystemClock.elapsedRealtime()
+                        rebufferCount++
+                    }
+                    stageText = if (readySeq == mediaSeq) "缓冲中…" else "连接源…"
+                }
+                if (playbackState == Player.STATE_READY && bufferingSince > 0) {
+                    rebufferMs += SystemClock.elapsedRealtime() - bufferingSince
+                    bufferingSince = 0
+                    if (!rebufferHintShown && rebufferCount >= 5) {
+                        rebufferHintShown = true
+                        runCatching {
+                            android.widget.Toast.makeText(
+                                ctx,
+                                "网络不稳，已缓冲 $rebufferCount 次；可在设置里切「稳定」缓冲档或换线路",
+                                android.widget.Toast.LENGTH_LONG
+                            ).show()
+                        }
+                    }
+                }
             }
 
             override fun onPlayerError(error: PlaybackException) {
-                loading = false
-                countdown = null
-                // 出错时先收起弹层，避免错误提示压在字幕/设置面板上
-                morePanel = false
-                subPanel = false
-                // 直播：同一频道的备用线路自动切换（FongMi 口碑点），跳过已试过的地址
-                if (mode == "live" && Store.liveAutoSwitch) {
-                    val current = channels.getOrNull(channelIndex)
-                    val failed = rawUrl.orEmpty()
-                    if (current != null && failed.isNotBlank()) {
-                        val nextUrl = LiveApi.fallbackUrls(current.name, failed)
-                            .firstOrNull { it !in triedLiveUrls }
-                        if (nextUrl != null) {
-                            triedLiveUrls = triedLiveUrls + failed
-                            err = null
-                            rawUrl = nextUrl
-                            return
-                        }
-                    }
-                }
-                // 同集换下一条线路再试，最多两次；仍失败才把错误交给用户
-                if (mode == "vod" && autoRetry < 2 && lines.size > 1) {
-                    val next = (lineIndex + 1) % lines.size
-                    if (next != lineIndex && lines[next].episodes.isNotEmpty()) {
-                        autoRetry += 1
-                        err = null
-                        loadEpisode(next, epIndex.coerceAtMost(lines[next].episodes.size - 1))
-                        return
-                    }
-                }
-                // 本片线路都试过了：跨站按片名找同名资源再试一次
-                if (mode == "vod" && !crossTried && !crossSearching) {
-                    crossTried = true
-                    scope.launch {
-                        val ok = tryCrossSource()
-                        if (!ok) err = playerErrorText(error)
-                    }
-                    return
-                }
-                err = playerErrorText(error)
+                handlePlaybackError(error)
             }
         }
         player.addListener(listener)
@@ -594,26 +931,47 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                 err = "本地文件不存在或已被删除"
             }
         } else if (mode == "vod") {
-            val site = Repo.siteByKey(siteKey)
-            if (site != null) {
-                val detail = runCatching { CmsApi.detail(site, vodId) }.getOrNull()
-                val playable = detail?.lines.orEmpty()
-                    .map { it.copy(episodes = it.episodes.filter { e -> e.url.isNotBlank() }) }
-                    .filter { it.episodes.isNotEmpty() }
-                if (detail != null && playable.isNotEmpty()) {
-                    lines = playable
-                    if (detail.vod.name.isNotBlank()) title = detail.vod.name
-                    picUrl = detail.vod.pic
-                    // Intent 里的线路可能正好是空线路，回落到第一条有内容的线路
-                    val li = lineIndex.takeIf { it in playable.indices } ?: 0
-                    lineIndex = li
-                    epIndex = epIndex.coerceIn(0, playable[li].episodes.size - 1)
-                    rawUrl = playable[li].episodes[epIndex].url
-                } else {
-                    err = if (detail == null) "没拿到播放地址" else "这部片没有可播放的线路"
+            // 切内核带过来的直链：直接起播，详情只在后台补齐（换源/切集仍可用）
+            val direct = intent.getStringExtra("playUrl").orEmpty()
+            val startMs = intent.getLongExtra("startMs", 0L)
+            if (direct.isNotBlank()) {
+                rawUrl = direct
+                if (startMs > 2_000) pendingSeekMs = startMs
+                if (title.isBlank()) title = intent.getStringExtra("title").orEmpty()
+                scope.launch(Dispatchers.IO) {
+                    val site = Repo.siteByKey(siteKey) ?: return@launch
+                    val detail = runCatching { CmsApi.detail(site, vodId) }.getOrNull() ?: return@launch
+                    val playable = detail.lines
+                        .map { it.copy(episodes = it.episodes.filter { e -> e.url.isNotBlank() }) }
+                        .filter { it.episodes.isNotEmpty() }
+                    withContext(Dispatchers.Main) {
+                        if (playable.isNotEmpty()) lines = playable
+                        if (detail.vod.name.isNotBlank() && title.isBlank()) title = detail.vod.name
+                        if (picUrl.isBlank()) picUrl = detail.vod.pic
+                    }
                 }
             } else {
-                err = "站点信息丢失，返回重新打开"
+                val site = Repo.siteByKey(siteKey)
+                if (site != null) {
+                    val detail = runCatching { CmsApi.detail(site, vodId) }.getOrNull()
+                    val playable = detail?.lines.orEmpty()
+                        .map { it.copy(episodes = it.episodes.filter { e -> e.url.isNotBlank() }) }
+                        .filter { it.episodes.isNotEmpty() }
+                    if (detail != null && playable.isNotEmpty()) {
+                        lines = playable
+                        if (detail.vod.name.isNotBlank()) title = detail.vod.name
+                        picUrl = detail.vod.pic
+                        // Intent 里的线路可能正好是空线路，回落到第一条有内容的线路
+                        val li = lineIndex.takeIf { it in playable.indices } ?: 0
+                        lineIndex = li
+                        epIndex = epIndex.coerceIn(0, playable[li].episodes.size - 1)
+                        rawUrl = playable[li].episodes[epIndex].url
+                    } else {
+                        err = if (detail == null) "没拿到播放地址" else "这部片没有可播放的线路"
+                    }
+                } else {
+                    err = "站点信息丢失，返回重新打开"
+                }
             }
         } else {
             val sourceUrl = intent.getStringExtra("sourceUrl").orEmpty()
@@ -629,7 +987,8 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
             channelIndex = channels.indexOfFirst { it.url == channelUrl }.coerceAtLeast(0)
             title = channels.getOrNull(channelIndex)?.name ?: title
             rawUrl = channels.getOrNull(channelIndex)?.url
-            if (rawUrl == null) err = "这个频道没取到地址"
+            if (rawUrl == null) { err = "这个频道没取到地址" }
+            Unit
         }
       }.onFailure { err = it.message ?: "加载失败" }
         loading = false
@@ -640,19 +999,31 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
         loading = true
         err = null
         playUrl = null
+        stageText = "正在解析地址…"
         if (mode == "local") {
             // 本地文件无需解析，直接播放
+            activeHeaders = emptyMap()
             playUrl = raw
             return@LaunchedEffect
         }
+        val parsed = if (mode == "live") {
+            PlaybackHeaders.forChannel(channels.getOrNull(channelIndex), raw)
+        } else {
+            PlaybackHeaders.parse(raw)
+        }
+        activeHeaders = parsed.headers
+        stageText = "正在连接源…"
         var resolved = true
-        val real = runCatching { Resolve.playable(raw) }.getOrElse { e ->
+        val real = runCatching { Resolve.playable(parsed.url) }.getOrElse { e ->
             resolved = false
             err = e.message ?: "这条线路没法直接播放"
-            raw
+            parsed.url
         }
         if (resolved) {
-            playUrl = real
+            val realParsed = PlaybackHeaders.parse(real)
+            if (realParsed.headers.isNotEmpty()) activeHeaders = activeHeaders + realParsed.headers
+            playUrl = realParsed.url
+            PlaybackLog.log("resolve", "解析完成 ${PlaybackLog.hostOf(realParsed.url)}")
         } else {
             loading = false
         }
@@ -661,6 +1032,25 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
     LaunchedEffect(playUrl, retryTick) {
         val url = playUrl ?: return@LaunchedEffect
         runCatching {
+            val headers = LinkedHashMap<String, String>().apply {
+                putAll(switchHeaders)
+                putAll(activeHeaders)
+            }
+            switchHeaders = emptyMap()
+            // 记回落盘用的请求头：切内核/重连时还能原样带过去（switchHeaders 只用一次）
+            activeHeaders = headers
+            // 请求头按当前这一条媒体设置：直播切台不会沿用上一个频道的 UA/Referer
+            httpFactory.setHeaders(headers)
+            mediaSeq += 1
+            readySeq = -1
+            mediaStartedAt = SystemClock.elapsedRealtime()
+            // 注意：这里不能重置 watchdogRetried。看门狗重试会走到这里重载，
+            // 若在此清零就会变成「重试 → 清零 → 再重试」的死循环。
+            stallTicks = 0
+            lastWatchPos = -1
+            lastWatchBuf = -1
+            loading = true
+            stageText = if (mode == "live") "正在连接直播源…" else "正在连接源…"
             val subtitle = if (mode == "live") {
                 channels.getOrNull(channelIndex)?.group.orEmpty()
             } else {
@@ -671,10 +1061,16 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                 .setSubtitle(subtitle.ifBlank { null })
                 .setArtworkUri(if (picUrl.isNotBlank()) android.net.Uri.parse(picUrl) else null)
                 .build()
-            player.setMediaItem(MediaItem.Builder().setUri(url).setMediaMetadata(metadata).build())
+            val builder = MediaItem.Builder().setUri(url).setMediaMetadata(metadata)
+            if (mode == "vod" && vodId.isNotBlank()) {
+                // 稳定 cache key：同一集换 token 也不会让缓存永远 miss
+                builder.setCustomCacheKey(PlaybackCache.keyFor(siteKey, vodId, lineIndex, epIndex))
+            }
+            player.setMediaItem(builder.build())
             player.setPlaybackSpeed(speed)
             player.prepare()
             player.playWhenReady = true
+            PlaybackLog.log("load", "开始加载 ${PlaybackLog.hostOf(url)} headers=${headers.keys}")
         }.onFailure {
             loading = false
             err = it.message ?: "播放失败"
@@ -698,11 +1094,58 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                     err = "直播已结束，按「下一个」换台"
                 }
             } else if (
-                mode == "vod" && mark.skip && mark.outroMs > 0 && duration > 0 &&
-                position >= duration - mark.outroMs && countdown == null && !outroArmed
+                mode == "vod" && Store.autoSkipIntro && mark.skip && duration > 0 &&
+                position >= duration - outroMsOf(mark, duration) &&
+                (mark.outroRatio > 0f || mark.outroMs > 0) &&
+                countdown == null && !outroArmed
             ) {
                 countdown = 5
                 outroArmed = true
+            }
+            // 看门狗：起播超时 + 位置/缓冲都不动，自动救一次再换源
+            if (err == null && playUrl != null) {
+                val now = SystemClock.elapsedRealtime()
+                val elapsed = if (mediaStartedAt > 0) now - mediaStartedAt else 0L
+                val ready = player.playbackState == Player.STATE_READY
+                if (readySeq != mediaSeq && PlaybackWatchdog.startupTimedOut(elapsed, false) &&
+                    player.playWhenReady && player.playbackState != Player.STATE_IDLE
+                ) {
+                    if (!watchdogRetried) {
+                        watchdogRetried = true
+                        PlaybackLog.log("watchdog", "起播超过 20s 未就绪，原地重连")
+                        retrySameSource("起播超时")
+                    } else {
+                        watchdogRetried = false
+                        switchToNextSource("起播超时")
+                    }
+                } else if (ready && readySeq == mediaSeq) {
+                    if (player.isPlaying) {
+                        val pos = player.currentPosition
+                        val buf = player.bufferedPosition
+                        if (pos != lastWatchPos || buf != lastWatchBuf) {
+                            lastWatchPos = pos
+                            lastWatchBuf = buf
+                            stallTicks = 0
+                        } else {
+                            stallTicks++
+                        }
+                        if (PlaybackWatchdog.isStalled(stallTicks * 800L, true, true)) {
+                            stallTicks = 0
+                            if (!watchdogRetried) {
+                                watchdogRetried = true
+                                PlaybackLog.log("watchdog", "播放位置和缓冲 10s 未前进，原地重连")
+                                retrySameSource("卡死 10 秒")
+                            } else {
+                                watchdogRetried = false
+                                switchToNextSource("卡死 10 秒")
+                            }
+                        }
+                    } else {
+                        stallTicks = 0
+                        lastWatchPos = -1
+                        lastWatchBuf = -1
+                    }
+                }
             }
             delay(800)
         }
@@ -775,32 +1218,39 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
     }
 
     DisposableEffect(Unit) {
-        onDispose {
-            if (mode == "vod") {
-                if (vodId.isNotBlank()) {
-                    Store.saveHistory(
-                        HistoryItem(
-                            siteKey = siteKey,
-                            vodId = vodId,
-                            name = title,
-                            pic = picUrl,
-                            lineIndex = lineIndex,
-                            epIndex = epIndex,
-                            position = position,
-                            duration = duration.coerceAtLeast(0),
-                            updatedAt = System.currentTimeMillis()
-                        )
-                    )
-                }
-            }
+        onDispose { saveProgress() }
+    }
+
+    // 每 20 秒落一次进度：后台被杀/崩溃时最多丢 20 秒，而不是整集
+    LaunchedEffect(player, lineIndex, epIndex) {
+        while (true) {
+            delay(20_000)
+            saveProgress()
         }
     }
 
     val focus = remember { FocusRequester() }
-    // 等第一帧布局完成再抢焦点，避免 FocusRequester 未挂载时抛异常
+    /** 控制条第一颗按钮，控制条出现时把遥控焦点交给它 */
+    val firstChipFocus = remember { FocusRequester() }
+    /** 错误提示里的「重试」按钮 */
+    val retryFocus = remember { FocusRequester() }
+    val subPanelFocus = remember { FocusRequester() }
+    val morePanelFocus = remember { FocusRequester() }
+    // 等第一帧布局完成再抢焦点；控制条显示时让位给第一颗按钮
     LaunchedEffect(Unit) {
         delay(80)
-        runCatching { focus.requestFocus() }
+        if (!controls) runCatching { focus.requestFocus() }
+    }
+    // 控制条显示 -> 焦点进控制条；隐藏 -> 焦点回播放器，保证方向键继续是快进/快退
+    LaunchedEffect(controls, subPanel, morePanel, err) {
+        delay(60)
+        when {
+            err != null -> runCatching { retryFocus.requestFocus() }
+            subPanel -> runCatching { subPanelFocus.requestFocus() }
+            morePanel -> runCatching { morePanelFocus.requestFocus() }
+            controls -> runCatching { firstChipFocus.requestFocus() }
+            else -> runCatching { focus.requestFocus() }
+        }
     }
     var startPos by remember { mutableStateOf(0L) }
     var dragAcc by remember { mutableStateOf(0f) }
@@ -950,6 +1400,18 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                     }
                 }
 
+                // 控制条打开 / 面板打开 / 错误提示出现时，方向键必须交给焦点系统，
+                // 否则根节点会把按键吃掉，遥控器永远选不到「字幕 / 更多 / 重试」这些按钮
+                if (key == Key.Menu) {
+                    when {
+                        subPanel -> subPanel = false
+                        morePanel -> morePanel = false
+                        else -> controls = !controls
+                    }
+                    return@onKeyEvent true
+                }
+                if (controls || subPanel || morePanel || err != null) return@onKeyEvent false
+
                 when (key) {
                     Key.DirectionCenter, Key.Enter -> {
                         if (player.isPlaying) player.pause() else player.play()
@@ -976,7 +1438,6 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                         if (mode == "live") switchChannel(1) else nextEpisode()
                         true
                     }
-                    Key.Menu -> { controls = !controls; true }
                     else -> false
                 }
             }
@@ -1115,7 +1576,7 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                     ) {
                         CircularProgressIndicator(color = Brand, strokeWidth = 3.dp, modifier = Modifier.size(34.dp))
                         Spacer(Modifier.height(8.dp))
-                        Text("缓冲中…", color = TextSub, fontSize = 12.sp)
+                        Text(stageText.ifBlank { "缓冲中…" }, color = TextSub, fontSize = 12.sp)
                     }
                 } else {
                     Box(
@@ -1157,7 +1618,10 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        ControlChip(if (cues.isEmpty()) "字幕" else "字幕 ✓") {
+                        ControlChip(
+                            if (cues.isEmpty()) "字幕" else "字幕 ✓",
+                            modifier = Modifier.focusRequester(firstChipFocus)
+                        ) {
                             subPanel = true
                             controls = true
                         }
@@ -1175,16 +1639,9 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                             aspect = (aspect + 1) % ASPECT_LABELS.size
                             Store.aspect = aspect
                         }
-                        // 一键切换到 mpv 软解内核（保留当前集/频道进度参数）
+                        // 一键切换到 mpv 软解内核：带当前进度与已解析地址，不再重新请求详情
                         if (Store.mpvAvailable) {
-                            ControlChip("mpv内核") {
-                                val i = android.content.Intent(ctx, com.tvbox.os.ui.screens.MpvPlayerActivity::class.java)
-                                intent.extras?.let { i.putExtras(it) }
-                                i.flags = android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP
-                                ctx.startActivity(i)
-                                // 切内核后必须结束当前播放器，否则返回键会回到仍在播放的旧实例
-                                (ctx as? android.app.Activity)?.finish()
-                            }
+                            ControlChip("mpv内核") { switchToMpv("手动切内核") }
                         }
                     }
                     Row(
@@ -1200,12 +1657,15 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                             ControlChip("下一集") { nextEpisode() }
                             if (lines.size > 1) {
                                 ControlChip("换线路") {
-                                    val next = lines.indices.firstOrNull { it != lineIndex } ?: lineIndex
-                                    lineIndex = next
-                                    epIndex = epIndex.coerceIn(0, lines[next].episodes.size - 1)
-                                    rawUrl = lines[next].episodes[epIndex].url
-                                    playUrl = null
-                                    autoRetry = 0
+                                    val at = currentSeekPosition()
+                                    val next = lines.indices
+                                        .filter { it != lineIndex && it !in failedLines && lines[it].episodes.isNotEmpty() }
+                                        .sortedBy { if (Store.lineFailedRecently(siteKey, vodId, it)) 1 else 0 }
+                                        .firstOrNull()
+                                    if (next != null) {
+                                        PlaybackLog.log("switch", "手动换线路 ${next + 1}，从 ${at}ms 继续")
+                                        loadEpisode(next, epIndex.coerceAtMost(lines[next].episodes.size - 1), at)
+                                    }
                                 }
                             }
                         }
@@ -1269,7 +1729,7 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 6.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        ControlChip(if (audioPick < 0) "自动 ✓" else "自动") {
+                        ControlChip(if (audioPick < 0) "自动 ✓" else "自动", modifier = Modifier.focusRequester(morePanelFocus)) {
                             audioPick = -1
                             if (mode == "vod") Store.setAudioPref(vodKey, -1)
                             applyAudio()
@@ -1301,10 +1761,15 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                             }
                         }
                         ControlChip(
-                            if (mark.outroMs > 0) "片尾 ${formatDuration(mark.outroMs)}" else "记片尾开始"
+                            if (mark.outroRatio > 0f || mark.outroMs > 0)
+                                "片尾 ${formatDuration(outroMsOf(mark, duration))}" else "记片尾开始"
                         ) {
                             if (duration > 0 && position < duration) {
-                                mark = mark.copy(outroMs = duration - position)
+                                val left = duration - position
+                                mark = mark.copy(
+                                    outroMs = left,
+                                    outroRatio = (left.toFloat() / duration).coerceIn(0f, 1f)
+                                )
                                 Store.setMark(vodKey, mark)
                             }
                         }
@@ -1318,7 +1783,7 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                         }
                     }
                     Text(
-                        "记在当前播放位置；只对这部片生效。片尾按「距结尾的时长」记，换集不用重记。",
+                        "记在当前播放位置；只对这部片生效。片尾按「距结尾的比例」记，换集时长不同也不会提前跳。",
                         color = TextSub, fontSize = 10.sp, lineHeight = 15.sp,
                         modifier = Modifier.padding(top = 6.dp)
                     )
@@ -1392,7 +1857,7 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                         Modifier.fillMaxWidth().padding(top = 12.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        ControlChip("加载") {
+                        ControlChip("加载", modifier = Modifier.focusRequester(subPanelFocus)) {
                             val u = subInput.trim()
                             if (u.isBlank() || !u.startsWith("http")) {
                                 subMsg = "先填一个 http(s) 字幕地址"
@@ -1469,8 +1934,16 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Box(
                             Modifier
+                                .focusRequester(retryFocus)
                                 .background(Accent.copy(alpha = 0.18f), RoundedCornerShape(8.dp))
-                                .clickable { controls = true; err = null; autoRetry = 0; retryTick += 1; loadTick += 1 }
+                                .clickable {
+                                    controls = true
+                                    err = null
+                                    sameRetries = 0
+                                    switchedSources = 0
+                                    failedLines = emptySet()
+                                    retrySameSource("用户点重试")
+                                }
                                 .padding(horizontal = 14.dp, vertical = 8.dp)
                         ) { Text("重试", color = Accent, fontSize = 12.sp) }
                         Box(
@@ -1486,35 +1959,11 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
     }
 }
 
-/** 把 ExoPlayer 的错误码翻译成能照着操作的提示，码值仍保留在后面方便排查 */
-private fun playerErrorText(error: PlaybackException): String {
-    // 只给用户看人话；具体错误码打在日志里排查
-    android.util.Log.w("TVboxPlayer", "player error: ${error.errorCodeName} / ${error.message}")
-    val hint = when (error.errorCode) {
-        PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS,
-        PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND ->
-            "源返回了错误状态码（可能是线路失效）"
-        PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
-        PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT ->
-            "网络连不上这个源，检查网络或换条线路"
-        PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
-        PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED,
-        PlaybackException.ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED,
-        PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED ->
-            "源返回的不是可播放媒体，可能要在站点内解析"
-        PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
-        PlaybackException.ERROR_CODE_DECODING_FAILED ->
-            "本机解码失败，换条线路或换个低码率源"
-        else -> "播放中断，可以重试或换条线路"
-    }
-    return "播放失败：$hint"
-}
-
 @Composable
-private fun ControlChip(label: String, onClick: () -> Unit) {
+private fun ControlChip(label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     Box(
-        Modifier
+        modifier
             .onFocusChanged { focused = it.isFocused }
             .background(if (focused) Color(0x66FFFFFF) else Color(0x33FFFFFF), RoundedCornerShape(8.dp))
             .clickable(onClick = onClick)

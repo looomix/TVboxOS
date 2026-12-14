@@ -25,7 +25,7 @@ object L10n {
     private var revision = mutableStateOf(0)
         private set
 
-    fun init(context: Context) {
+    fun init() {
         systemLocale = Locale.getDefault()
     }
 

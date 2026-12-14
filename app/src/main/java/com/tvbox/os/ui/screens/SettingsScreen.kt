@@ -51,6 +51,8 @@ import kotlinx.coroutines.withContext
 import com.tvbox.os.BuildConfig
 import com.tvbox.os.data.AppConfig
 import com.tvbox.os.data.Epg
+import com.tvbox.os.data.PlaybackCache
+import com.tvbox.os.data.PlaybackLog
 import com.tvbox.os.data.Repo
 import com.tvbox.os.data.Store
 import com.tvbox.os.ui.Panel
@@ -140,6 +142,15 @@ fun SettingsScreen(config: AppConfig, onBack: () -> Unit, onReload: () -> Unit) 
     var autoSkipIntro by remember { mutableStateOf(Store.autoSkipIntro) }
     var hwDecFallback by remember { mutableStateOf(Store.hwDecFallback) }
     var liveAutoSwitch by remember { mutableStateOf(Store.liveAutoSwitch) }
+    // 播放稳定性
+    var bufferProfile by remember { mutableStateOf(Store.bufferProfile) }
+    var exoCacheMb by remember { mutableStateOf(Store.exoCacheMb) }
+    var retryLimit by remember { mutableStateOf(Store.playbackRetryLimit) }
+    var switchLimit by remember { mutableStateOf(Store.sourceSwitchLimit) }
+    var preloadNext by remember { mutableStateOf(Store.preloadNext) }
+    var wifiLock by remember { mutableStateOf(Store.wifiLock) }
+    var netResume by remember { mutableStateOf(Store.netAutoResume) }
+    var exoCacheText by remember { mutableStateOf("占用计算中…") }
     var cacheText by remember { mutableStateOf("占用计算中…") }
     val ctx = LocalContext.current
     var crashText by remember { mutableStateOf(Crash.read(ctx)) }
@@ -149,6 +160,11 @@ fun SettingsScreen(config: AppConfig, onBack: () -> Unit, onReload: () -> Unit) 
     LaunchedEffect(Unit) {
         val mb = withContext(Dispatchers.IO) { Store.cacheSize() / 1024f / 1024f }
         cacheText = "占用 ${"%.1f".format(mb)} MB"
+        val used = withContext(Dispatchers.IO) {
+            PlaybackCache.get(ctx)
+            PlaybackCache.usedBytes()
+        }
+        exoCacheText = "已用 ${"%.1f".format(used / 1024f / 1024f)} MB"
     }
 
     fun say(text: String, ok: Boolean = true) {
@@ -382,6 +398,87 @@ fun SettingsScreen(config: AppConfig, onBack: () -> Unit, onReload: () -> Unit) 
                         "mpv 软解兼容更多格式（H.265 10bit / AV1），播放页也可随时切换；默认 ExoPlayer 更省电。"
                     else "当前系统版本低于 Android 8.0，mpv 不可用，已自动使用 ExoPlayer。"
                 )
+            }
+
+            Panel("播放稳定性") {
+                Text("缓冲档（网络抖动时切「稳定」）", color = TextMain, fontSize = 12.sp)
+                Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Pill("省流", bufferProfile == 0) { bufferProfile = 0; Store.bufferProfile = 0 }
+                    Pill("标准", bufferProfile == 1) { bufferProfile = 1; Store.bufferProfile = 1 }
+                    Pill("稳定", bufferProfile == 2) { bufferProfile = 2; Store.bufferProfile = 2 }
+                }
+                Hint("省流：1.5s/10s；标准：15s/30s；稳定：30s/120s。直播仍可在直播设置里单独开低延迟。")
+
+                Spacer(Modifier.height(12.dp))
+                Text("点播磁盘缓存 · $exoCacheText", color = TextMain, fontSize = 12.sp)
+                Row(
+                    Modifier.padding(top = 8.dp).horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf(0 to "关闭", 256 to "256MB", 512 to "512MB", 1024 to "1GB", 2048 to "2GB").forEach { (mb, label) ->
+                        Pill(label, exoCacheMb == mb) {
+                            exoCacheMb = mb
+                            Store.exoCacheMb = mb
+                            say(if (mb == 0) "已关闭点播缓存（立即生效）" else "缓存上限 $label，重启应用后生效")
+                        }
+                    }
+                    TextButtonSmall("清理") {
+                        // 删除缓存文件是磁盘操作，放主线程会卡住设置页
+                        scope.launch {
+                            val used = withContext(Dispatchers.IO) {
+                                PlaybackCache.get(ctx)
+                                PlaybackCache.clear()
+                                PlaybackCache.usedBytes()
+                            }
+                            exoCacheText = "已用 ${"%.1f".format(used / 1024f / 1024f)} MB"
+                            say("点播缓存已清空")
+                        }
+                    }
+                }
+                Hint("缓存只存点播，不存直播；回拖、重播、切回同一集可直接读本地。")
+
+                Spacer(Modifier.height(12.dp))
+                Text("同源重试次数", color = TextMain, fontSize = 12.sp)
+                Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(0, 1, 2, 3).forEach { n ->
+                        Pill("$n 次", retryLimit == n) { retryLimit = n; Store.playbackRetryLimit = n }
+                    }
+                }
+                Text("换源次数", color = TextMain, fontSize = 12.sp, modifier = Modifier.padding(top = 10.dp))
+                Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(1, 2, 3).forEach { n ->
+                        Pill("$n 条", switchLimit == n) { switchLimit = n; Store.sourceSwitchLimit = n }
+                    }
+                }
+                Hint("网络类先原地重连；仍失败才换线路，换源会保留当前进度。解码失败会先尝试切 mpv 软解。")
+
+                Row(
+                    Modifier.padding(top = 12.dp).fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Pill(if (preloadNext) "下一集预取：开" else "下一集预取：关", preloadNext) {
+                        preloadNext = !preloadNext; Store.preloadNext = preloadNext
+                    }
+                    Pill(if (wifiLock) "WiFi 保持：开" else "WiFi 保持：关", wifiLock) {
+                        wifiLock = !wifiLock; Store.wifiLock = wifiLock
+                    }
+                    Pill(if (netResume) "断网恢复：开" else "断网恢复：关", netResume) {
+                        netResume = !netResume; Store.netAutoResume = netResume
+                    }
+                }
+                Hint("预取只对直链、只在非计费网络生效，最多预取 32MB。")
+
+                Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButtonSmall("导出播放日志") {
+                        scope.launch {
+                            val file = withContext(Dispatchers.IO) { PlaybackLog.export(ctx) }
+                            if (file != null) say("已导出：${file.absolutePath}")
+                            else say("没有可导出的日志或存储不可用", false)
+                        }
+                    }
+                    TextButtonSmall("清空日志") { PlaybackLog.clear(); say("播放日志已清空") }
+                }
+                Hint("日志只记 host + path，不含 URL 参数，可安全发给开发者排查。")
             }
 
             Panel("TMDB 元数据") {
@@ -679,24 +776,27 @@ private fun SitesDialog(config: AppConfig, onDismiss: () -> Unit) {
 @Composable
 private fun LanDialog(current: String, onSubmit: (String) -> Unit, onDismiss: () -> Unit) {
     val ip = remember { localIpAddress() }
-    val server = remember { LanConfigServer(LanConfigServer.freePort()) }
+    val scope = rememberCoroutineScope()
+    // 让 NanoHTTPD 自己挑空闲端口，先 freePort() 再 bind 中间会有被抢占的窗口
+    val server = remember { LanConfigServer(port = 0) }
     var port by remember { mutableStateOf(0) }
-    // 端口要等服务真正起来才知道：8899 被占用时 NanoHTTPD 会抛错，二维码不能指向 -1
+    // 端口要等服务真正起来才知道：NanoHTTPD.start() 在后台线程 bind，listeningPort 此刻还不可靠
     val url = if (ip != null && port > 0) server.urlFor(ip, port) else ""
     val qr = remember(url) { if (url.isBlank()) null else Qr.bitmap(url, 480) }
 
     DisposableEffect(Unit) {
         server.onSubmit = { onSubmit(it) }
         server.current = { current }
-        // NanoHTTPD.start() 在后台线程 bind，listeningPort 此刻可能还是初始值；
-        // 轮询等待端口就绪（最多 2 秒），避免二维码指向 -1 而永不显示。
         val started = runCatching { server.start() }.isSuccess
         if (started) {
-            val deadline = System.currentTimeMillis() + 2000
-            while (server.listeningPort <= 0 && System.currentTimeMillis() < deadline) {
-                Thread.sleep(50)
+            // 用协程轮询，不能 Thread.sleep 阻塞主线程（原先会让对话框卡 2 秒）
+            scope.launch {
+                val deadline = System.currentTimeMillis() + 2000
+                while (server.listeningPort <= 0 && System.currentTimeMillis() < deadline) {
+                    kotlinx.coroutines.delay(50)
+                }
+                port = server.listeningPort
             }
-            port = server.listeningPort
         }
         onDispose { runCatching { server.stop() } }
     }
@@ -784,7 +884,12 @@ fun OnboardingScreen(tv: Boolean) {
                             .put("lives", org.json.JSONArray().put(
                                 org.json.JSONObject().put("name", "默认直播源").put("url", liveUrl)
                             ))
-                        scope.launch { msg = Repo.loadFromText(json.toString()) }
+                        scope.launch {
+                            val err = Repo.loadFromText(json.toString())
+                            msg = err
+                            // 记到 extraLive：以后换成普通接口时这条直播源不会被覆盖掉
+                            if (err == null) runCatching { Store.extraLive = liveUrl }
+                        }
                     } else msg = "先填一个以 http 开头的直播源地址"
                 }
             }

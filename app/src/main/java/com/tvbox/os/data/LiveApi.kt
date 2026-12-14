@@ -33,9 +33,20 @@ object LiveApi {
     suspend fun load(source: LiveSource, net: Net = Repo.net): List<LiveChannel> =
         withContext(Dispatchers.IO) {
             val now = System.currentTimeMillis()
-            val hit = caches[source.url]
+            val hit = synchronized(caches) { caches[source.url] }
             if (hit != null && now - hit.at < CACHE_MS) return@withContext hit.list
             val text = net.get(source.url)
+            // #EXTM3U url-tvg="…"：节目单地址可以直接从源里带出来，用户不必手填
+            runCatching {
+                val tvg = Regex("url-tvg=\"([^\"]+)\"", RegexOption.IGNORE_CASE)
+                    .find(text)?.groupValues?.get(1)?.trim().orEmpty()
+                if (tvg.isNotBlank() && Store.epgUrl.isBlank() && Store.isReady) {
+                    val abs = runCatching {
+                        java.net.URI(source.url).resolve(tvg).toString()
+                    }.getOrDefault(tvg)
+                    Store.epgUrl = abs
+                }
+            }
             val parsed = if (text.contains(EXTINF) || text.contains(M3U)) {
                 parseM3u(text, source.name)
             } else {
@@ -48,7 +59,7 @@ object LiveApi {
             }
             // UI 列表按台名只保留第一条，避免一片重复卡片
             val list = parsed.distinctBy { it.name.trim().lowercase() }
-            caches[source.url] = Cache(source.url, now, list)
+            synchronized(caches) { caches[source.url] = Cache(source.url, now, list) }
             list
         }
 
@@ -59,19 +70,32 @@ object LiveApi {
         var tvgId = ""
         var tvgName = ""
         var pendingName = ""
+        var pendingUa = ""
+        var pendingReferer = ""
 
         text.lineSequence().forEach { line ->
             val l = line.trim().removePrefix("\uFEFF")
             when {
                 l.startsWith(EXTINF) -> {
-                    val head = l.substringBefore(',')
+                    // 台名在最后一个未被引号包裹的逗号之后；group-title 里带逗号时
+                    // 用 substringBefore(',') 会把台名截半
+                    val (head, name) = splitExtInf(l)
                     group = attr(head, "group-title").ifBlank { group }
                     logo = attr(head, "tvg-logo")
                     tvgId = attr(head, "tvg-id")
                     tvgName = attr(head, "tvg-name")
-                    pendingName = l.substringAfter(',', "").trim().ifBlank { tvgName }
+                    pendingName = name.ifBlank { tvgName }
                 }
                 l.startsWith("#EXTGRP") -> group = l.substringAfter(':').trim().ifBlank { group }
+                l.startsWith("#EXTVLCOPT:") -> {
+                    val opt = l.substringAfter(':').trim()
+                    when {
+                        opt.startsWith("http-user-agent=", ignoreCase = true) ->
+                            pendingUa = opt.substringAfter('=').trim()
+                        opt.startsWith("http-referer=", ignoreCase = true) ->
+                            pendingReferer = opt.substringAfter('=').trim()
+                    }
+                }
                 l.startsWith("#") || l.isBlank() -> Unit
                 isStreamUrl(l) -> {
                     out += LiveChannel(
@@ -79,13 +103,32 @@ object LiveApi {
                         url = l,
                         group = group,
                         logo = logo,
-                        tvgId = tvgId
+                        tvgId = tvgId,
+                        ua = pendingUa,
+                        referer = pendingReferer
                     )
                     pendingName = ""
+                    pendingUa = ""
+                    pendingReferer = ""
                 }
             }
         }
         return out
+    }
+
+    /** 拆 #EXTINF：属性段 + 台名（逗号必须取引号外的最后一个） */
+    private fun splitExtInf(line: String): Pair<String, String> {
+        var inQuote = false
+        var lastComma = -1
+        for (i in line.indices) {
+            val c = line[i]
+            when {
+                c == '"' -> inQuote = !inQuote
+                c == ',' && !inQuote -> lastComma = i
+            }
+        }
+        if (lastComma < 0) return line to ""
+        return line.substring(0, lastComma) to line.substring(lastComma + 1).trim()
     }
 
     fun parseTxt(text: String, sourceName: String): List<LiveChannel> {

@@ -12,11 +12,14 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItems
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextFieldDefaults
@@ -30,6 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.tvbox.os.data.CmsApi
@@ -53,8 +57,13 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+
+/** 并发搜索上限：再多站点并发会把站点封 IP，也救不回结果质量 */
+private const val MAX_SEARCH_SITES = 32
 
 @Composable
 fun SearchScreen(
@@ -68,33 +77,51 @@ fun SearchScreen(
     var results by remember { mutableStateOf<List<SearchMerge.Merged>>(emptyList()) }
     var searching by remember { mutableStateOf(false) }
     var searched by remember { mutableStateOf(false) }
-    var history by remember { mutableStateOf(Store.searchHistory().toList()) }
+    var history by remember { mutableStateOf<List<String>>(emptyList()) }
     var strict by remember { mutableStateOf(false) }
+    var failedCount by remember { mutableStateOf(0) }
+    var searchedCount by remember { mutableStateOf(0) }
 
     val scope = rememberCoroutineScope()
+
+    LaunchedEffect(Unit) {
+        history = withContext(Dispatchers.IO) { Store.searchHistory() }
+    }
 
     fun doSearch() {
         val kw = keyword.trim()
         if (kw.isBlank() || searching) return
         Store.addSearch(kw)
         history = Store.searchHistory()
+        val pool = sites.take(MAX_SEARCH_SITES)
+        searchedCount = pool.size
         scope.launch {
             searching = true
             searched = true
             results = emptyList()
+            failedCount = 0
             try {
                 val hits = withContext(Dispatchers.IO) {
                     coroutineScope {
-                        sites.take(24).map { site ->
+                        val sem = Semaphore(12)
+                        pool.map { site ->
                             async {
-                                site.name to runCatching {
-                                    withTimeoutOrNull(12_000L) { CmsApi.search(site, kw) } ?: emptyList()
-                                }.getOrDefault(emptyList())
+                                val vods = sem.withPermit {
+                                    runCatching {
+                                        withTimeoutOrNull(12_000L) { CmsApi.search(site, kw) }
+                                    }.getOrNull()
+                                }
+                                // null = 异常/超时，不再当成「这个站点没结果」
+                                if (vods == null) null else site.name to vods
                             }
                         }.awaitAll()
                     }
-                }.flatMap { (name, vods) -> vods.map { SearchMerge.Hit(name, it) } }
-                results = SearchMerge.merge(hits, kw, 300, strict = strict)
+                }
+                failedCount = hits.count { it == null }
+                results = SearchMerge.merge(
+                    hits.filterNotNull().flatMap { (name, vods) -> vods.map { SearchMerge.Hit(name, it) } },
+                    kw, 300, strict = strict
+                )
             } finally {
                 searching = false
             }
@@ -114,9 +141,11 @@ fun SearchScreen(
                 modifier = Modifier.weight(1f),
                 singleLine = true,
                 placeholder = { Text("输入片名，多个站点同时搜", color = TextSub, fontSize = 13.sp) },
-                textStyle = androidx.compose.ui.text.TextStyle(color = TextMain, fontSize = 14.sp)
+                textStyle = androidx.compose.ui.text.TextStyle(color = TextMain, fontSize = 14.sp),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { doSearch() })
             )
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.width(8.dp))
             Box(Modifier.padding(start = 10.dp)) {
                 TextButtonSmall(if (searching) "搜索中…" else "搜索") { doSearch() }
             }
@@ -136,7 +165,7 @@ fun SearchScreen(
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                itemsIndexed(history, key = { i, _ -> "kw$i" }) { _, kw ->
+                itemsIndexed(history, key = { _, kw -> "kw:$kw" }) { _, kw ->
                     Pill(kw, false) { keyword = kw; doSearch() }
                 }
                 item {
@@ -148,9 +177,17 @@ fun SearchScreen(
             }
         }
 
+        if (searched && !searching && failedCount > 0) {
+            Text(
+                "${failedCount}/${searchedCount} 个站点超时或失败，结果可能不全",
+                color = TextSub, fontSize = 11.sp,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+            )
+        }
+
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when {
-                searching -> LoadingBox("正在 ${sites.size} 个站点里搜…")
+                searching -> LoadingBox("正在 ${searchedCount} 个站点里搜…")
                 searched && results.isEmpty() -> EmptyBox("没搜到。换个关键词，或在设置里换一个接口")
                 results.isNotEmpty() -> LazyVerticalGrid(
                     columns = GridCells.Fixed(if (tv) 6 else 3),
@@ -159,7 +196,7 @@ fun SearchScreen(
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
-                    gridItems(results, key = { i, _ -> "r$i" }) { _, item ->
+                    gridItems(results, key = { _, item -> "r:${item.vod.siteKey}|${item.vod.id}" }) { _, item ->
                         PosterCard(
                             vod = item.vod,
                             width = if (tv) 150.dp else 132.dp,

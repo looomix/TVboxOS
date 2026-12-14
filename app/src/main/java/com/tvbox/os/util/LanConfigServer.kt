@@ -6,9 +6,11 @@ import java.util.UUID
 /**
  * 局域网遥控 + 配置页：电视上开启后显示二维码，手机扫码后既可推送接口地址，
  * 也可当遥控器（方向/确认/返回/数字选台）和搜索输入法。
- * 仅监听局域网，随机 token + 5 分钟会话，降低同网段误触风险。
+ * 只监听传入的局域网地址（默认 0.0.0.0 由调用方决定），
+ * 并在请求入口拒绝非内网/回环来源，避免移动数据或 VPN 侧被访问。
  */
-class LanConfigServer(private val port: Int = 8899) : NanoHTTPD(port) {
+class LanConfigServer(private val port: Int = 8899, host: String? = null) :
+    NanoHTTPD(host?.takeIf { it.isNotBlank() } ?: "0.0.0.0", port) {
 
     var onSubmit: ((String) -> Unit)? = null
     var current: () -> String = { "" }
@@ -31,6 +33,25 @@ class LanConfigServer(private val port: Int = 8899) : NanoHTTPD(port) {
     private fun clientIp(session: IHTTPSession): String =
         session.headers["x-forwarded-for"]?.split(",")?.firstOrNull()?.trim()
             ?: session.remoteIpAddress ?: "unknown"
+
+    /** 是否内网/回环地址（192.168/10./172.16-31/127./::1） */
+    private fun isPrivateAddress(ip: String): Boolean {
+        if (ip == "unknown") return false
+        if (ip == "::1" || ip.startsWith("127.")) return true
+        // IPv4 映射的 IPv6，如 ::ffff:192.168.1.2
+        val v4 = ip.removePrefix("::ffff:")
+        val parts = v4.split(".")
+        if (parts.size != 4) return false
+        val a = parts[0].toIntOrNull() ?: return false
+        val b = parts[1].toIntOrNull() ?: return false
+        return when {
+            a == 10 -> true
+            a == 192 && b == 168 -> true
+            a == 172 && b in 16..31 -> true
+            a == 169 && b == 254 -> true
+            else -> false
+        }
+    }
 
     private fun rateLimited(ip: String): Boolean {
         val until = blockedUntil[ip] ?: 0L
@@ -61,6 +82,10 @@ class LanConfigServer(private val port: Int = 8899) : NanoHTTPD(port) {
 
     override fun serve(session: IHTTPSession): Response {
         val uri = session.uri ?: "/"
+        // 只允许内网 / 回环来源，避免服务跑在移动数据或 VPN 网卡上被外部访问
+        if (!isPrivateAddress(clientIp(session))) {
+            return newFixedLengthResponse(Response.Status.FORBIDDEN, "text/plain", "lan only")
+        }
         if (uri == "/ping") return newFixedLengthResponse(Response.Status.OK, "text/plain", "ok")
         if (expired()) return page("<p class='err'>会话已过期，请在电视上重新打开二维码。</p>", "", "")
 

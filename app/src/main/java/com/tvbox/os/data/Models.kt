@@ -7,9 +7,24 @@ data class Site(
     val type: Int,
     val api: String,
     /** 站点自己声明是否参与聚合搜索，0 表示不要搜它 */
-    val searchable: Boolean = true
+    val searchable: Boolean = true,
+    /** TVBox 配置里的附加参数（如 "?ac=list&t=1"），拼在 api 后面使用 */
+    val ext: String = ""
 ) {
     val supported: Boolean get() = type == 0 || type == 1
+
+    /** api + ext 拼好的真实请求地址，ext 可能以 ? / & 开头，也可能是裸参数 */
+    val fullApi: String
+        get() {
+            val e = ext.trim()
+            if (e.isEmpty()) return api
+            val base = api.trim()
+            return when {
+                e.startsWith("?") || e.startsWith("&") -> base + e
+                base.contains("?") -> if (base.endsWith("&") || base.endsWith("?")) base + e else "$base&$e"
+                else -> "$base?$e"
+            }
+        }
 }
 
 /** 直播源，url 可以是 m3u / txt / 远端聚合 */
@@ -60,7 +75,11 @@ data class LiveChannel(
     val url: String,
     val group: String = "",
     val logo: String = "",
-    val tvgId: String = ""
+    val tvgId: String = "",
+    /** #EXTVLCOPT:http-user-agent，部分源必须带特定 UA 才给流 */
+    val ua: String = "",
+    /** #EXTVLCOPT:http-referer */
+    val referer: String = ""
 )
 
 data class PageResult(val items: List<Vod>, val page: Int, val pageCount: Int, val total: Int)

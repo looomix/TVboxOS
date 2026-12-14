@@ -7,12 +7,12 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
@@ -65,16 +65,22 @@ object Downloads {
     val tasks: StateFlow<List<Task>> = _tasks
 
     private val running = ConcurrentHashMap<String, Job>()
+    /** 延迟落盘的写任务，连续操作只写最后一次 */
+    private var persistJob: Job? = null
+    @Volatile private var persistVersion = 0
     private val maxConcurrent = 2
     private val scope = CoroutineScope(
         SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler { _, _ -> }
     )
-    private val client = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(30, TimeUnit.SECONDS)
-        .followRedirects(true)
-        .followSslRedirects(true)
-        .build()
+    /** 复用 Repo.net 的连接池与 DNS（DoH），避免「能播不能下」 */
+    private val client by lazy {
+        Repo.net.client.newBuilder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .build()
+    }
 
     fun init(context: Context) {
         if (ready) return
@@ -133,36 +139,43 @@ object Downloads {
         // 先取消可能仍在运行的旧任务，避免对同一文件并发写
         running[id]?.cancel()
         running.remove(id)
-        synchronized(lock) {
+        val victim = synchronized(lock) {
             val t = internal.firstOrNull { it.id == id } ?: return
-            runCatching { localFile(t).delete() }
             updateLocked(id) { it.copy(status = QUEUED, bytes = 0, total = 0, error = "") }
             persistLocked()
+            t
         }
-        schedule()
+        // 先删残片再调度，避免新任务把旧残片当断点续传；删除放 IO 不卡 UI
+        scope.launch {
+            runCatching { localFile(victim).delete() }
+            schedule()
+        }
     }
 
     fun remove(id: String) {
         ensureReady()
         running[id]?.cancel()
         running.remove(id)
-        synchronized(lock) {
+        val victim = synchronized(lock) {
             val t = internal.firstOrNull { it.id == id }
-            if (t != null) runCatching { localFile(t).delete() }
             internal.removeAll { it.id == id }
             emitLocked(); persistLocked()
+            t
         }
+        // 删除文件放在 IO，避免用户连点「删除」时卡主线程
+        if (victim != null) deleteLater(localFile(victim))
         schedule()
     }
 
     fun clearDone() {
         ensureReady()
-        synchronized(lock) {
-            val done = internal.filter { it.status == DONE }
-            done.forEach { runCatching { localFile(it).delete() } }
+        val done = synchronized(lock) {
+            val list = internal.filter { it.status == DONE }
             internal.removeAll { it.status == DONE }
             emitLocked(); persistLocked()
+            list
         }
+        done.forEach { deleteLater(localFile(it)) }
     }
 
     /** 当前仓库里是否已有这条任务 */
@@ -418,21 +431,38 @@ object Downloads {
         }
     }
 
-    /** 调用方必须已持有 [lock] */
+    /** 调用方必须已持有 [lock]：只安排一次延迟落盘，真正写文件在 IO 线程做，避免卡 UI */
     private fun persistLocked() {
         if (!ready) return
+        val version = ++persistVersion
+        persistJob?.cancel()
+        persistJob = scope.launch {
+            delay(150)
+            val text = synchronized(lock) {
+                // 期间又有新改动，让更新的那次去写，避免旧快照把新状态覆盖回去
+                if (version != persistVersion) null else buildIndexJsonLocked()
+            } ?: return@launch
+            writeIndexFile(text)
+        }
+    }
+
+    private fun buildIndexJsonLocked(): String {
+        val arr = JSONArray()
+        internal.forEach {
+            arr.put(JSONObject().apply {
+                put("id", it.id); put("title", it.title); put("epName", it.epName)
+                put("rawUrl", it.rawUrl); put("fileName", it.fileName)
+                put("status", it.status); put("bytes", it.bytes); put("total", it.total)
+                put("error", it.error)
+            })
+        }
+        return arr.toString()
+    }
+
+    private fun writeIndexFile(text: String) {
         runCatching {
-            val arr = JSONArray()
-            internal.forEach {
-                arr.put(JSONObject().apply {
-                    put("id", it.id); put("title", it.title); put("epName", it.epName)
-                    put("rawUrl", it.rawUrl); put("fileName", it.fileName)
-                    put("status", it.status); put("bytes", it.bytes); put("total", it.total)
-                    put("error", it.error)
-                })
-            }
             val tmp = File(indexFile.parentFile, "downloads.json.tmp")
-            tmp.writeText(arr.toString())
+            tmp.writeText(text)
             val moved = runCatching {
                 java.nio.file.Files.move(
                     tmp.toPath(), indexFile.toPath(),
@@ -446,9 +476,14 @@ object Downloads {
         }
     }
 
+    /** 文件删除放到 IO 线程，避免在主线程上做磁盘操作 */
+    private fun deleteLater(file: File) {
+        scope.launch { runCatching { file.delete() } }
+    }
+
     /** 生成安全文件名：片名 + 集名 + 地址哈希，避免重名和非法字符 */
-    fun taskId(siteKey: String, vodId: String, epName: String): String =
-        "$siteKey|$vodId|$epName"
+    fun taskId(siteKey: String, vodId: String, lineIndex: Int, epName: String): String =
+        "$siteKey|$vodId|$lineIndex|$epName"
 
     fun fileNameFor(title: String, epName: String, rawUrl: String): String {
         val safe = { s: String -> s.replace(Regex("[\\\\/:*?\"<>|\\r\\n]"), "_").take(60) }

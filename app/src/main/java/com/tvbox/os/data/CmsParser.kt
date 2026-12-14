@@ -9,6 +9,26 @@ import org.json.JSONObject
  */
 object CmsParser {
 
+    // 预编译正则：XML 站点一页 20 条 × 7 个字段，原来每条都要现编 140 多次，
+    // 低端盒子上翻页会明显卡顿。这里按标签名缓存，只编译一次。
+    private val regexCache = java.util.concurrent.ConcurrentHashMap<String, Regex>()
+    private fun tagRegex(name: String): Regex = regexCache.getOrPut(name) {
+        Regex("<$name[^>]*>([\\s\\S]*?)</$name>")
+    }
+
+    private val TY_REGEX = Regex("<ty[^>]*id=\"(\\d+)\"[^>]*>([\\s\\S]*?)</ty>")
+    private val PAGE_COUNT_REGEX = Regex("<list[^>]*pagecount=\"(\\d+)\"")
+    private val PAGE_REGEX = Regex("<list[^>]*page=\"(\\d+)\"")
+    private val DD_REGEX = Regex("<dd[^>]*flag=\"([^\"]*)\"[^>]*>([\\s\\S]*?)</dd>")
+    private val PLAY_URL_REGEX = Regex("<play_url[^>]*flag=\"([^\"]*)\"[^>]*>([\\s\\S]*?)</play_url>")
+    private val CDATA_REGEX = Regex("<!\\[CDATA\\[([\\s\\S]*?)]]>")
+    private val BR_REGEX = Regex("<(br|/p|/div)[^>]*>", RegexOption.IGNORE_CASE)
+    private val TAG_STRIP_REGEX = Regex("<[^>]+>")
+    private val HEX_ENTITY_REGEX = Regex("&#x([0-9a-fA-F]+);")
+    private val DEC_ENTITY_REGEX = Regex("&#([0-9]+);")
+    private val MULTI_NL_REGEX = Regex("[\\r\\n]{2,}")
+    private val MULTI_SPACE_REGEX = Regex("[ \\t]{2,}")
+
     // ---------------- JSON ----------------
 
     fun jsonCategories(text: String): List<Pair<String, String>> {
@@ -65,18 +85,18 @@ object CmsParser {
         siteKey = site.key,
         id = o.optString("vod_id"),
         name = cleanHtml(o.optString("vod_name")),
-        pic = normalizePic(o.optString("vod_pic")),
+        pic = normalizePic(o.optString("vod_pic"), site.api),
         remarks = cleanHtml(o.optString("vod_remarks")),
         year = o.optString("vod_year"),
         area = o.optString("vod_area"),
-        typeName = o.optString("vod_class")
+        // 苹果 CMS 标准字段是 type_name，vod_class 只是少数站的别名
+        typeName = o.optString("type_name").ifBlank { o.optString("vod_class") }
     )
 
     // ---------------- XML ----------------
 
     fun xmlCategories(text: String): List<Pair<String, String>> =
-        Regex("<ty[^>]*id=\"(\\d+)\"[^>]*>([\\s\\S]*?)</ty>")
-            .findAll(text)
+        TY_REGEX.findAll(text)
             .map { it.groupValues[1] to cleanHtml(it.groupValues[2]) }
             .filter { it.second.isNotBlank() }
             .toList()
@@ -87,7 +107,7 @@ object CmsParser {
                 siteKey = site.key,
                 id = tag(b, "id").ifBlank { tag(b, "vod_id") },
                 name = tag(b, "name").ifBlank { tag(b, "vod_name") },
-                pic = normalizePic(tag(b, "pic").ifBlank { tag(b, "vod_pic") }),
+                pic = normalizePic(tag(b, "pic").ifBlank { tag(b, "vod_pic") }, site.api),
                 remarks = tag(b, "note").ifBlank { tag(b, "vod_remarks") },
                 year = tag(b, "year").ifBlank { tag(b, "vod_year") },
                 area = tag(b, "area").ifBlank { tag(b, "vod_area") },
@@ -95,8 +115,8 @@ object CmsParser {
             )
         }.filter { it.id.isNotBlank() && it.name.isNotBlank() }
 
-        val pageCount = Regex("<list[^>]*pagecount=\"(\\d+)\"").find(text)?.groupValues?.get(1)?.toIntOrNull() ?: 1
-        val current = Regex("<list[^>]*page=\"(\\d+)\"").find(text)?.groupValues?.get(1)?.toIntOrNull() ?: page
+        val pageCount = PAGE_COUNT_REGEX.find(text)?.groupValues?.get(1)?.toIntOrNull() ?: 1
+        val current = PAGE_REGEX.find(text)?.groupValues?.get(1)?.toIntOrNull() ?: page
         return PageResult(items, current, pageCount.coerceAtLeast(1), items.size)
     }
 
@@ -107,7 +127,7 @@ object CmsParser {
             siteKey = site.key,
             id = tag(block, "id").ifBlank { tag(block, "vod_id") }.ifBlank { id },
             name = tag(block, "name").ifBlank { tag(block, "vod_name") },
-            pic = normalizePic(tag(block, "pic").ifBlank { tag(block, "vod_pic") }),
+            pic = normalizePic(tag(block, "pic").ifBlank { tag(block, "vod_pic") }, site.api),
             remarks = tag(block, "note").ifBlank { tag(block, "vod_remarks") },
             year = tag(block, "year").ifBlank { tag(block, "vod_year") },
             area = tag(block, "area").ifBlank { tag(block, "vod_area") },
@@ -118,9 +138,9 @@ object CmsParser {
         val content = tag(block, "des").ifBlank { tag(block, "content") }
             .ifBlank { tag(block, "vod_content") }
 
-        val ddFlags = Regex("<dd[^>]*flag=\"([^\"]*)\"[^>]*>([\\s\\S]*?)</dd>").findAll(block)
+        val ddFlags = DD_REGEX.findAll(block)
             .map { it.groupValues[1] to it.groupValues[2] }.toList()
-        val puFlags = Regex("<play_url[^>]*flag=\"([^\"]*)\"[^>]*>([\\s\\S]*?)</play_url>").findAll(block)
+        val puFlags = PLAY_URL_REGEX.findAll(block)
             .map { it.groupValues[1] to it.groupValues[2] }.toList()
 
         val pairs = if (ddFlags.isNotEmpty()) ddFlags else puFlags
@@ -149,11 +169,11 @@ object CmsParser {
                 siteKey = site.key,
                 id = tag(b, "id").ifBlank { tag(b, "vod_id") },
                 name = tag(b, "name").ifBlank { tag(b, "vod_name") },
-                pic = normalizePic(tag(b, "pic").ifBlank { tag(b, "vod_pic") }),
+                pic = normalizePic(tag(b, "pic").ifBlank { tag(b, "vod_pic") }, site.api),
                 remarks = tag(b, "note").ifBlank { tag(b, "vod_remarks") },
                 year = tag(b, "year"),
                 area = tag(b, "area"),
-                typeName = tag(b, "type")
+                typeName = tag(b, "type").ifBlank { tag(b, "vod_class") }
             )
         }.filter { it.id.isNotBlank() && it.name.isNotBlank() }
 
@@ -193,18 +213,16 @@ object CmsParser {
     }
 
     fun blocks(text: String, tagName: String): List<String> =
-        Regex("<$tagName[^>]*>([\\s\\S]*?)</$tagName>").findAll(text)
-            .map { it.groupValues[1] }
-            .toList()
+        tagRegex(tagName).findAll(text).map { it.groupValues[1] }.toList()
 
     fun tag(block: String, name: String): String {
-        val m = Regex("<$name[^>]*>([\\s\\S]*?)</$name>").find(block) ?: return ""
+        val m = tagRegex(name).find(block) ?: return ""
         return cdata(m.groupValues[1]).trim()
     }
 
     fun cdata(s: String): String {
         var out = s.trim()
-        out = out.replace(Regex("<![CDATA[([\\s\\S]*?)]]>")) { it.groupValues[1] }
+        out = CDATA_REGEX.replace(out) { it.groupValues[1] }
         return out.replace("<![CDATA[", "").replace("]]>", "").trim()
     }
 
@@ -213,12 +231,12 @@ object CmsParser {
         if (s.isBlank()) return ""
         var out = s
         // <br> / </p> 先换成换行，避免整段粘在一起
-        out = out.replace(Regex("<(br|/p|/div)[^>]*>", RegexOption.IGNORE_CASE), "\n")
-        out = out.replace(Regex("<[^>]+>"), "")
+        out = BR_REGEX.replace(out, "\n")
+        out = TAG_STRIP_REGEX.replace(out, "")
         out = unescape(out)
         return out.replace("\u00a0", " ")
-            .replace(Regex("[\\r\\n]{2,}"), "\n")
-            .replace(Regex("[ \\t]{2,}"), " ")
+            .replace(MULTI_NL_REGEX, "\n")
+            .replace(MULTI_SPACE_REGEX, " ")
             .lines()
             .joinToString("\n") { it.trim() }
             .trim()
@@ -230,22 +248,27 @@ object CmsParser {
             "&lt;" to "<", "&gt;" to ">", "&quot;" to "\"", "&apos;" to "'",
             "&#39;" to "'", "&nbsp;" to " ", "&amp;" to "&", "&#47;" to "/"
         ).forEach { (k, v) -> out = out.replace(k, v) }
-        out = Regex("&#x([0-9a-fA-F]+);").replace(out) { m ->
+        out = HEX_ENTITY_REGEX.replace(out) { m ->
             val code = m.groupValues[1].toIntOrNull(16)
             if (code != null && code in 1..0xFFFF) Char(code).toString() else m.value
         }
-        out = Regex("&#([0-9]+);").replace(out) { m ->
+        out = DEC_ENTITY_REGEX.replace(out) { m ->
             val code = m.groupValues[1].toIntOrNull()
             if (code != null && code in 1..0xFFFF) Char(code).toString() else m.value
         }
         return out
     }
 
-    private fun normalizePic(pic: String): String {
+    /** 封面可能是 //host/x.jpg、/upload/x.jpg 或完整 URL，相对路径要补上站点 host，否则 Coil 加载失败 */
+    private fun normalizePic(pic: String, api: String = ""): String {
         val p = pic.trim()
-        return when {
-            p.startsWith("//") -> "https:$p"
-            else -> p
-        }
+        if (p.isEmpty()) return p
+        if (p.startsWith("//")) return "https:$p"
+        if (p.startsWith("http://") || p.startsWith("https://")) return p
+        val base = runCatching { java.net.URI(api.trim()) }.getOrNull()
+        val scheme = base?.scheme ?: "https"
+        val host = base?.host ?: return p
+        if (host.isBlank()) return p
+        return if (p.startsWith("/")) "$scheme://$host$p" else "$scheme://$host/$p"
     }
 }

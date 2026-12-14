@@ -35,6 +35,31 @@ class Net(
         }
         .build()
 
+    /**
+     * 播放专用连接池：与接口/下载分开，避免批量请求把播放连接抢光；
+     * 读超时放宽到 40s，慢源不会在 25s 被误杀。
+     */
+    val playerClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(12, TimeUnit.SECONDS)
+            .readTimeout(40, TimeUnit.SECONDS)
+            .writeTimeout(15, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(true)
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .connectionPool(okhttp3.ConnectionPool(8, 30, TimeUnit.SECONDS))
+            .apply {
+                if (applyDns) {
+                    val seed = OkHttpClient.Builder()
+                        .connectTimeout(8, TimeUnit.SECONDS)
+                        .readTimeout(8, TimeUnit.SECONDS)
+                        .build()
+                    dns(DnsUtil.resolve(seed))
+                }
+            }
+            .build()
+    }
+
     fun get(
         url: String,
         headers: Map<String, String> = emptyMap(),

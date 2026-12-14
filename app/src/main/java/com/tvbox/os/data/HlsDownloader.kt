@@ -39,7 +39,8 @@ object HlsDownloader {
     /** 判断地址是否 HLS：先看扩展名，必要时用极小 Range 请求嗅探首行 #EXTM3U。 */
     suspend fun looksLikeHls(client: OkHttpClient, url: String, userAgent: String): Boolean {
         val path = url.substringBefore('?').substringBefore('#').lowercase()
-        if (path.endsWith(".m3u8") || url.contains("m3u8", ignoreCase = true)) return true
+        // 不能只看 url 里是否含 "m3u8"：m3u8.php?url=… 这类解析接口也会命中
+        if (path.endsWith(".m3u8") || path.trimEnd('/').substringAfterLast('/') == "m3u8") return true
         return runCatching {
             val req = Request.Builder()
                 .url(url)
@@ -83,30 +84,57 @@ object HlsDownloader {
         onProgress(0, total)
 
         outFile.parentFile?.mkdirs()
-        runCatching { if (outFile.exists()) outFile.delete() }
-
-        FileOutputStream(outFile, false).use { fos ->
-            // EXT-X-MAP：fMP4 初始化段必须先写入，否则后续分片无法解码
-            playlist.initSegment?.let { seg ->
-                if (!currentCoroutineContext().isActive) throw kotlinx.coroutines.CancellationException("paused")
-                val bytes = fetchBytes(client, seg.url, userAgent)
-                fos.write(decryptIfNeeded(bytes, seg.key, seg.iv, client, userAgent, mediaUrl))
-            }
-
-            playlist.segments.forEachIndexed { index, seg ->
-                if (!currentCoroutineContext().isActive) throw kotlinx.coroutines.CancellationException("paused")
-                val bytes = fetchBytes(client, seg.url, userAgent)
-                fos.write(decryptIfNeeded(bytes, seg.key, seg.iv, client, userAgent, mediaUrl))
-                fos.flush()
-                onProgress(index + 1L, total)
-            }
+        // 断点续传：把已完成分片数写在 .segidx 里；暂停/失败时保留，
+        // 再次下载时从下一个分片继续，而不是从头重下整部剧。
+        val idxFile = File(outFile.parentFile, outFile.name + ".segidx")
+        val sameLen = runCatching { idxFile.readLines().firstOrNull()?.toInt() }.getOrNull() ?: 0
+        val resumeCount = sameLen.coerceIn(0, total.toInt())
+        val resume = resumeCount > 0 && outFile.exists() && outFile.length() > 0
+        if (!resume) {
+            runCatching { if (outFile.exists()) outFile.delete() }
+            runCatching { if (idxFile.exists()) idxFile.delete() }
         }
+        var written = if (resume) resumeCount else 0
+
+        try {
+            FileOutputStream(outFile, resume).use { fos ->
+                // EXT-X-MAP：fMP4 初始化段必须先写入，否则后续分片无法解码
+                if (written == 0) {
+                    playlist.initSegment?.let { seg ->
+                        if (!currentCoroutineContext().isActive) throw kotlinx.coroutines.CancellationException("paused")
+                        val bytes = fetchBytes(client, seg.url, userAgent, seg.range)
+                        fos.write(decryptIfNeeded(bytes, seg.key, seg.iv, client, userAgent, mediaUrl))
+                    }
+                }
+
+                playlist.segments.drop(written).forEachIndexed { i, seg ->
+                    if (!currentCoroutineContext().isActive) throw kotlinx.coroutines.CancellationException("paused")
+                    val bytes = fetchBytes(client, seg.url, userAgent, seg.range)
+                    fos.write(decryptIfNeeded(bytes, seg.key, seg.iv, client, userAgent, mediaUrl))
+                    fos.flush()
+                    written = resumeCount + i + 1
+                    if (written % 20 == 0) runCatching { idxFile.writeText(written.toString()) }
+                    onProgress(written.toLong(), total)
+                }
+            }
+        } catch (e: Throwable) {
+            // 保留进度索引，下次接着下
+            runCatching { idxFile.writeText(written.toString()) }
+            throw e
+        }
+        runCatching { idxFile.delete() }
     }
 
     // ---------- 播放列表解析 ----------
 
     private data class KeyInfo(val method: String, val uri: String, val iv: ByteArray?)
-    private data class Segment(val url: String, val key: KeyInfo?, val iv: ByteArray?)
+    private data class Segment(
+        val url: String,
+        val key: KeyInfo?,
+        val iv: ByteArray?,
+        /** EXT-X-BYTERANGE 的绝对字节区间；null 表示整段下载 */
+        val range: LongRange? = null
+    )
     private data class MediaPlaylist(val initSegment: Segment?, val segments: List<Segment>)
 
     /** 若是主播放列表，选出最高带宽子流地址；否则返回原地址。 */
@@ -140,6 +168,9 @@ object HlsDownloader {
         var currentKey: KeyInfo? = null
         var initSegment: Segment? = null
         var mediaSequence = 0L
+        // EXT-X-BYTERANGE 作用于紧随其后的那一条分片
+        var pendingRange: LongRange? = null
+        var nextOffset = 0L
 
         for (raw in lines) {
             if (raw.isEmpty()) continue
@@ -150,14 +181,29 @@ object HlsDownloader {
                 raw.startsWith("#EXT-X-KEY:") -> currentKey = parseKey(raw)
                 raw.startsWith("#EXT-X-MAP:") -> {
                     val uri = Regex("URI=\"([^\"]+)\"").find(raw)?.groupValues?.get(1)
-                    if (!uri.isNullOrBlank()) initSegment = Segment(resolveUrl(baseUrl, uri), currentKey, null)
+                    if (!uri.isNullOrBlank()) {
+                        // 加密的 init 段也必须给 IV，否则会把密文写进文件头
+                        val iv = if (currentKey?.method == "AES-128") currentKey.iv ?: sequenceIv(0L) else null
+                        initSegment = Segment(resolveUrl(baseUrl, uri), currentKey, iv)
+                    }
+                }
+                raw.startsWith("#EXT-X-BYTERANGE:") -> {
+                    val v = raw.substringAfter(':').trim()
+                    val len = v.substringBefore('@').toLongOrNull() ?: 0L
+                    val off = if (v.contains('@')) v.substringAfter('@').toLongOrNull() else null
+                    if (len > 0) {
+                        val start = off ?: nextOffset
+                        pendingRange = start until (start + len)
+                        nextOffset = start + len
+                    }
                 }
                 raw.startsWith("#") -> Unit // 其它标签忽略
                 else -> {
                     val iv = if (currentKey?.method == "AES-128") {
                         currentKey.iv ?: sequenceIv(mediaSequence + segments.size)
                     } else null
-                    segments += Segment(resolveUrl(baseUrl, raw), currentKey, iv)
+                    segments += Segment(resolveUrl(baseUrl, raw), currentKey, iv, pendingRange)
+                    pendingRange = null
                 }
             }
         }
@@ -194,7 +240,13 @@ object HlsDownloader {
         userAgent: String,
         baseUrl: String
     ): ByteArray {
-        if (key == null || key.method != "AES-128" || iv == null) return bytes
+        if (key == null) return bytes
+        // SAMPLE-AES / AES-256 等目前没有实现，必须明确失败：
+        // 之前直接 return bytes 会把密文写入文件，用户看到「已完成」却播不了。
+        if (key.method != "AES-128") {
+            throw IllegalStateException("HLS 加密方式 ${key.method} 暂不支持，无法离线缓存")
+        }
+        val realIv = iv ?: throw IllegalStateException("AES-128 分片缺少 IV，无法解密")
         // KEY 的 URI 可能是相对路径，必须以媒体播放列表地址为 base 解析，
         // 否则会向一个无效地址取密钥；取不到密钥/解密失败时必须抛错，
         // 绝不能把密文当明文写入，否则文件不可播却被标记完成。
@@ -205,12 +257,20 @@ object HlsDownloader {
         }
         require(keyBytes.size >= 16) { "AES 密钥长度不足" }
         val cipher = Cipher.getInstance("AES/CBC/PKCS5Padding")
-        cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(keyBytes.copyOf(16), "AES"), IvParameterSpec(iv))
+        cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(keyBytes.copyOf(16), "AES"), IvParameterSpec(realIv))
         return cipher.doFinal(bytes)
     }
 
-    private fun fetchBytes(client: OkHttpClient, url: String, userAgent: String): ByteArray {
-        val req = Request.Builder().url(url).header("User-Agent", userAgent).build()
+    /** range 非空时按 EXT-X-BYTERANGE 只取该字节区间，避免整段文件被重复下载 */
+    private fun fetchBytes(
+        client: OkHttpClient,
+        url: String,
+        userAgent: String,
+        range: LongRange? = null
+    ): ByteArray {
+        val builder = Request.Builder().url(url).header("User-Agent", userAgent)
+        if (range != null) builder.header("Range", "bytes=${range.first}-${range.last}")
+        val req = builder.build()
         client.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) throw java.io.IOException("HTTP ${resp.code} @ $url")
             return resp.body?.bytes() ?: throw java.io.IOException("空响应 @ $url")

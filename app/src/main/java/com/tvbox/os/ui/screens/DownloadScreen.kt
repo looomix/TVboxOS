@@ -21,8 +21,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -41,12 +45,20 @@ import com.tvbox.os.ui.theme.Surface1
 import com.tvbox.os.ui.theme.Surface2
 import com.tvbox.os.ui.theme.TextMain
 import com.tvbox.os.ui.theme.TextSub
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** 离线下载列表（#13）：进度、暂停/续传/重试/删除、存储占用、本地播放 */
 @Composable
 fun DownloadScreen(onPlayLocal: (path: String, title: String) -> Unit, onBack: (() -> Unit)? = null) {
     val tasks by Downloads.tasks.collectAsState()
-    val usedMb = Downloads.downloadedBytes() / 1024f / 1024f
+    // 下载进度每秒都在变，但总占用只需要在「完成数」变化时重算；
+    // 原写法每次重组都在主线程 stat 所有文件，任务多时列表明细会明显卡。
+    val doneCount = tasks.count { it.status == Downloads.DONE }
+    var usedMb by remember { mutableStateOf(0f) }
+    LaunchedEffect(doneCount, tasks.size) {
+        usedMb = withContext(Dispatchers.IO) { Downloads.downloadedBytes() / 1024f / 1024f }
+    }
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         PageTitle(

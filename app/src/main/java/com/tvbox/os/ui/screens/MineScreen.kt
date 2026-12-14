@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,6 +44,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.tvbox.os.data.Store
+import com.tvbox.os.data.HistoryItem
 import com.tvbox.os.data.Vod
 import com.tvbox.os.data.Downloads
 import com.tvbox.os.ui.EmptyBox
@@ -56,6 +58,8 @@ import com.tvbox.os.ui.theme.Surface1
 import com.tvbox.os.ui.theme.Surface2
 import com.tvbox.os.ui.theme.TextMain
 import com.tvbox.os.ui.theme.TextSub
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @Composable
 fun MineScreen(
@@ -79,8 +83,14 @@ fun MineScreen(
         onDispose { owner.lifecycle.removeObserver(obs) }
     }
 
-    val favorites = remember(refresh) { Store.favorites() }
-    val history = remember(refresh) { Store.history() }
+    // 收藏/历史量大了以后主线程读 JSON 会掉帧：改到 IO 读取后再切回主线程
+    var favorites by remember { mutableStateOf<List<Vod>>(emptyList()) }
+    var history by remember { mutableStateOf<List<HistoryItem>>(emptyList()) }
+    LaunchedEffect(refresh) {
+        val snap = withContext(Dispatchers.IO) { Store.favorites() to Store.history() }
+        favorites = snap.first
+        history = snap.second
+    }
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         PageTitle(
@@ -134,7 +144,7 @@ fun MineScreen(
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
-                    gridItems(shownFavs, key = { i, _ -> "f$i" }) { _, vod ->
+                    gridItems(shownFavs, key = { _, vod -> "fav:${vod.siteKey}|${vod.id}" }) { _, vod ->
                         PosterCard(
                             vod,
                             width = if (tv) 140.dp else 104.dp,
@@ -151,12 +161,14 @@ fun MineScreen(
                     }
                 }
                 tab == 2 -> {
-                    val follow = remember(refresh) {
+                    val follow = remember(refresh, favorites) {
                         val days = Store.followDays()
+                        val today = java.util.Calendar.getInstance().get(java.util.Calendar.DAY_OF_WEEK)
+                            .let { if (it == java.util.Calendar.SUNDAY) 7 else it - 1 }
                         favorites.mapNotNull { vod ->
                             val d = days["${vod.siteKey}|${vod.id}"]?.toIntOrNull() ?: return@mapNotNull null
                             d to vod
-                        }.sortedBy { it.first }
+                        }.sortedWith(compareBy({ if (it.first == today) 0 else 1 }, { it.first }))
                     }
                     if (follow.isEmpty()) {
                         EmptyBox(
@@ -172,7 +184,7 @@ fun MineScreen(
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = Modifier.fillMaxSize()
                         ) {
-                            items(follow) { (day, vod) ->
+                            items(follow, key = { (_, vod) -> "follow:${vod.siteKey}|${vod.id}" }) { (day, vod) ->
                                 Row(
                                     Modifier
                                         .fillMaxWidth()
@@ -207,8 +219,7 @@ fun MineScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
-                    items(history.size) { index ->
-                        val h = history[index]
+                            items(history, key = { "h:${it.siteKey}|${it.vodId}" }) { h ->
                         Row(
                             Modifier
                                 .fillMaxWidth()

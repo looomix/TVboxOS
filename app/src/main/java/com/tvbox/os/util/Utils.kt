@@ -51,10 +51,14 @@ object Qr {
             )
             val matrix = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, size, size, hints)
             val bmp = Bitmap.createBitmap(matrix.width, matrix.height, Bitmap.Config.ARGB_8888)
-            for (x in 0 until matrix.width) {
-                for (y in 0 until matrix.height) {
-                    bmp.setPixel(x, y, if (matrix.get(x, y)) 0xFF000000.toInt() else 0xFFFFFFFF.toInt())
+            // 逐像素 setPixel 在 480×480 上是 23 万次 JNI 调用，打开配置弹窗会明显卡顿；
+            // 先拼成一行 int[] 再一次 setPixels，效率高一个数量级
+            val row = IntArray(matrix.width)
+            for (y in 0 until matrix.height) {
+                for (x in 0 until matrix.width) {
+                    row[x] = if (matrix.get(x, y)) 0xFF000000.toInt() else 0xFFFFFFFF.toInt()
                 }
+                bmp.setPixels(row, 0, matrix.width, 0, y, matrix.width, 1)
             }
             bmp
         } catch (e: Exception) {

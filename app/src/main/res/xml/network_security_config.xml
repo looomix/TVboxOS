@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  影视源大量是 http 明文（尤其自建直播源、局域网 NAS），必须允许 cleartext，
+  但把策略收拢到这一处配置：默认只信任系统 CA，不额外信任用户安装证书。
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

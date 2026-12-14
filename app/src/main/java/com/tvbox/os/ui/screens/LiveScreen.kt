@@ -99,6 +99,14 @@ fun LiveScreen(config: AppConfig, tv: Boolean, onSettings: () -> Unit) {
     var favVersion by remember { mutableStateOf(0) }
     var guideOpen by remember { mutableStateOf(false) }
     var epgReady by remember { mutableStateOf(Epg.isLoaded) }
+    // 当前节目靠时间判断，不刷新的话「正在播」会一直停在打开页面那一刻
+    var nowTick by remember { mutableStateOf(0) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            kotlinx.coroutines.delay(60_000L)
+            nowTick++
+        }
+    }
     val scope = rememberCoroutineScope()
 
     val source: LiveSource? = sources.getOrNull(selectedSource)
@@ -129,7 +137,18 @@ fun LiveScreen(config: AppConfig, tv: Boolean, onSettings: () -> Unit) {
 
     // 直播页与节目单共用的播放入口
     val play: (LiveChannel) -> Unit = { ch ->
-        com.tvbox.os.util.PlayerLaunch.live(ctx, source?.url.orEmpty(), ch.url, ch.name)
+        // 测速已知失败的源先试同频道备用地址，避免点开就等超时
+        val knownBad = (latency[ch.url] ?: 0L) < 0L
+        val target = if (knownBad && Store.liveAutoSwitch) {
+            LiveApi.fallbackUrls(ch.name, ch.url).firstOrNull() ?: ch.url
+        } else ch.url
+        if (knownBad && target == ch.url) {
+            android.widget.Toast.makeText(ctx, "这个源上次测速失败，仍尝试打开", android.widget.Toast.LENGTH_SHORT).show()
+        }
+        com.tvbox.os.util.PlayerLaunch.live(
+            ctx, source?.url.orEmpty(), target, ch.name,
+            channelUa = ch.ua, channelReferer = ch.referer
+        )
     }
 
     val favorites = remember(favVersion) { Store.liveFavorites() }
@@ -140,7 +159,11 @@ fun LiveScreen(config: AppConfig, tv: Boolean, onSettings: () -> Unit) {
         "全部" -> channels
         "★ 收藏" -> favorites
         else -> channels.filter { it.group.ifBlank { "未分组" } == filter }
-    }.let { list -> if (onlyOk) list.filter { (latency[it.url] ?: 0L) in 1..3000L } else list }
+    }.let { list ->
+        // 「仅看可用」只过滤测速失败（负数），未测速的频道不该凭空消失
+        if (onlyOk) list.filter { (latency[it.url] ?: 0L) >= 0L }
+        else list
+    }
         .let { list ->
             if (sortByLatency && latency.isNotEmpty()) list.sortedBy { latency[it.url] ?: Long.MAX_VALUE }
             else list
@@ -196,7 +219,9 @@ fun LiveScreen(config: AppConfig, tv: Boolean, onSettings: () -> Unit) {
                 } else {
                     com.tvbox.os.util.PlayerLaunch.multiview(
                         ctx,
-                        MultiViewActivity.toJson(picked.map { MultiViewActivity.Channel(it.name, it.url) }),
+                        MultiViewActivity.toJson(picked.map {
+                            MultiViewActivity.Channel(it.name, it.url, it.ua, it.referer)
+                        }),
                         sources.getOrNull(selectedSource)?.name.orEmpty()
                     )
                 }
@@ -244,6 +269,7 @@ fun LiveScreen(config: AppConfig, tv: Boolean, onSettings: () -> Unit) {
                     gridItemsIndexed(shown, key = { i, _ -> "ch:$i" }) { _, ch ->
                         ChannelCard(
                             ch = ch,
+                            tick = nowTick,
                             isFav = favorites.any { it.url == ch.url },
                             latencyMs = latency[ch.url],
                             onPlay = { play(ch) },
@@ -263,13 +289,14 @@ fun LiveScreen(config: AppConfig, tv: Boolean, onSettings: () -> Unit) {
 @Composable
 private fun ChannelCard(
     ch: LiveChannel,
+    tick: Int,
     isFav: Boolean,
     latencyMs: Long?,
     onPlay: () -> Unit,
     onToggleFav: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
-    val now = remember(ch.name, ch.tvgId) { Epg.now(ch) }
+    val now = remember(ch.name, ch.tvgId, tick) { Epg.now(ch) }
     val dotColor = when {
         latencyMs == null -> TextSub.copy(alpha = 0.4f)
         latencyMs < 0 -> Danger

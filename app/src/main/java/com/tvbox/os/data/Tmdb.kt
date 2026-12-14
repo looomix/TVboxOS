@@ -74,10 +74,14 @@ object Tmdb {
     fun configured(): Boolean =
         Store.tmdbBearerOverride.isNotBlank() || BuildConfig.TMDB_BEARER.isNotBlank() || BuildConfig.TMDB_API_KEY.isNotBlank()
 
+    /** v3 API Key 走 query 参数；Authorization 只接受 v4 token（eyJ 开头） */
+    private fun keyPrefix(): String =
+        BuildConfig.TMDB_API_KEY.takeIf { it.isNotBlank() }?.let { "api_key=$it&" } ?: ""
+
     private fun authHeaders(): Map<String, String> {
         val bearer = Store.tmdbBearerOverride.ifBlank { BuildConfig.TMDB_BEARER }
-        return if (bearer.isNotBlank()) mapOf("Authorization" to "Bearer $bearer")
-        else mapOf("Authorization" to "Bearer ${BuildConfig.TMDB_API_KEY}")
+        // v3 key 不是 JWT，塞进 Bearer 会让 TMDB 直接 401
+        return if (bearer.startsWith("eyJ")) mapOf("Authorization" to "Bearer $bearer") else emptyMap()
     }
 
     suspend fun search(title: String, year: String = "", net: Net = Repo.net): Tmdb.Meta? =
@@ -85,7 +89,7 @@ object Tmdb {
             withTimeoutOrNull(TIMEOUT_MS) {
                 runCatching {
                     val q = java.net.URLEncoder.encode(title.trim(), "UTF-8")
-                    val url = "$BASE/search/multi?api_key=${BuildConfig.TMDB_API_KEY}&language=zh-CN" +
+                    val url = "$BASE/search/multi?${keyPrefix()}language=zh-CN" +
                             "&query=$q&include_adult=false&page=1"
                     val text = net.get(url, headers = authHeaders(), timeoutSec = 8)
                     parseSearch(text, title, year)
@@ -98,7 +102,7 @@ object Tmdb {
             withTimeoutOrNull(TIMEOUT_MS) {
                 runCatching {
                     val type = if (mediaType == "tv") "tv" else "movie"
-                    val url = "$BASE/$type/$id?api_key=${BuildConfig.TMDB_API_KEY}&language=zh-CN" +
+                    val url = "$BASE/$type/$id?${keyPrefix()}language=zh-CN" +
                             "&append_to_response=external_ids"
                     val text = net.get(url, headers = authHeaders(), timeoutSec = 8)
                     parseDetail(text, Tmdb.Meta(id = id, mediaType = type))
@@ -110,7 +114,7 @@ object Tmdb {
         withContext(Dispatchers.IO) {
             withTimeoutOrNull(TIMEOUT_MS) {
                 runCatching {
-                    val url = "$BASE/tv/$id/season/$n?api_key=${BuildConfig.TMDB_API_KEY}&language=zh-CN"
+                    val url = "$BASE/tv/$id/season/$n?${keyPrefix()}language=zh-CN"
                     parseEpisodes(net.get(url, headers = authHeaders(), timeoutSec = 8))
                 }.getOrDefault(emptyList())
             } ?: emptyList()

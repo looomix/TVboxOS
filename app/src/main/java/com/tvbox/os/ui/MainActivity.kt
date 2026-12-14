@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -352,9 +353,11 @@ private fun BottomBar(selected: Int, onSelect: (Int) -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
-            .height(60.dp)
             .background(Surface1)
             .border(1.dp, Line.copy(alpha = 0.6f))
+            // 全面屏/手势导航时底栏原来会压到系统手势条上，点按容易误触返回
+            .navigationBarsPadding()
+            .height(60.dp)
     ) {
         listOf(
             Triple("⌂", com.tvbox.os.util.L10n.t("home"), 0),

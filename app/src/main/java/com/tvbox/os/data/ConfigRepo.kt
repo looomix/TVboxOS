@@ -30,7 +30,7 @@ object ConfigRepo {
         val root = JSONObject(text)
         val urlsArr = root.optJSONArray("urls")
         if (urlsArr != null && urlsArr.length() > 0) {
-            mergeSubRepos(urlsArr, net).copy(fromUrl = url, fetchedAt = System.currentTimeMillis())
+            mergeSubRepos(urlsArr, net, timeoutSec).copy(fromUrl = url, fetchedAt = System.currentTimeMillis())
         } else {
             // 单仓直接复用已经拉到的文本，避免同一个地址再请求一次
             parse(root).copy(fromUrl = url, fetchedAt = System.currentTimeMillis())
@@ -38,7 +38,7 @@ object ConfigRepo {
     }
 
     /** 并行拉取并合并多个子仓，load(url) 与 loadFromText(text) 共用 */
-    private suspend fun mergeSubRepos(urlsArr: JSONArray, net: Net): AppConfig = coroutineScope {
+    private suspend fun mergeSubRepos(urlsArr: JSONArray, net: Net, timeoutSec: Long = 6): AppConfig = coroutineScope {
         val sites = mutableListOf<Site>()
         val lives = mutableListOf<LiveSource>()
         val parses = mutableListOf<ParseBean>()
@@ -47,8 +47,9 @@ object ConfigRepo {
         val subs = (0 until minOf(urlsArr.length(), MAX_SUB_REPOS)).mapNotNull { i ->
             val u = urlsArr.optJSONObject(i)?.optString("url").orEmpty()
             if (!u.startsWith("http")) null else async(Dispatchers.IO) {
-                withTimeoutOrNull(SUB_TIMEOUT_MS) {
-                    runCatching { loadSingle(u, net, 6) }.getOrNull()
+                // 调用方给的超时优先；至少给 6 秒，避免传 0 直接全部超时
+                withTimeoutOrNull(maxOf(SUB_TIMEOUT_MS, timeoutSec * 1000)) {
+                    runCatching { loadSingle(u, net, timeoutSec) }.getOrNull()
                 }
             }
         }.awaitAll()
@@ -101,7 +102,8 @@ object ConfigRepo {
                     name = name,
                     type = type,
                     api = api.trim(),
-                    searchable = o.optInt("searchable", 1) == 1
+                    searchable = o.optInt("searchable", 1) == 1,
+                    ext = o.optString("ext")
                 )
             }
         }
@@ -175,7 +177,7 @@ object ConfigRepo {
         if (urlsArr == null || urlsArr.length() == 0) return@withContext parse(root)
 
         // 多仓：复用与 load(url) 相同的并行拉取与合并逻辑
-        mergeSubRepos(urlsArr, net)
+        mergeSubRepos(urlsArr, net, timeoutSec)
     }
 
     fun liveSourcesFromConfig(config: AppConfig): List<LiveSource> {
@@ -194,6 +196,8 @@ object ConfigRepo {
             sites.put(JSONObject().apply {
                 put("key", s.key); put("name", s.name); put("type", s.type)
                 put("api", s.api); put("searchable", if (s.searchable) 1 else 0)
+                // ext 必须一起缓存，否则离线启动后依赖 ext 的站点会失效
+                if (s.ext.isNotBlank()) put("ext", s.ext)
             })
         }
         val lives = JSONArray()

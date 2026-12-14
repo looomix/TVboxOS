@@ -31,6 +31,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -72,6 +73,8 @@ fun BrowseScreen(
     var loading by remember(site.key) { mutableStateOf(true) }
     var more by remember(site.key) { mutableStateOf(false) }
     var error by remember(site.key) { mutableStateOf<String?>(null) }
+    var moreError by remember(site.key) { mutableStateOf<String?>(null) }
+    val ctx = LocalContext.current
     var reloadKey by remember(site.key) { mutableStateOf(0) }
 
     val scope = rememberCoroutineScope()
@@ -113,7 +116,9 @@ fun BrowseScreen(
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         TopBar(site.name, onBack) {
             Text(
-                "共 ${list.size} 部",
+                // 之前只显示已加载条数，容易被当成站点总片量
+                if (page >= pageCount) "共 ${list.size} 部"
+                else "已加载 ${list.size} 部 · ${page}/${pageCount} 页",
                 color = TextSub,
                 fontSize = 12.sp,
                 modifier = Modifier.padding(end = 12.dp)
@@ -150,7 +155,7 @@ fun BrowseScreen(
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
-                    gridItems(list, key = { i, _ -> "v$i" }) { _, vod ->
+                    gridItems(list, key = { _, vod -> "v:${vod.siteKey}|${vod.id}" }) { _, vod ->
                         PosterCard(vod, width = if (tv) 150.dp else 132.dp) { onOpenDetail(vod) }
                     }
                     item(span = { GridItemSpan(maxLineSpan) }) {
@@ -171,6 +176,15 @@ fun BrowseScreen(
                                                     list = (list + it.items).distinctBy { v -> v.id + v.name }
                                                     page += 1
                                                     pageCount = it.pageCount
+                                                    moreError = null
+                                                }
+                                                .onFailure { e ->
+                                                    // 之前静默失败，用户只会觉得按钮没反应
+                                                    moreError = e.message ?: "加载失败"
+                                                    android.widget.Toast.makeText(
+                                                        ctx, "加载更多失败：${e.message ?: "网络错误"}",
+                                                        android.widget.Toast.LENGTH_SHORT
+                                                    ).show()
                                                 }
                                             more = false
                                         }
@@ -180,6 +194,7 @@ fun BrowseScreen(
                                 Text(
                                     when {
                                         more -> "加载中…"
+                                        moreError != null -> "加载失败，点这里重试"
                                         canMore -> "加载更多（$page / $pageCount）"
                                         else -> "已经到底了 · 共 $pageCount 页"
                                     },

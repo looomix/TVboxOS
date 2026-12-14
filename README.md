@@ -4,7 +4,7 @@ Android 影视播放壳，Kotlin + Jetpack Compose 一套代码，同时产出**
 
 只提供播放能力，不内置、不托管、不推荐任何影视内容、直播源或接口地址；导入你自己的 TVBox 接口 / m3u 后才有内容。
 
-官网与下载：https://looomix.github.io/TVboxOS/ ｜ 当前版本 1.7.2 ｜ MIT License
+官网与下载：https://looomix.github.io/TVboxOS/ ｜ 当前版本 1.7.3 ｜ MIT License
 
 ## 功能详解
 
@@ -26,16 +26,16 @@ Android 影视播放壳，Kotlin + Jetpack Compose 一套代码，同时产出**
 
 ### 搜索
 
-- 多个站点并发搜索（最多 24 个），单站失败不影响其他站点；站点声明 `searchable=0` 时不参与聚合搜索。
+- 多个站点并发搜索（最多 32 个，单批 12 路并发），单站失败不影响其他站点；站点声明 `searchable=0` 时不参与聚合搜索。
 - 结果按归一化标题合并去重：同一部片只出现一次，卡片上标注来源站点与「N 个源」。
 - 标题完全命中/包含关键词的结果排前面。
 - 保留最近 20 条搜索历史，可一键清空。
 
 ### 播放器
 
-- Media3 ExoPlayer，支持 HLS / DASH / RTMP；HTTP 头带自定义 UA，允许跨协议重定向。
+- Media3 ExoPlayer，支持 HLS / DASH / RTMP；请求头（UA / Referer / 自定义头）按每条地址独立下发，跟随 http→https 重定向。
 - 断点续播：按「站点 + 影片 + 线路 + 集数」精确匹配，换线路不会跳错位置。
-- 同集播放失败自动换下一条线路，最多两次；仍失败才把错误码交给用户；重试按钮会真正重新拉流。
+- 播放失败按错误类型分层处理：网络类先同源头重连（默认 1 次），解码类先尝试切 mpv 软解，解析/HTTP 错误才换线路（默认最多 2 条，可在设置里改 1~3 条），DRM/输出类直接给明确提示；换源保留当前进度。
 - 倍速 0.75x / 1x / 1.25x / 1.5x / 2x，**按站点记忆**，换集沿用。
 - 画幅四档：适应 / 裁剪 / 拉伸 / 铺满，全局记忆。
 - 遥控/键盘：短按左右 ±10 秒，**按住左右 2x 播放，松手回原速**；上下切集/切台；OK 暂停/继续。
@@ -51,7 +51,7 @@ Android 影视播放壳，Kotlin + Jetpack Compose 一套代码，同时产出**
 - 进入点播时自动探测播放地址同目录的 `同名.srt / .ass / .vtt`，命中即加载。
 - 也可在播放器「字幕」面板手填 http(s) 地址、重新自动查找、关闭字幕。
 - 字号 12–44sp、延迟 ±1 秒步进（±60 秒范围），全局记忆。
-- 纯文本渲染，不做特效字幕；不支持图形字幕（PGS/VobSub）。
+- ExoPlayer 内核为纯文本渲染，不做特效字幕，不渲染图形字幕；切到 mpv 内核后可原生显示 PGS / VobSub 等图形字幕。
 
 ### 直播与节目单
 
@@ -117,7 +117,7 @@ Release 提供两个包：
 - `TVboxOS-TV-*.apk`：电视 / 盒子，Leanback 启动，横屏 + 遥控。
 - `TVboxOS-Mobile-*.apk`：手机 / 平板，普通启动，竖屏 + 手势。
 
-两个包同一套数据层与播放器，功能一致，只是清单与布局不同。均为**正式签名**（release keystore），可直接侧载。
+两个包同一套数据层与播放器，功能一致，只是清单与布局不同。配置了 release keystore 时用正式签名；没有配置时自动回退 debug 签名，只适合自用与内测（此时两个包的签名一致，可互相覆盖升级）。
 
 > 从 v1.5.0 及更早的 debug 签名版本升级到 v1.6.0 及之后的正式签名版时，因签名变更**必须先卸载旧版**再安装，否则系统会提示签名冲突。v1.6.0 起同签名版本可直接覆盖升级。首次安装需允许「安装未知来源应用」。
 
@@ -150,14 +150,27 @@ export TVBOX_KEY_PASSWORD="key 密码"
 ```
 app/src/main/java/com/tvbox/os/
 ├── data/   Models · Store · Net · ConfigRepo · CmsApi · CmsParser · LiveApi · Epg · Subtitle · SearchMerge · Repo
+│           PlaybackRecovery · PlaybackWatchdog · PlaybackHeaders · PlaybackCache · PlaybackPrefetch · PlaybackLog
 ├── ui/     MainActivity · Components · theme · screens/*
-├── util/   Utils · Crash · Perf · LanConfigServer
+├── util/   Utils · Crash · Perf · LanConfigServer · NetMonitor · PlaybackLocks
 app/src/tv/      电视端清单（LEANBACK_LAUNCHER）
 app/src/mobile/  手机端清单（LAUNCHER）
 docs/index.html  官网（GitHub Pages）
 ```
 
 ## 更新记录
+
+### v1.7.3（播放稳定性收口 + 全项目逻辑复核）
+
+- 新增「播放稳定性」能力：断流按字节续传、点播磁盘缓存、错误分层自愈、看门狗、换源保进度、网络恢复续播、WiFi 高性能锁、诊断日志（详见下文「播放稳定性」）。
+- 修复请求头串台：`OkHttpDataSource.Factory` 的默认请求头是合并语义，清空传入也清不掉，直播切台会沿用上一个频道的 UA/Referer；改为每条媒体独立创建数据源（新增 `PlayerHttpDataSourceFactory`）。
+- 修复看门狗无限重连：重载媒体时把「已重试」标志清零，导致起播超时后一直原地重连、永远走不到换源；现在只在真正 READY 或用户主动换集时清零。
+- 修复 mpv 卡在「正在起播」：断流、卡死、切换硬解原先各自直接 `loadfile`，绕过了 25 秒起播超时兜底；统一改为触发同一条重载链路，并把自动恢复次数限制为每条地址 2 次（不再被 `FILE_LOADED` 清零而无限循环）。
+- 修复 WiFi 高性能锁实际不生效：缺少 `CHANGE_WIFI_STATE` 权限，`createWifiLock` 抛异常后被静默吞掉；同时加引用计数，避免多画面/切内核时先退出的页面把后退出页面的锁解掉。
+- 预取请求显式带上长度，避免 `CacheDataSink` 在未知长度下写缓存不确定；线路失败记录改为只保留最近 7 天、最多 200 条，长期使用不会撑大本地存储。
+- 设置页「清理缓存」移到 IO 线程，并刷新实际占用，不再在删除文件时卡住界面。
+- 清理死代码与冗余：删除已无调用的 `playerErrorText`、`firstFrameSeq`、`PlaybackCache.release`、`PlayerTuning` 布尔重载、`L10n.init` 的无用参数。
+- README 与实现对齐：签名说明（未配置 keystore 时为 debug 签名）、字幕能力（ExoPlayer 纯文本 / mpv 图形字幕）、换源次数可配置、请求头透传方式、目录结构。
 
 ### v1.7.2（移除全部内置演示源，保持纯空壳）
 
@@ -242,6 +255,28 @@ docs/index.html  官网（GitHub Pages）
 - 崩溃兜底在没有上层处理器时终止进程，避免异常被吞后卡在半死状态。
 - 关闭 Android 系统备份（`allowBackup=false`），数据只在本机私有目录。
 - 清理未使用的组件与字段（`Chip` / `Dot` / `Tag` / `quickSearch` / `spider` / `ext` / `UiMemory.clear` / `Repo.loading`）。
+
+## 播放稳定性
+
+播放链路按「同源自愈 → 换线路保进度 → 跨站兜底」三层设计，所有开关都在 设置 → 播放稳定性：
+
+- **请求头可透传**：支持 `url|Referer=...|User-Agent=...`、`#EXTVLCOPT:http-referer=...` 与站点/频道自带头；直播切台会重置 header，不会串用上一个台的 UA。
+- **断流恢复**：固定长度响应被 CDN 提前掐断时，按已读字节从断点重开，连续 3 次上限，读到数据即清零。
+- **点播磁盘缓存**：默认 512MB（可关 / 256MB / 512MB / 1GB / 2GB），回拖、重播、切回同一集直接读本地；直播不写缓存，避免无限增长。
+- **错误分层**：网络类先同源从当前位置重连（默认 1 次），解码类先尝试切 mpv 软解，解析/HTTP 错误才换源，DRM/输出错误直接给明确提示。
+- **看门狗**：起播 20 秒未就绪原地重连一次；已就绪但位置和缓冲 10 秒不前进判定卡死，先重连再换源。
+- **换源保进度**：手动换线路、自动换源、跨站换源、切内核都会带当前进度与倍速；切内核还会带已解析地址与请求头，不再重新请求详情。
+- **网络与功耗**：播放期间可选保持 WiFi 高性能锁；网络恢复后从当前位置续播；切后台默认暂停并落盘进度。
+- **缓冲三档**：省流 2s/10s、标准 15s/30s、稳定 30s/120s（min/max），直播仍可单独开低延迟。
+- **下一集预取**（默认关）：只对直链、只在非计费网络，最多预取 32MB 到点播缓存。
+- **诊断日志**：内存保留最近 200 条（阶段 / host+path / 错误码 / 重连与卡死事件），设置页可导出；不记录 URL 参数。
+
+已知限制：
+
+- 缓存只在点播生效；关闭立即生效，改上限需要重启应用（运行中的缓存目录不能强拆）。带一次性签名且主机/路径也变化的源仍会 cache miss，这是预期行为。
+- mpv 需要 Android 8.0+ 且设备 ABI 完整；不满足时自动回落 ExoPlayer。
+- 自动切内核只尝试一次，避免两个内核之间来回跳；仍失败会提示换线路。
+- release 包默认用 debug 证书签名（未配置正式 keystore 时），仅适合自用与内测。
 
 ## 隐私说明
 

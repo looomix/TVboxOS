@@ -1,8 +1,9 @@
 package com.tvbox.os.data
 
 import android.content.Context
-import coil.imageLoader
 import android.content.SharedPreferences
+import android.util.Log
+import coil.imageLoader
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -28,6 +29,17 @@ object Store {
     /** 单测里不会 init，写站点健康度前先看这里 */
     @Volatile
     private var ready = false
+
+    /** 保护 jsonMap 的「读-改-写」，避免多处同时写不同 key 时互相覆盖 */
+    private val mapLock = Any()
+
+    private inline fun mutateMap(name: String, block: (MutableMap<String, String>) -> Unit) {
+        synchronized(mapLock) {
+            val map = jsonMap(name).toMutableMap()
+            block(map)
+            putJsonMap(name, map)
+        }
+    }
 
     /** 供网络层等外部判断是否已初始化（单测中未 init 时安全回落） */
     val isReady: Boolean get() = ready
@@ -129,16 +141,12 @@ object Store {
 
     fun setFollowDay(siteKey: String, id: String, day: Int) {
         if (!ready) return
-        val map = jsonMap("follow_days").toMutableMap()
-        map["$siteKey|$id"] = day.toString()
-        putJsonMap("follow_days", map)
+        mutateMap("follow_days") { it["$siteKey|$id"] = day.toString() }
     }
 
     fun clearFollowDay(siteKey: String, id: String) {
         if (!ready) return
-        val map = jsonMap("follow_days").toMutableMap()
-        map.remove("$siteKey|$id")
-        putJsonMap("follow_days", map)
+        mutateMap("follow_days") { it.remove("$siteKey|$id") }
     }
 
     /** 每条影片记忆的音轨选择：vodKey -> 音轨序号 */
@@ -146,17 +154,7 @@ object Store {
 
     fun setAudioPref(vodKey: String, index: Int) {
         if (!ready || vodKey.isBlank()) return
-        val map = jsonMap("audio_pref").toMutableMap()
-        map[vodKey] = index.toString()
-        putJsonMap("audio_pref", map)
-    }
-
-    /** 遥控器按键映射：源按键 -> 动作，如 "DirectionUp"->"next_episode" */
-    fun keyMap(): Map<String, String> = jsonMap("key_map")
-
-    fun setKeyMap(map: Map<String, String>) {
-        if (!ready) return
-        putJsonMap("key_map", map)
+        mutateMap("audio_pref") { it[vodKey] = index.toString() }
     }
 
     /** 站点测速结果：站点 key -> 延迟毫秒 */
@@ -164,9 +162,7 @@ object Store {
 
     fun setSiteLatency(key: String, ms: Long) {
         if (!ready || key.isBlank()) return
-        val map = jsonMap("site_latency").toMutableMap()
-        map[key] = ms.toString()
-        putJsonMap("site_latency", map)
+        mutateMap("site_latency") { it[key] = ms.toString() }
     }
 
     /** 首页模块开关 */
@@ -225,15 +221,71 @@ object Store {
         get() = sp.getBoolean("live_auto_switch", true)
         set(v) = sp.edit().putBoolean("live_auto_switch", v).apply()
 
-    /** DLNA 投放与接收 */
-    var dlnaEnabled: Boolean
-        get() = sp.getBoolean("dlna_enabled", false)
-        set(v) = sp.edit().putBoolean("dlna_enabled", v).apply()
+    // ---------- 播放稳定性（对标 webtv 的自愈能力） ----------
+    /** 点播磁盘缓存上限（MB），0 表示关闭；默认 512MB */
+    var exoCacheMb: Int
+        get() = sp.getInt("exo_cache_mb", 512)
+        set(v) = sp.edit().putInt("exo_cache_mb", v.coerceIn(0, 4096)).apply()
 
-    /** 弹幕渲染 */
-    var danmakuEnabled: Boolean
-        get() = sp.getBoolean("danmaku_enabled", false)
-        set(v) = sp.edit().putBoolean("danmaku_enabled", v).apply()
+    /** 缓冲档：0 省流 / 1 标准 / 2 稳定 */
+    var bufferProfile: Int
+        get() = sp.getInt("buffer_profile", 1)
+        set(v) = sp.edit().putInt("buffer_profile", v.coerceIn(0, 2)).apply()
+
+    /** 同一条源失败后原地重连次数（0~3） */
+    var playbackRetryLimit: Int
+        get() = sp.getInt("playback_retry_limit", 1)
+        set(v) = sp.edit().putInt("playback_retry_limit", v.coerceIn(0, 3)).apply()
+
+    /** 换源次数上限（0~3） */
+    var sourceSwitchLimit: Int
+        get() = sp.getInt("source_switch_limit", 2)
+        set(v) = sp.edit().putInt("source_switch_limit", v.coerceIn(0, 3)).apply()
+
+    /** 下一集预取（仅点播、仅 WiFi 生效） */
+    var preloadNext: Boolean
+        get() = sp.getBoolean("preload_next", false)
+        set(v) = sp.edit().putBoolean("preload_next", v).apply()
+
+    /** 播放期间保持 WiFi 高性能锁，减少长片/直播被系统休眠断流 */
+    var wifiLock: Boolean
+        get() = sp.getBoolean("wifi_lock", true)
+        set(v) = sp.edit().putBoolean("wifi_lock", v).apply()
+
+    /** 网络恢复后自动从当前位置重试 */
+    var netAutoResume: Boolean
+        get() = sp.getBoolean("net_auto_resume", true)
+        set(v) = sp.edit().putBoolean("net_auto_resume", v).apply()
+
+    /** 线路最近一次失败时间：站点|影片|线路 -> 毫秒时间戳 */
+    fun lineFailedAt(siteKey: String, vodId: String, line: Int): Long =
+        jsonMap("line_fail")["$siteKey|$vodId|$line"]?.toLongOrNull() ?: 0L
+
+    fun markLineFailed(siteKey: String, vodId: String, line: Int) {
+        if (!ready || siteKey.isBlank() || vodId.isBlank()) return
+        val now = System.currentTimeMillis()
+        mutateMap("line_fail") { map ->
+            map["$siteKey|$vodId|$line"] = now.toString()
+            // 只保留最近 7 天、最多 200 条：长期使用后这里会一直加，不清会撑大 prefs
+            val alive = map.entries
+                .filter { now - (it.value.toLongOrNull() ?: 0L) < 7L * 24 * 3600 * 1000 }
+                .sortedByDescending { it.value.toLongOrNull() ?: 0L }
+                .take(200)
+            map.clear()
+            alive.forEach { (k, v) -> map[k] = v }
+        }
+    }
+
+    fun clearLineFailed(siteKey: String, vodId: String, line: Int) {
+        if (!ready || siteKey.isBlank() || vodId.isBlank()) return
+        mutateMap("line_fail") { it.remove("$siteKey|$vodId|$line") }
+    }
+
+    /** 6 小时内失败过的线路，换源时排到最后 */
+    fun lineFailedRecently(siteKey: String, vodId: String, line: Int, windowMs: Long = 6 * 60 * 60 * 1000L): Boolean {
+        val at = lineFailedAt(siteKey, vodId, line)
+        return at > 0 && System.currentTimeMillis() - at < windowMs
+    }
 
     // ---------- TMDB 元数据 ----------
     var tmdbEnabled: Boolean
@@ -245,14 +297,21 @@ object Store {
         get() = sp.getString("tmdb_bearer_override", "") ?: ""
         set(v) = sp.edit().putString("tmdb_bearer_override", v.trim()).apply()
 
-    /** TMDB 剧集元数据缓存：vodKey -> JSON，24 小时有效 */
+    /** TMDB 剧集元数据缓存：vodKey -> JSON，24 小时有效（超过 400 条时按更新时间裁到 300 条） */
     fun tmdbCache(key: String): String? = jsonMap("tmdb_cache")[key]
 
     fun setTmdbCache(key: String, json: String) {
         if (!ready || key.isBlank()) return
-        val map = jsonMap("tmdb_cache").toMutableMap()
-        map[key] = json
-        putJsonMap("tmdb_cache", map)
+        mutateMap("tmdb_cache") { map ->
+            map[key] = json
+            if (map.size > 400) {
+                val keep = map.entries
+                    .sortedByDescending { runCatching { JSONObject(it.value).optLong("fetchedAt") }.getOrDefault(0L) }
+                    .take(300)
+                map.clear()
+                keep.forEach { map[it.key] = it.value }
+            }
+        }
     }
 
     /** 按站点记忆倍速：换站点不串味，同一站点换集沿用 */
@@ -260,9 +319,7 @@ object Store {
 
     fun setSpeedFor(siteKey: String, speed: Float) {
         if (!ready || siteKey.isBlank()) return
-        val map = jsonMap("speed_site").toMutableMap()
-        map[siteKey] = speed.toString()
-        putJsonMap("speed_site", map)
+        mutateMap("speed_site") { it[siteKey] = speed.toString() }
     }
 
     /** 站点隐藏 / 置顶，设置页的站点管理用 */
@@ -272,10 +329,11 @@ object Store {
 
     fun toggleHiddenSite(key: String): Boolean {
         if (!ready || key.isBlank()) return false
-        val map = jsonMap("site_hidden").toMutableMap()
-        val hide = map[key] != "1"
-        if (hide) map[key] = "1" else map.remove(key)
-        putJsonMap("site_hidden", map)
+        var hide = false
+        mutateMap("site_hidden") { map ->
+            hide = map[key] != "1"
+            if (hide) map[key] = "1" else map.remove(key)
+        }
         return hide
     }
 
@@ -283,10 +341,11 @@ object Store {
 
     fun togglePinSite(key: String): Boolean {
         if (!ready || key.isBlank()) return false
-        val map = jsonMap("site_pinned").toMutableMap()
-        val pin = map[key] != "1"
-        if (pin) map[key] = "1" else map.remove(key)
-        putJsonMap("site_pinned", map)
+        var pin = false
+        mutateMap("site_pinned") { map ->
+            pin = map[key] != "1"
+            if (pin) map[key] = "1" else map.remove(key)
+        }
         return pin
     }
 
@@ -295,14 +354,23 @@ object Store {
 
     fun setFavGroup(siteKey: String, id: String, group: String) {
         if (!ready) return
-        val map = jsonMap("fav_group").toMutableMap()
         val k = "$siteKey|$id"
-        if (group.isBlank()) map.remove(k) else map[k] = group
-        putJsonMap("fav_group", map)
+        mutateMap("fav_group") { map ->
+            if (group.isBlank()) map.remove(k) else map[k] = group
+        }
     }
 
-    /** 片头片尾标记：introEnd 从 0 起算的毫秒位置，outro 距结尾的毫秒数 */
-    data class PlayMark(val introEndMs: Long = 0L, val outroMs: Long = 0L, val skip: Boolean = false)
+    /**
+     * 片头片尾标记：introEnd 从 0 起算的毫秒位置；
+     * outro 用「占整片时长的比例」记录，避免换集后时长不同导致提前跳集；
+     * outroMs 保留为旧备份格式（比例为空时回退使用）。
+     */
+    data class PlayMark(
+        val introEndMs: Long = 0L,
+        val outroMs: Long = 0L,
+        val skip: Boolean = false,
+        val outroRatio: Float = 0f
+    )
 
     fun markFor(vodKey: String): PlayMark {
         val raw = jsonMap("play_mark")[vodKey] ?: return PlayMark()
@@ -310,22 +378,20 @@ object Store {
         return PlayMark(
             introEndMs = parts.getOrNull(0)?.toLongOrNull() ?: 0L,
             outroMs = parts.getOrNull(1)?.toLongOrNull() ?: 0L,
-            skip = parts.getOrNull(2) == "1"
+            skip = parts.getOrNull(2) == "1",
+            outroRatio = parts.getOrNull(3)?.toFloatOrNull() ?: 0f
         )
     }
 
     fun setMark(vodKey: String, mark: PlayMark) {
         if (!ready || vodKey.isBlank()) return
-        val map = jsonMap("play_mark").toMutableMap()
-        map[vodKey] = "${mark.introEndMs},${mark.outroMs},${if (mark.skip) 1 else 0}"
-        putJsonMap("play_mark", map)
+        val value = "${mark.introEndMs},${mark.outroMs},${if (mark.skip) 1 else 0},${mark.outroRatio}"
+        mutateMap("play_mark") { it[vodKey] = value }
     }
 
     fun clearMark(vodKey: String) {
         if (!ready) return
-        val map = jsonMap("play_mark").toMutableMap()
-        map.remove(vodKey)
-        putJsonMap("play_mark", map)
+        mutateMap("play_mark") { it.remove(vodKey) }
     }
 
     const val DEFAULT_UA =
@@ -375,8 +441,9 @@ object Store {
         if (!f.exists()) return emptyList()
         return runCatching {
             val arr = JSONArray(f.readText())
-            (0 until arr.length()).map { i ->
-                val o = arr.getJSONObject(i)
+            (0 until arr.length()).mapNotNull { i ->
+                // 单条脏数据只丢自己，不能让整份历史变空
+                val o = arr.optJSONObject(i) ?: return@mapNotNull null
                 HistoryItem(
                     siteKey = o.optString("siteKey"),
                     vodId = o.optString("vodId"),
@@ -509,7 +576,7 @@ object Store {
     fun clearCache(): Int = runCatching {
         if (!ready) 0 else {
             val n = imageDir.walkTopDown().count { it.isFile }
-            val coilCache = runCatching { com.tvbox.os.App.instance.imageLoader.diskCache }.getOrNull()
+            val coilCache = runCatching { com.tvbox.os.App.context.imageLoader.diskCache }.getOrNull()
             val ok = if (coilCache == null) false else runCatching { coilCache.clear() }.isSuccess
             if (!ok) {
                 imageDir.walkTopDown()
@@ -578,11 +645,9 @@ object Store {
         s.put("tmdbBearerOverride", tmdbBearerOverride)
         s.put("autoSkipIntro", autoSkipIntro); s.put("backgroundAudio", backgroundAudio)
         s.put("hwDecFallback", hwDecFallback); s.put("liveAutoSwitch", liveAutoSwitch)
-        s.put("dlnaEnabled", dlnaEnabled); s.put("danmakuEnabled", danmakuEnabled)
-        // 结构化 map 原样带出，避免导入后丢失分组/倍速/标记/按键映射
+        // 结构化 map 原样带出，避免导入后丢失分组/倍速/标记
         s.put("followDays", jsonMap("follow_days").toJsonObject())
         s.put("audioPref", jsonMap("audio_pref").toJsonObject())
-        s.put("keyMap", jsonMap("key_map").toJsonObject())
         s.put("speedSite", jsonMap("speed_site").toJsonObject())
         s.put("favGroup", jsonMap("fav_group").toJsonObject())
         s.put("playMark", jsonMap("play_mark").toJsonObject())
@@ -692,8 +757,7 @@ object Store {
             str("tmdbBearerOverride", { tmdbBearerOverride = it })
             bool("autoSkipIntro", { autoSkipIntro = it }); bool("backgroundAudio", { backgroundAudio = it })
             bool("hwDecFallback", { hwDecFallback = it }); bool("liveAutoSwitch", { liveAutoSwitch = it })
-            bool("dlnaEnabled", { dlnaEnabled = it }); bool("danmakuEnabled", { danmakuEnabled = it })
-            for (k in listOf("followDays", "audioPref", "keyMap", "speedSite", "favGroup", "playMark")) {
+            for (k in listOf("followDays", "audioPref", "speedSite", "favGroup", "playMark")) {
                 s.optJSONObject(k)?.let { o -> putJsonMap(k, o.keys().asSequence().associateWith { key -> o.optString(key) }) }
             }
         }
@@ -720,8 +784,8 @@ object Store {
      * 原子写入：先写 .tmp 再 rename，避免低电量断电时把 history.json 写成半截导致数据全丢。
      * 读取端解析失败已有 runCatching 兜底，写端再补一层原子性。
      */
-    private fun writeAtomic(name: String, content: String) {
-        runCatching {
+    private fun writeAtomic(name: String, content: String): Boolean {
+        val result = runCatching {
             val target = File(dir, name)
             val tmp = File(dir, "$name.tmp")
             tmp.writeText(content)
@@ -733,8 +797,12 @@ object Store {
                 )
             }.isSuccess
             // 文件系统不支持 ATOMIC_MOVE 时回退到普通 move，失败则保留 tmp 供恢复
-            if (!moved) runCatching { java.nio.file.Files.move(tmp.toPath(), target.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING) }
+            if (!moved) {
+                java.nio.file.Files.move(tmp.toPath(), target.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+            }
         }
+        result.onFailure { Log.w("Store", "写入 $name 失败", it) }
+        return result.isSuccess
     }
 
     private fun readVods(name: String): List<Vod> {
@@ -742,9 +810,12 @@ object Store {
         if (!f.exists()) return emptyList()
         return runCatching {
             val arr = JSONArray(f.readText())
-            (0 until arr.length()).map { i ->
-                val o = arr.getJSONObject(i)
-                Vod(o.optString("siteKey"), o.optString("id"), o.optString("name"), o.optString("pic"), o.optString("remarks"), o.optString("year"), o.optString("area"), o.optString("typeName"))
+            (0 until arr.length()).mapNotNull { i ->
+                val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                Vod(
+                    o.optString("siteKey"), o.optString("id"), o.optString("name"), o.optString("pic"),
+                    o.optString("remarks"), o.optString("year"), o.optString("area"), o.optString("typeName")
+                )
             }
         }.getOrDefault(emptyList())
     }
@@ -766,7 +837,7 @@ object Store {
         if (!f.exists()) return emptyList()
         return runCatching {
             val arr = JSONArray(f.readText())
-            (0 until arr.length()).map { arr.getString(it) }
+            (0 until arr.length()).mapNotNull { i -> arr.optString(i).takeIf { it.isNotBlank() } }
         }.getOrDefault(emptyList())
     }
 

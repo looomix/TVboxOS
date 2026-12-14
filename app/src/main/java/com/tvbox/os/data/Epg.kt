@@ -7,7 +7,7 @@ import java.util.Locale
 
 /**
  * 极简 XMLTV 节目单。
- * - 流式解析（XmlPullParser），大节目单不会一次性构造巨大字符串数组；
+ * - 正则逐段扫描 <programme>（不是 XmlPullParser，注意大文件内存占用，已加体积上限）；
  * - 解析结果快照整体替换，读线程不会读到写了一半的数据；
  * - 解析结果落盘缓存，离线/拉取失败时仍可用最近一次节目单；
  * - 支持时区偏移（设置页可调），解决部分 XMLTV 时间差 8 小时的问题。
@@ -23,12 +23,19 @@ object Epg {
     private var byNorm: Map<String, List<Programme>> = emptyMap()
     private var loadedUrl = ""
 
+    /** 最近一次加载是否成功（空表也算成功，避免每次进直播页都重拉） */
+    @Volatile
+    private var loadedOk = false
+
+    /** 单次能接受的节目单上限，防止误填一个几百 MB 的地址把内存打爆 */
+    private const val MAX_CHARS = 32 * 1024 * 1024
+
     val isLoaded: Boolean get() = table.isNotEmpty()
 
     private const val CACHE_FILE = "epg_cache.json"
 
     suspend fun load(url: String, force: Boolean = false): Boolean = withContext(Dispatchers.IO) {
-        if (!force && url == loadedUrl && table.isNotEmpty()) return@withContext true
+        if (!force && url == loadedUrl && loadedOk) return@withContext true
         val text = fetchText(url)
         val parsed = if (text.isNullOrBlank()) emptyMap() else parse(text, Store.epgOffsetMin)
         android.util.Log.i(
@@ -39,13 +46,27 @@ object Epg {
             if (parsed.isNotEmpty()) {
                 apply(parsed)
                 loadedUrl = url
+                loadedOk = true
                 Store.epgFetchedAt = System.currentTimeMillis()
                 cache(parsed)
                 return@withContext true
             }
+            // 解析成功但确实是空表（源暂时没节目）：也标记成功，避免每次进页都重拉 45 秒
+            if (text.trimStart().startsWith("<")) {
+                apply(emptyMap())
+                loadedUrl = url
+                loadedOk = true
+                Store.epgFetchedAt = System.currentTimeMillis()
+                return@withContext true
+            }
         }
         // 拉取失败：回落磁盘缓存，保证节目单不会白屏
-        loadCache()
+        val ok = loadCache()
+        if (ok) {
+            loadedUrl = url
+            loadedOk = true
+        }
+        ok
     }
 
     /**
@@ -82,10 +103,15 @@ object Epg {
     fun parse(text: String, offsetMin: Int): Map<String, List<Programme>> {
         val out = mutableMapOf<String, MutableList<Programme>>()
         if (text.isBlank()) return out
+        if (text.length > MAX_CHARS) {
+            android.util.Log.w("Epg", "节目单过大（${text.length} 字符），已跳过解析")
+            return out
+        }
         runCatching {
             val blockRegex = Regex("<programme\\b([^>]*)>(.*?)</programme>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
             val attrRegex = Regex("([\\w:-]+)\\s*=\\s*\"([^\"]*)\"")
             val titleRegex = Regex("<title[^>]*>(.*?)</title>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
+            val stripTagRegex = Regex("<[^>]+>")
             // 有些源用数字 channel id，真正的台名在 <channel><display-name> 里。
             // 只用 channel 属性当键的话，节目表会整片匹配不上，这里先建 id -> 台名 的映射。
             val idNames = channelIdNames(text, attrRegex)
@@ -96,12 +122,12 @@ object Epg {
                 val start = parseTime(attrs["start"], offsetMin)
                 val stop = parseTime(attrs["stop"], offsetMin)
                 val title = titleRegex.find(m.groupValues[2])?.groupValues?.getOrNull(1)
-                    ?.replace(Regex("<[^>]+>"), "")?.trim().orEmpty()
+                    ?.replace(stripTagRegex, "")?.trim().orEmpty()
                 if (ch.isNotBlank() && title.isNotBlank() && start != null && stop != null && stop > start) {
                     out.getOrPut(ch) { mutableListOf() } += Programme(ch, title, start, stop)
                 }
             }
-        }
+        }.onFailure { android.util.Log.w("Epg", "EPG 解析失败", it) }
         out.values.forEach { it.sortBy { p -> p.start } }
         return out
     }
@@ -218,7 +244,20 @@ object Epg {
                     .append("\"s\":${p.start},\"e\":${p.stop}}")
             }
             sb.append("]")
-            java.io.File(dir, CACHE_FILE).writeText(sb.toString())
+            // 原子写：先写 tmp 再 rename，断电不会留下半截节目单
+            val target = java.io.File(dir, CACHE_FILE)
+            val tmp = java.io.File(dir, "$CACHE_FILE.tmp")
+            tmp.writeText(sb.toString())
+            val moved = runCatching {
+                java.nio.file.Files.move(
+                    tmp.toPath(), target.toPath(),
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                    java.nio.file.StandardCopyOption.ATOMIC_MOVE
+                )
+            }.isSuccess
+            if (!moved) runCatching {
+                java.nio.file.Files.move(tmp.toPath(), target.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+            }
         }
     }
 
@@ -230,7 +269,7 @@ object Epg {
             val arr = org.json.JSONArray(f.readText())
             val out = mutableMapOf<String, MutableList<Programme>>()
             (0 until arr.length()).forEach { i ->
-                val o = arr.getJSONObject(i)
+                val o = arr.optJSONObject(i) ?: return@forEach
                 val ch = o.optString("c")
                 val title = o.optString("t")
                 val s = o.optLong("s")

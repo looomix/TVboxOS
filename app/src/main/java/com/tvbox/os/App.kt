@@ -22,10 +22,12 @@ class App : Application(), ImageLoaderFactory {
         val am = getSystemService(ACTIVITY_SERVICE) as ActivityManager
         Perf.reduceMotion = am.isLowRamDevice
         Store.init(this)
+        // 失败计数按「本次运行」统计，进程重启后必须归零，否则设置页数字会一直累积
+        runCatching { Store.clearSiteFailures() }
         Downloads.init(this)
         Repo.init()
         Palette.initFromStore()
-        com.tvbox.os.util.L10n.init(this)
+        com.tvbox.os.util.L10n.init()
     }
 
     /** 海报图限制内存占比，避免大列表滚动时 OOM */

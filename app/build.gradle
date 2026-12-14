@@ -20,8 +20,8 @@ android {
         applicationId "com.tvbox.os"
         minSdk 21
         targetSdk 34
-        versionCode 21
-        versionName "1.7.2"
+        versionCode 22
+        versionName "1.7.3"
         resValue "string", "app_name", "TVbox OS"
         buildConfigField "String", "TMDB_BEARER", "\"${tmdbBearer.replace('\\', '\\\\').replace('"', '\\"')}\""
         buildConfigField "String", "TMDB_API_KEY", "\"${tmdbApiKey.replace('\\', '\\\\').replace('"', '\\"')}\""
@@ -71,9 +71,10 @@ android {
 
     buildTypes {
         release {
-            // 未开 R8，避免混淆导致运行时问题；要瘦身时改成 true
-            minifyEnabled false
-            shrinkResources false
+            // 开 R8：体积能省 30% 左右；反射/JSON 都是手写解析，没有运行时反射依赖，
+            // mpv 的 JNI 与 NanoHTTPD 已在 proguard-rules.pro 里显式 keep
+            minifyEnabled true
+            shrinkResources true
             // 有正式签名凭据时用正式签名；否则回退 debug，保证本地无凭据也能构建
             signingConfig hasReleaseKey ? signingConfigs.release : signingConfigs.debug
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
@@ -130,6 +131,8 @@ dependencies {
     implementation 'androidx.media3:media3-ui:1.3.1'
     implementation 'androidx.media3:media3-datasource-okhttp:1.3.1'
     implementation 'androidx.media3:media3-session:1.3.1'
+    // 点播磁盘缓存（SimpleCache 需要 database 存 cache index）
+    implementation 'androidx.media3:media3-database:1.3.1'
 
     implementation 'com.squareup.okhttp3:okhttp:4.12.0'
     // DoH（DNS over HTTPS）支持，设置页可选 Google / Cloudflare / Quad9 / 自定义

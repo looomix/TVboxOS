@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.view.ViewGroup
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -45,11 +46,14 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
 import androidx.media3.datasource.DefaultDataSource
-import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import com.tvbox.os.data.Repo
 import com.tvbox.os.ui.theme.Brand
 import com.tvbox.os.ui.theme.Surface1
 import com.tvbox.os.ui.theme.TextMain
@@ -74,6 +78,8 @@ class MultiViewActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // 多画面是纯观看场景，没有播放器内部的 KEEP_SCREEN_ON，这里自己加
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val channelsJson = intent.getStringExtra("channels").orEmpty()
         val sourceName = intent.getStringExtra("sourceName").orEmpty()
         val channels = parseChannels(channelsJson)
@@ -95,7 +101,10 @@ class MultiViewActivity : ComponentActivity() {
                     val o = arr.optJSONObject(i) ?: continue
                     val url = o.optString("url")
                     if (url.isNotBlank()) {
-                        out += Channel(o.optString("name"), url)
+                        out += Channel(
+                            o.optString("name"), url,
+                            ua = o.optString("ua"), referer = o.optString("referer")
+                        )
                     }
                 }
             }
@@ -104,12 +113,22 @@ class MultiViewActivity : ComponentActivity() {
 
         fun toJson(channels: List<Channel>): String {
             val arr = JSONArray()
-            channels.forEach { arr.put(JSONObject().put("name", it.name).put("url", it.url)) }
+            channels.forEach {
+                arr.put(
+                    JSONObject().put("name", it.name).put("url", it.url)
+                        .put("ua", it.ua).put("referer", it.referer)
+                )
+            }
             return arr.toString()
         }
     }
 
-    data class Channel(val name: String, val url: String)
+    data class Channel(
+        val name: String,
+        val url: String,
+        val ua: String = "",
+        val referer: String = ""
+    )
 }
 
 @Composable
@@ -118,15 +137,21 @@ private fun MultiViewScreen(channels: List<MultiViewActivity.Channel>, sourceNam
     val max = Store.multiViewMax.coerceIn(2, 4)
     val slots = remember(channels, max) { channels.take(max) }
     var audioSlot by remember { mutableStateOf(0) }
+    // 每路独立记录失败原因：原来某一路挂了永远黑屏，用户以为「画面就这么黑」
+    var errors by remember { mutableStateOf<Map<Int, String>>(emptyMap()) }
 
     BackHandler { onFinish() }
 
     // 4 路播放器统一创建与释放
     val players = remember(slots) {
-        slots.map { ch ->
-            val http = DefaultHttpDataSource.Factory()
-                .setUserAgent(Store.userAgent)
-                .setAllowCrossProtocolRedirects(true)
+        slots.mapIndexed { idx, ch ->
+            // 每路单独套一层 header：部分直播源要求频道自带的 UA / Referer，共用工厂会串台
+            val http = OkHttpDataSource.Factory(Repo.net.client)
+                .setUserAgent(ch.ua.ifBlank { Store.userAgent })
+            val headers = buildMap {
+                if (ch.referer.isNotBlank()) put("Referer", ch.referer)
+            }
+            if (headers.isNotEmpty()) http.setDefaultRequestProperties(headers)
             val ds = DefaultDataSource.Factory(ctx, http)
             ExoPlayer.Builder(ctx)
                 .setMediaSourceFactory(androidx.media3.exoplayer.source.DefaultMediaSourceFactory(ds))
@@ -140,6 +165,14 @@ private fun MultiViewScreen(channels: List<MultiViewActivity.Channel>, sourceNam
                 )
                 .build()
                 .apply {
+                    addListener(object : Player.Listener {
+                        override fun onPlayerError(error: PlaybackException) {
+                            errors = errors + (idx to (error.errorCodeName.ifBlank { "播放失败" }))
+                        }
+                        override fun onPlaybackStateChanged(playbackState: Int) {
+                            if (playbackState == Player.STATE_READY) errors = errors - idx
+                        }
+                    })
                     setMediaItem(MediaItem.fromUri(ch.url))
                     repeatMode = ExoPlayer.REPEAT_MODE_ONE
                     prepare()
@@ -188,6 +221,7 @@ private fun MultiViewScreen(channels: List<MultiViewActivity.Channel>, sourceNam
                                     player = players[idx],
                                     channel = ch,
                                     audioOn = idx == audioSlot,
+                                    error = errors[idx],
                                     onClick = { audioSlot = idx }
                                 )
                             }
@@ -206,6 +240,7 @@ private fun MultiViewTile(
     player: ExoPlayer,
     channel: MultiViewActivity.Channel,
     audioOn: Boolean,
+    error: String?,
     onClick: () -> Unit
 ) {
     Box(
@@ -230,6 +265,17 @@ private fun MultiViewTile(
             },
             modifier = Modifier.fillMaxSize()
         )
+        if (error != null) {
+            Box(
+                Modifier.fillMaxSize().background(Color(0xCC000000)),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("这一路没播出来", color = Color(0xFFFF8A80), fontSize = 12.sp)
+                    Text(error, color = TextSub, fontSize = 10.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
         Row(
             Modifier
                 .fillMaxWidth()

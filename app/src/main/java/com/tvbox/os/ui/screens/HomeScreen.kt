@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -42,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.tvbox.os.data.AppConfig
+import com.tvbox.os.data.HistoryItem
 import com.tvbox.os.data.Site
 import com.tvbox.os.data.Store
 import com.tvbox.os.data.Vod
@@ -56,13 +58,16 @@ import com.tvbox.os.ui.theme.Surface1
 import com.tvbox.os.ui.theme.Surface2
 import com.tvbox.os.ui.theme.TextMain
 import com.tvbox.os.ui.theme.TextSub
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @Composable
 private fun StatPill(value: String, label: String) {
     Row(
         Modifier
-            .background(Color(0x1AFFFFFF), RoundedCornerShape(8.dp))
-            .border(1.dp, Color(0x14FFFFFF), RoundedCornerShape(8.dp))
+            // 之前固定白色半透明，浅色主题下等于没有底色、数值看不清
+            .background(Surface2, RoundedCornerShape(8.dp))
+            .border(1.dp, Line, RoundedCornerShape(8.dp))
             .padding(horizontal = 9.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -190,7 +195,16 @@ fun HomeScreen(
         owner.lifecycle.addObserver(obs)
         onDispose { owner.lifecycle.removeObserver(obs) }
     }
-    val history = remember(tick) { Store.history() }
+    // 首页每次回到前台都读历史/收藏：放到 IO 线程，避免首帧卡在 JSON 解析上
+    var history by remember { mutableStateOf<List<HistoryItem>>(emptyList()) }
+    var favCount by remember { mutableStateOf(0) }
+    LaunchedEffect(tick) {
+        val snap = withContext(Dispatchers.IO) {
+            Store.history() to Store.favorites().size
+        }
+        history = snap.first
+        favCount = snap.second
+    }
     val hidden = remember(tick) { Store.hiddenSites() }
     val pinned = remember(tick) { Store.pinnedSites() }
     val sites = remember(config, hidden, pinned) {
@@ -199,7 +213,6 @@ fun HomeScreen(
             .sortedByDescending { it.key in pinned }
     }
     val failures = remember(tick) { Store.siteFailures() }
-    val favCount = remember(tick) { Store.favorites().size }
     val columns = if (tv) 4 else 2
 
     LazyColumn(

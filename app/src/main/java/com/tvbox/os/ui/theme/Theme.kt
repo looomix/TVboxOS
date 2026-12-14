@@ -85,7 +85,11 @@ val TextSub: Color get() = C.textSub
 val Danger: Color get() = C.danger
 val Warning: Color get() = C.warning
 
-private val type = Typography(
+/**
+ * 字体排版随主题生成：原来写成顶层 val，bodySmall/labelSmall 的 color 在类加载时就冻结成深色值，
+ * 切浅色主题后这两档文字仍是浅灰白，几乎看不见。
+ */
+private fun typography(): Typography = Typography(
     displaySmall = TextStyle(fontSize = 30.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp),
     headlineMedium = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.3).sp),
     titleLarge = TextStyle(fontSize = 19.sp, fontWeight = FontWeight.SemiBold),
@@ -100,7 +104,8 @@ fun TVBoxTheme(content: @Composable () -> Unit) {
     val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
     // 读取 theme 状态建立订阅，主题变化会触发本 composable 重组
     Palette.theme // 读取以订阅主题变化
-    Palette.refresh(systemDark)
+    // refresh 会写 Palette.dark 状态：放进 SideEffect，避免在组合阶段产生副作用
+    androidx.compose.runtime.SideEffect { Palette.refresh(systemDark) }
     val c = C
     val scheme = if (Palette.dark) darkColorScheme(
         primary = c.brand, onPrimary = Color.White, secondary = c.accent,
@@ -113,7 +118,7 @@ fun TVBoxTheme(content: @Composable () -> Unit) {
         surface = c.surface1, onSurface = c.textMain, surfaceVariant = c.surface2,
         onSurfaceVariant = c.textSub, outline = c.line, error = c.danger
     )
-    MaterialTheme(colorScheme = scheme, typography = type, content = content)
+    MaterialTheme(colorScheme = scheme, typography = typography(), content = content)
 }
 
 /** 阿拉伯语场景镜像布局（#36），Compose 侧与 L10n.wrap 的系统侧配置保持一致 */
