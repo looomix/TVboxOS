@@ -204,9 +204,40 @@ object Store {
     /** 实际生效内核：老设备强制回落 ExoPlayer */
     val effectiveKernel: Int get() = if (mpvAvailable) playerKernel else 0
 
+    // ---------- 对标 FongMi 的能力开关：默认 opt-in，避免影响轻量空壳定位 ----------
+    /** 片头片尾自动跳过（需先标记） */
+    var autoSkipIntro: Boolean
+        get() = sp.getBoolean("auto_skip_intro", false)
+        set(v) = sp.edit().putBoolean("auto_skip_intro", v).apply()
+
+    /** 手机端切后台继续播放 */
+    var backgroundAudio: Boolean
+        get() = sp.getBoolean("background_audio", false)
+        set(v) = sp.edit().putBoolean("background_audio", v).apply()
+
+    /** 硬解失败自动降级软解 */
+    var hwDecFallback: Boolean
+        get() = sp.getBoolean("hw_dec_fallback", true)
+        set(v) = sp.edit().putBoolean("hw_dec_fallback", v).apply()
+
+    /** 直播失效线路自动切换 */
+    var liveAutoSwitch: Boolean
+        get() = sp.getBoolean("live_auto_switch", true)
+        set(v) = sp.edit().putBoolean("live_auto_switch", v).apply()
+
+    /** DLNA 投放与接收 */
+    var dlnaEnabled: Boolean
+        get() = sp.getBoolean("dlna_enabled", false)
+        set(v) = sp.edit().putBoolean("dlna_enabled", v).apply()
+
+    /** 弹幕渲染 */
+    var danmakuEnabled: Boolean
+        get() = sp.getBoolean("danmaku_enabled", false)
+        set(v) = sp.edit().putBoolean("danmaku_enabled", v).apply()
+
     // ---------- TMDB 元数据 ----------
     var tmdbEnabled: Boolean
-        get() = sp.getBoolean("tmdb_enabled", true)
+        get() = sp.getBoolean("tmdb_enabled", false)
         set(v) = sp.edit().putBoolean("tmdb_enabled", v).apply()
 
     /** 用户在设置页覆盖的 Bearer Token（为空则用 BuildConfig 内置值） */
@@ -513,21 +544,50 @@ object Store {
     }
 
     private fun csvCell(v: String): String {
-        val need = v.contains(',') || v.contains('"') || v.contains('\n')
-        val esc = v.replace("\"", "\"\"")
+        // Excel 公式注入：以 = + - @ 或制表符/回车开头的单元格前置单引号
+        val safe = if (v.startsWith("=") || v.startsWith("+") || v.startsWith("-") ||
+            v.startsWith("@") || v.startsWith("\t") || v.startsWith("\r")
+        ) "'$v" else v
+        val need = safe.contains(',') || safe.contains('"') || safe.contains('\n')
+        val esc = safe.replace("\"", "\"\"")
         return if (need) "\"$esc\"" else esc
     }
 
     // ---------- 备份 / 迁移 ----------
-    /** 导出设置、收藏、历史与直播收藏为一段 JSON，方便换机或重装 */
+    /** 导出全部设置、收藏、历史与直播收藏为一段 JSON，方便换机或重装 */
     fun exportBackup(): String {
         val root = JSONObject()
         root.put("app", "TVboxOS")
-        root.put("version", 1)
+        root.put("version", 2)
+        // v1 兼容字段：老版本 importer 依赖这些顶层键
         root.put("configUrl", configUrl)
         root.put("extraLive", extraLive)
         root.put("epgUrl", epgUrl)
         root.put("ua", userAgent)
+
+        val s = JSONObject()
+        s.put("speed", speed); s.put("aspect", aspect)
+        s.put("subSize", subSize); s.put("subDelayMs", subDelayMs)
+        s.put("liveBuffer", liveBuffer); s.put("autoUpdate", autoUpdate)
+        s.put("theme", theme); s.put("dnsMode", dnsMode); s.put("dnsCustom", dnsCustom)
+        s.put("incognito", incognito); s.put("epgOffsetMin", epgOffsetMin)
+        s.put("epgAutoRefresh", epgAutoRefresh); s.put("homeHistory", homeHistory)
+        s.put("homeSites", homeSites); s.put("playerKernel", playerKernel)
+        s.put("language", language); s.put("graphicSubs", graphicSubs)
+        s.put("multiViewMax", multiViewMax); s.put("tmdbEnabled", tmdbEnabled)
+        s.put("tmdbBearerOverride", tmdbBearerOverride)
+        s.put("autoSkipIntro", autoSkipIntro); s.put("backgroundAudio", backgroundAudio)
+        s.put("hwDecFallback", hwDecFallback); s.put("liveAutoSwitch", liveAutoSwitch)
+        s.put("dlnaEnabled", dlnaEnabled); s.put("danmakuEnabled", danmakuEnabled)
+        // 结构化 map 原样带出，避免导入后丢失分组/倍速/标记/按键映射
+        s.put("followDays", jsonMap("follow_days").toJsonObject())
+        s.put("audioPref", jsonMap("audio_pref").toJsonObject())
+        s.put("keyMap", jsonMap("key_map").toJsonObject())
+        s.put("speedSite", jsonMap("speed_site").toJsonObject())
+        s.put("favGroup", jsonMap("fav_group").toJsonObject())
+        s.put("playMark", jsonMap("play_mark").toJsonObject())
+        root.put("settings", s)
+
         root.put("fav", vodsToArray(favorites()))
         root.put("liveFav", JSONArray().also { arr ->
             liveFavorites().forEach {
@@ -537,23 +597,24 @@ object Store {
                 })
             }
         })
-        root.put("history", JSONArray().also { arr ->
-            history().forEach {
-                arr.put(JSONObject().apply {
-                    put("siteKey", it.siteKey); put("vodId", it.vodId); put("name", it.name)
-                    put("pic", it.pic); put("lineIndex", it.lineIndex); put("epIndex", it.epIndex)
-                    put("position", it.position); put("duration", it.duration)
-                    put("updatedAt", it.updatedAt)
-                })
-            }
-        })
+        root.put("history", JSONArray().also { arr -> history().forEach { arr.put(it.toJson()) } })
         return root.toString()
+    }
+
+    private fun Map<String, String>.toJsonObject(): JSONObject = JSONObject().also {
+        forEach { (k, v) -> runCatching { it.put(k, v) } }
+    }
+
+    private fun HistoryItem.toJson(): JSONObject = JSONObject().apply {
+        put("siteKey", siteKey); put("vodId", vodId); put("name", name)
+        put("pic", pic); put("lineIndex", lineIndex); put("epIndex", epIndex)
+        put("position", position); put("duration", duration); put("updatedAt", updatedAt)
     }
 
     /** 从备份 JSON 恢复，返回恢复条数，格式不对时抛异常 */
     fun importBackup(text: String): Int {
         val root = JSONObject(text)
-        require(root.optInt("version", 0) >= 1 && root.has("fav")) { "不是 TVbox OS 的备份文件" }
+        require(root.optInt("version", 0) in 1..2 && root.has("fav")) { "不是 TVbox OS 的备份文件" }
         if (!ready) throw IllegalStateException("存储还没准备好")
         var n = 0
 
@@ -587,7 +648,7 @@ object Store {
                 })
             }
         }
-        runCatching { File(dir, "live_fav.json").writeText(liveJson.toString()) }
+        writeAtomic("live_fav.json", liveJson.toString())
         n += lives.size
 
         val hisArr = root.optJSONArray("history") ?: JSONArray()
@@ -600,15 +661,48 @@ object Store {
                 )
             }
         }
-        clearHistory()
-        his.reversed().forEach { saveHistory(it) }
+        // 批量一次写入，避免逐条 saveHistory 造成的 O(n²) 全量读写
+        writeHistory(his)
         n += his.size
 
+        // v1 顶层字段
         root.optString("configUrl").takeIf { it.isNotBlank() }?.let { configUrl = it }
         root.optString("extraLive").takeIf { it.isNotBlank() }?.let { extraLive = it }
         root.optString("epgUrl").takeIf { it.isNotBlank() }?.let { epgUrl = it }
         root.optString("ua").takeIf { it.isNotBlank() }?.let { userAgent = it }
+
+        // v2 完整设置
+        root.optJSONObject("settings")?.let { s ->
+            fun bool(k: String, setter: (Boolean) -> Unit) { if (s.has(k)) setter(s.optBoolean(k)) }
+            fun int(k: String, setter: (Int) -> Unit) { if (s.has(k)) setter(s.optInt(k)) }
+            fun long(k: String, setter: (Long) -> Unit) { if (s.has(k)) setter(s.optLong(k)) }
+            fun flt(k: String, setter: (Float) -> Unit) {
+                if (s.has(k)) setter(runCatching { s.getDouble(k).toFloat() }.getOrElse { s.optString(k).toFloatOrNull() ?: 1f })
+            }
+            fun str(k: String, setter: (String) -> Unit) { if (s.has(k)) setter(s.optString(k)) }
+            flt("speed", { speed = it }); int("aspect", { aspect = it })
+            int("subSize", { subSize = it }); long("subDelayMs", { subDelayMs = it })
+            int("liveBuffer", { liveBuffer = it }); bool("autoUpdate", { autoUpdate = it })
+            int("theme", { theme = it }); int("dnsMode", { dnsMode = it }); str("dnsCustom", { dnsCustom = it })
+            bool("incognito", { incognito = it }); int("epgOffsetMin", { epgOffsetMin = it })
+            bool("epgAutoRefresh", { epgAutoRefresh = it }); bool("homeHistory", { homeHistory = it })
+            bool("homeSites", { homeSites = it }); int("playerKernel", { playerKernel = it })
+            int("language", { language = it }); bool("graphicSubs", { graphicSubs = it })
+            int("multiViewMax", { multiViewMax = it }); bool("tmdbEnabled", { tmdbEnabled = it })
+            str("tmdbBearerOverride", { tmdbBearerOverride = it })
+            bool("autoSkipIntro", { autoSkipIntro = it }); bool("backgroundAudio", { backgroundAudio = it })
+            bool("hwDecFallback", { hwDecFallback = it }); bool("liveAutoSwitch", { liveAutoSwitch = it })
+            bool("dlnaEnabled", { dlnaEnabled = it }); bool("danmakuEnabled", { danmakuEnabled = it })
+            for (k in listOf("followDays", "audioPref", "keyMap", "speedSite", "favGroup", "playMark")) {
+                s.optJSONObject(k)?.let { o -> putJsonMap(k, o.keys().asSequence().associateWith { key -> o.optString(key) }) }
+            }
+        }
         return n
+    }
+
+    /** 一次性写入完整历史列表（导入/批量同步用），不做 60 条截断 */
+    private fun writeHistory(list: List<HistoryItem>) {
+        writeAtomic("history.json", JSONArray().also { arr -> list.forEach { arr.put(it.toJson()) } }.toString())
     }
 
     private fun vodsToArray(list: List<Vod>): JSONArray = JSONArray().also { arr ->
@@ -631,9 +725,15 @@ object Store {
             val target = File(dir, name)
             val tmp = File(dir, "$name.tmp")
             tmp.writeText(content)
-            if (target.exists()) target.delete()
-            runCatching { java.nio.file.Files.move(tmp.toPath(), target.toPath()) }
-                .onFailure { tmp.renameTo(target) }
+            val moved = runCatching {
+                java.nio.file.Files.move(
+                    tmp.toPath(), target.toPath(),
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                    java.nio.file.StandardCopyOption.ATOMIC_MOVE
+                )
+            }.isSuccess
+            // 文件系统不支持 ATOMIC_MOVE 时回退到普通 move，失败则保留 tmp 供恢复
+            if (!moved) runCatching { java.nio.file.Files.move(tmp.toPath(), target.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING) }
         }
     }
 

@@ -30,38 +30,38 @@ object ConfigRepo {
         val root = JSONObject(text)
         val urlsArr = root.optJSONArray("urls")
         if (urlsArr != null && urlsArr.length() > 0) {
-            val merged = AppConfig(fromUrl = url, fetchedAt = System.currentTimeMillis())
-            val sites = mutableListOf<Site>()
-            val lives = mutableListOf<LiveSource>()
-            val parses = mutableListOf<ParseBean>()
-            var wallpaper = ""
-            // 多仓并行拉取：串行十来个仓会把首屏拖到十几秒
-            val subs = coroutineScope {
-                (0 until minOf(urlsArr.length(), MAX_SUB_REPOS)).mapNotNull { i ->
-                    val u = urlsArr.optJSONObject(i)?.optString("url").orEmpty()
-                    if (!u.startsWith("http")) null else async(Dispatchers.IO) {
-                        withTimeoutOrNull(SUB_TIMEOUT_MS) {
-                            runCatching { loadSingle(u, net, 6) }.getOrNull()
-                        }
-                    }
-                }.awaitAll()
-            }
-            subs.filterNotNull().forEach { sub ->
-                sites += sub.sites
-                lives += sub.lives
-                parses += sub.parses
-                if (wallpaper.isBlank()) wallpaper = sub.wallpaper
-            }
-            merged.copy(
-                sites = sites.distinctBy { it.key },
-                lives = lives.distinctBy { it.url },
-                parses = parses.distinctBy { it.url },
-                wallpaper = wallpaper
-            )
+            mergeSubRepos(urlsArr, net).copy(fromUrl = url, fetchedAt = System.currentTimeMillis())
         } else {
             // 单仓直接复用已经拉到的文本，避免同一个地址再请求一次
             parse(root).copy(fromUrl = url, fetchedAt = System.currentTimeMillis())
         }
+    }
+
+    /** 并行拉取并合并多个子仓，load(url) 与 loadFromText(text) 共用 */
+    private suspend fun mergeSubRepos(urlsArr: JSONArray, net: Net): AppConfig = coroutineScope {
+        val sites = mutableListOf<Site>()
+        val lives = mutableListOf<LiveSource>()
+        val parses = mutableListOf<ParseBean>()
+        var wallpaper = ""
+        // 多仓并行拉取：串行十来个仓会把首屏拖到十几秒
+        val subs = (0 until minOf(urlsArr.length(), MAX_SUB_REPOS)).mapNotNull { i ->
+            val u = urlsArr.optJSONObject(i)?.optString("url").orEmpty()
+            if (!u.startsWith("http")) null else async(Dispatchers.IO) {
+                withTimeoutOrNull(SUB_TIMEOUT_MS) {
+                    runCatching { loadSingle(u, net, 6) }.getOrNull()
+                }
+            }
+        }.awaitAll()
+        subs.filterNotNull().forEach { sub ->
+            sites += sub.sites; lives += sub.lives; parses += sub.parses
+            if (wallpaper.isBlank()) wallpaper = sub.wallpaper
+        }
+        AppConfig(
+            sites = sites.distinctBy { it.key },
+            lives = lives.distinctBy { it.url },
+            parses = parses.distinctBy { it.url },
+            wallpaper = wallpaper
+        )
     }
 
     private fun loadSingle(url: String, net: Net = Repo.net, timeoutSec: Long = 0L): AppConfig {
@@ -143,14 +143,39 @@ object ConfigRepo {
         )
     }
 
-    /** 解析本地文件 / 剪贴板里的配置文本 */
+    /** 解析本地文件 / 剪贴板里的配置文本（同步；多仓请用 loadFromText 挂起版） */
     fun parseText(text: String): AppConfig {
         val trimmed = text.trim()
-        if (trimmed.startsWith("{")) return parse(JSONObject(trimmed))
+        if (trimmed.startsWith("{")) {
+            val root = JSONObject(trimmed)
+            if (root.optJSONArray("urls")?.length()?.takeIf { it > 0 } != null) {
+                throw IllegalArgumentException("这是多仓配置，请点“接口地址”导入其链接；或直接粘贴子仓 JSON")
+            }
+            return parse(root)
+        }
         if (trimmed.startsWith("http")) {
             throw IllegalArgumentException("这是链接，请用“接口地址”导入")
         }
         throw IllegalArgumentException("不是有效的 JSON 配置")
+    }
+
+    /**
+     * 从粘贴的多仓 JSON 文本合并配置：复用与 load() 相同的并行拉取逻辑。
+     * 传 [net] 便于单测用 MockWebServer 验证。
+     */
+    suspend fun loadFromText(
+        text: String,
+        timeoutSec: Long = 30,
+        net: Net = Repo.net
+    ): AppConfig = withContext(Dispatchers.IO) {
+        val trimmed = text.trim()
+        require(trimmed.startsWith("{")) { "不是有效的 JSON 配置" }
+        val root = JSONObject(trimmed)
+        val urlsArr = root.optJSONArray("urls")
+        if (urlsArr == null || urlsArr.length() == 0) return@withContext parse(root)
+
+        // 多仓：复用与 load(url) 相同的并行拉取与合并逻辑
+        mergeSubRepos(urlsArr, net)
     }
 
     fun liveSourcesFromConfig(config: AppConfig): List<LiveSource> {

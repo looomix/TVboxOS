@@ -13,29 +13,42 @@ object LiveApi {
 
     private data class Cache(val url: String, val at: Long, val list: List<LiveChannel>)
 
-    @Volatile
-    private var cache: Cache? = null
+    /** 多源 LRU 缓存：用户在多个直播源间切换时不再互相挤掉 */
+    private val caches = object : LinkedHashMap<String, Cache>(8, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Cache>?): Boolean = size > 8
+    }
+
+    /**
+     * 按频道名保留的完整线路表（含备用地址），供失效自动换线使用。
+     * UI 仍然只显示去重后的主线路，但切换失败时可以从这里取下一条。
+     */
+    private val backups = java.util.concurrent.ConcurrentHashMap<String, List<String>>()
+
+    /** 取某频道的备用地址（不含当前失败地址） */
+    fun fallbackUrls(channelName: String, failedUrl: String): List<String> {
+        val all = backups[channelName.trim().lowercase()] ?: return emptyList()
+        return all.filter { it != failedUrl }
+    }
 
     suspend fun load(source: LiveSource, net: Net = Repo.net): List<LiveChannel> =
         withContext(Dispatchers.IO) {
-            val hit = cache
-            if (hit != null && hit.url == source.url &&
-                System.currentTimeMillis() - hit.at < CACHE_MS
-            ) {
-                return@withContext hit.list
-            }
+            val now = System.currentTimeMillis()
+            val hit = caches[source.url]
+            if (hit != null && now - hit.at < CACHE_MS) return@withContext hit.list
             val text = net.get(source.url)
             val parsed = if (text.contains(EXTINF) || text.contains(M3U)) {
                 parseM3u(text, source.name)
             } else {
                 parseTxt(text, source.name)
+            }.distinctBy { it.url }
+
+            // 记录每个频道的全部线路，备用地址不再丢弃
+            parsed.groupBy { it.name.trim().lowercase() }.forEach { (name, list) ->
+                backups[name] = list.map { it.url }
             }
-            val list = parsed
-                .distinctBy { it.url }
-                // 中文源常给同一个台挂几十条备用地址（东方卫视出现过 39 条），
-                // 全部铺到列表就是一片重复卡片，这里按台名只保留第一条
-                .distinctBy { it.name.trim().lowercase() }
-            cache = Cache(source.url, System.currentTimeMillis(), list)
+            // UI 列表按台名只保留第一条，避免一片重复卡片
+            val list = parsed.distinctBy { it.name.trim().lowercase() }
+            caches[source.url] = Cache(source.url, now, list)
             list
         }
 

@@ -144,6 +144,32 @@ class ConfigRepoTest {
     }
 
     @Test
+    fun `粘贴多仓 JSON 文本也能合并站点`() = runBlocking {
+        val server = MockWebServer()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                if (path == "/sub0.json") return MockResponse().setBody(
+                    """{"sites":[{"key":"x","name":"X站","type":1,"api":"http://x/api.php"}]}"""
+                )
+                if (path == "/sub1.json") return MockResponse().setBody(
+                    """{"sites":[{"key":"y","name":"Y站","type":1,"api":"http://y/api.php"}]}"""
+                )
+                return MockResponse().setResponseCode(404)
+            }
+        }
+        server.start()
+        // 用户粘贴的正是多仓顶层 JSON（含 urls），而不是接口地址
+        val pasted = """{"urls":[
+            {"url":"${server.url("/sub0.json")}","name":"仓1"},
+            {"url":"${server.url("/sub1.json")}","name":"仓2"}
+        ]}"""
+        val cfg = ConfigRepo.loadFromText(pasted, 10, Net { "test" })
+        server.shutdown()
+        assertEquals("粘贴多仓应合并出两个站点", 2, cfg.sites.size)
+    }
+
+    @Test
     fun `直链判定`() {
         assertTrue(Resolve.isDirect("https://a/b/index.m3u8"))
         assertTrue(Resolve.isDirect("https://a/b/index.m3u8?token=1"))

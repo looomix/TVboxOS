@@ -30,7 +30,56 @@ class HlsDownloaderTest {
 
     @After
     fun tearDown() {
+        HlsDownloader.clearKeyCache()
         runCatching { server.shutdown() }
+    }
+
+    @Test
+    fun `AES128 多个分片只请求一次密钥`() = runBlocking {
+        HlsDownloader.clearKeyCache()
+        val keyBytes = ByteArray(16) { it.toByte() }
+        val iv = ByteArray(16)
+        val cipher = javax.crypto.Cipher.getInstance("AES/CBC/PKCS5Padding")
+        cipher.init(
+            javax.crypto.Cipher.ENCRYPT_MODE,
+            javax.crypto.spec.SecretKeySpec(keyBytes, "AES"),
+            javax.crypto.spec.IvParameterSpec(iv)
+        )
+        val encrypted = cipher.doFinal("FRAME".toByteArray())
+
+        val base = server.url("/v/index.m3u8")
+        server.enqueue(
+            fb(
+                """
+                #EXTM3U
+                #EXT-X-VERSION:3
+                #EXT-X-TARGETDURATION:4
+                #EXT-X-MEDIA-SEQUENCE:0
+                #EXT-X-KEY:METHOD=AES-128,URI="key.bin",IV=0x00000000000000000000000000000000
+                #EXTINF:4.0,
+                seg0.ts
+                #EXTINF:4.0,
+                seg1.ts
+                #EXTINF:4.0,
+                seg2.ts
+                #EXT-X-ENDLIST
+                """.trimIndent()
+            )
+        )
+        // 分片是边下边解密：seg0 下载后立即取 key，后续分片复用缓存
+        server.enqueue(MockResponse().setBody(okio.Buffer().write(encrypted))) // seg0
+        server.enqueue(MockResponse().setBody(okio.Buffer().write(keyBytes)))   // key（仅一次）
+        server.enqueue(MockResponse().setBody(okio.Buffer().write(encrypted))) // seg1
+        server.enqueue(MockResponse().setBody(okio.Buffer().write(encrypted))) // seg2
+
+        val out = File.createTempFile("hls_keycache_", ".ts")
+        try {
+            HlsDownloader.download(client, base.toString(), out, ua) { _, _ -> }
+            // 1 播放列表 + 3 分片 + 1 密钥 = 5；若未缓存密钥会是 7
+            assertEquals("密钥应只请求一次", 5, server.requestCount)
+        } finally {
+            out.delete()
+        }
     }
 
     private fun fb(body: String) = MockResponse().setBody(body)

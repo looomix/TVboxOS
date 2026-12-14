@@ -86,10 +86,10 @@ object Repo {
         return ok
     }
 
-    /** 从本地文本（粘贴的 JSON）导入，返回错误信息，null 表示成功 */
-    fun loadFromText(text: String): String? {
+    /** 从本地文本（粘贴的 JSON）导入，返回错误信息，null 表示成功；支持多仓 JSON */
+    suspend fun loadFromText(text: String): String? {
         return try {
-            val cfg = ConfigRepo.parseText(text)
+            val cfg = ConfigRepo.loadFromText(text)
             if (cfg.playableSites.isEmpty() && cfg.lives.isEmpty()) return "配置里没有可用的站点或直播源"
             _config.value = cfg
             Store.configCache = ConfigRepo.toJson(cfg)

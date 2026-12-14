@@ -27,6 +27,15 @@ import javax.crypto.spec.SecretKeySpec
  */
 object HlsDownloader {
 
+    /** AES 密钥按 URI 缓存：长剧上千分片共用同一个 key，避免重复请求。 */
+    private val keyCache = java.util.concurrent.ConcurrentHashMap<String, ByteArray>()
+
+    /** 缓存上限，防止批量下载不同视频时无限增长 */
+    private const val KEY_CACHE_MAX = 256
+
+    /** 测试/重置时清空密钥缓存 */
+    fun clearKeyCache() { keyCache.clear() }
+
     /** 判断地址是否 HLS：先看扩展名，必要时用极小 Range 请求嗅探首行 #EXTM3U。 */
     suspend fun looksLikeHls(client: OkHttpClient, url: String, userAgent: String): Boolean {
         val path = url.substringBefore('?').substringBefore('#').lowercase()
@@ -190,7 +199,10 @@ object HlsDownloader {
         // 否则会向一个无效地址取密钥；取不到密钥/解密失败时必须抛错，
         // 绝不能把密文当明文写入，否则文件不可播却被标记完成。
         val keyUri = resolveUrl(baseUrl, key.uri)
-        val keyBytes = fetchBytes(client, keyUri, userAgent)
+        val keyBytes = keyCache[keyUri] ?: fetchBytes(client, keyUri, userAgent).also {
+            require(it.size >= 16) { "AES 密钥长度不足" }
+            if (keyCache.size < KEY_CACHE_MAX) keyCache[keyUri] = it
+        }
         require(keyBytes.size >= 16) { "AES 密钥长度不足" }
         val cipher = Cipher.getInstance("AES/CBC/PKCS5Padding")
         cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(keyBytes.copyOf(16), "AES"), IvParameterSpec(iv))

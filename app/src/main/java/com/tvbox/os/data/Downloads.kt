@@ -433,8 +433,16 @@ object Downloads {
             }
             val tmp = File(indexFile.parentFile, "downloads.json.tmp")
             tmp.writeText(arr.toString())
-            if (indexFile.exists()) indexFile.delete()
-            tmp.renameTo(indexFile)
+            val moved = runCatching {
+                java.nio.file.Files.move(
+                    tmp.toPath(), indexFile.toPath(),
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                    java.nio.file.StandardCopyOption.ATOMIC_MOVE
+                )
+            }.isSuccess
+            if (!moved) runCatching {
+                java.nio.file.Files.move(tmp.toPath(), indexFile.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+            }
         }
     }
 
@@ -444,7 +452,10 @@ object Downloads {
 
     fun fileNameFor(title: String, epName: String, rawUrl: String): String {
         val safe = { s: String -> s.replace(Regex("[\\\\/:*?\"<>|\\r\\n]"), "_").take(60) }
-        val hash = Integer.toHexString((title + epName + rawUrl).hashCode())
+        // SHA-256 截取 16 位十六进制，避免 String.hashCode() 32 位碰撞导致不同剧集互相覆盖
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+            .digest((title + epName + rawUrl).toByteArray(Charsets.UTF_8))
+        val hash = digest.joinToString("") { "%02x".format(it) }.take(16)
         return "${safe(title)}_${safe(epName)}_$hash.mp4"
     }
 }

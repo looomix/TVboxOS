@@ -137,6 +137,9 @@ fun SettingsScreen(config: AppConfig, onBack: () -> Unit, onReload: () -> Unit) 
     var lang by remember { mutableStateOf(Store.language) }
     var graphicSubs by remember { mutableStateOf(Store.graphicSubs) }
     var multiMax by remember { mutableStateOf(Store.multiViewMax) }
+    var autoSkipIntro by remember { mutableStateOf(Store.autoSkipIntro) }
+    var hwDecFallback by remember { mutableStateOf(Store.hwDecFallback) }
+    var liveAutoSwitch by remember { mutableStateOf(Store.liveAutoSwitch) }
     var cacheText by remember { mutableStateOf("占用计算中…") }
     val ctx = LocalContext.current
     var crashText by remember { mutableStateOf(Crash.read(ctx)) }
@@ -179,8 +182,12 @@ fun SettingsScreen(config: AppConfig, onBack: () -> Unit, onReload: () -> Unit) 
                         }
                     }
                     TextButtonSmall("粘贴剪贴板 JSON") {
-                        val err = Repo.loadFromText(clip.getText()?.text.orEmpty())
-                        if (err == null) { say("已从剪贴板导入"); onReload() } else say(err, false)
+                        scope.launch {
+                            busy = true
+                            val err = Repo.loadFromText(clip.getText()?.text.orEmpty())
+                            busy = false
+                            if (err == null) { say("已从剪贴板导入"); onReload() } else say(err, false)
+                        }
                     }
                 }
                 Hint(
@@ -253,6 +260,23 @@ fun SettingsScreen(config: AppConfig, onBack: () -> Unit, onReload: () -> Unit) 
                 Hint("上次成功更新：" + if (Store.configAt > 0)
                     java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.US).format(java.util.Date(Store.configAt))
                 else "从未")
+            }
+
+            Panel("增强功能（对标 FongMi，按需开启）") {
+                Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Pill("自动跳过片头片尾", autoSkipIntro) {
+                        autoSkipIntro = !autoSkipIntro; Store.autoSkipIntro = autoSkipIntro
+                    }
+                    Pill("硬解失败转软解", hwDecFallback) {
+                        hwDecFallback = !hwDecFallback; Store.hwDecFallback = hwDecFallback
+                    }
+                }
+                Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Pill("直播失效自动换线", liveAutoSwitch) {
+                        liveAutoSwitch = !liveAutoSwitch; Store.liveAutoSwitch = liveAutoSwitch
+                    }
+                }
+                Hint("自动跳过需先在播放器「更多 → 片头片尾」标记；其余开关下次打开播放器生效。")
             }
 
             Panel("外观主题") {
@@ -744,7 +768,11 @@ fun OnboardingScreen(tv: Boolean) {
                     }
                 }
                 TextButtonSmall("粘贴 JSON") {
-                    msg = Repo.loadFromText(clip.getText()?.text.orEmpty())
+                    scope.launch {
+                        busy = true
+                        msg = Repo.loadFromText(clip.getText()?.text.orEmpty())
+                        busy = false
+                    }
                 }
             }
             Text("或者先只放一个直播源", color = TextSub, fontSize = 12.sp, modifier = Modifier.padding(top = 26.dp))
@@ -756,7 +784,7 @@ fun OnboardingScreen(tv: Boolean) {
                             .put("lives", org.json.JSONArray().put(
                                 org.json.JSONObject().put("name", "默认直播源").put("url", liveUrl)
                             ))
-                        msg = Repo.loadFromText(json.toString())
+                        scope.launch { msg = Repo.loadFromText(json.toString()) }
                     } else msg = "先填一个以 http 开头的直播源地址"
                 }
             }

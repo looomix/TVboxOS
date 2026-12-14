@@ -203,6 +203,8 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
     // 跨站换源：线路都失败后，按片名去其他站点找可播的源
     var crossSearching by remember { mutableStateOf(false) }
     var crossTried by remember { mutableStateOf(false) }
+    // 直播失效换线：记录已尝试的备用地址，避免多条线路间来回死循环
+    var triedLiveUrls by remember { mutableStateOf<Set<String>>(emptySet()) }
     var controls by remember { mutableStateOf(true) }
     val siteKey = intent.getStringExtra("siteKey").orEmpty()
     val vodId = intent.getStringExtra("vodId").orEmpty()
@@ -328,6 +330,7 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
         val next = (channelIndex + delta + channels.size) % channels.size
         channelIndex = next
         autoRetry = 0
+        triedLiveUrls = emptySet()
         title = channels[next].name
         rawUrl = channels[next].url
         playUrl = null
@@ -391,6 +394,7 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
         val idx = n - 1
         channelIndex = idx
         autoRetry = 0
+        triedLiveUrls = emptySet()
         title = channels[idx].name
         rawUrl = channels[idx].url
         playUrl = null
@@ -537,6 +541,21 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                 // 出错时先收起弹层，避免错误提示压在字幕/设置面板上
                 morePanel = false
                 subPanel = false
+                // 直播：同一频道的备用线路自动切换（FongMi 口碑点），跳过已试过的地址
+                if (mode == "live" && Store.liveAutoSwitch) {
+                    val current = channels.getOrNull(channelIndex)
+                    val failed = rawUrl.orEmpty()
+                    if (current != null && failed.isNotBlank()) {
+                        val nextUrl = LiveApi.fallbackUrls(current.name, failed)
+                            .firstOrNull { it !in triedLiveUrls }
+                        if (nextUrl != null) {
+                            triedLiveUrls = triedLiveUrls + failed
+                            err = null
+                            rawUrl = nextUrl
+                            return
+                        }
+                    }
+                }
                 // 同集换下一条线路再试，最多两次；仍失败才把错误交给用户
                 if (mode == "vod" && autoRetry < 2 && lines.size > 1) {
                     val next = (lineIndex + 1) % lines.size

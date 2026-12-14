@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.tvbox.os.data.CmsApi
+import com.tvbox.os.data.HistoryItem
 import com.tvbox.os.data.LiveApi
 import com.tvbox.os.data.LiveChannel
 import com.tvbox.os.data.LiveSource
@@ -57,6 +58,7 @@ import com.tvbox.os.ui.theme.Surface1
 import com.tvbox.os.ui.theme.TextMain
 import com.tvbox.os.ui.theme.TextSub
 import com.tvbox.os.ui.theme.TVBoxTheme
+import com.tvbox.os.util.RemoteBus
 import com.tvbox.os.util.formatDuration
 import dev.jdtech.mpv.MPVLib
 import kotlinx.coroutines.Dispatchers
@@ -249,9 +251,25 @@ private fun MpvScreen(mode: String, intent: Intent, onFinish: () -> Unit, onSwit
         playUrl = real
     }
 
+    // ---------- 观看历史 ----------
+    /** 写回当前点播进度；无痕模式由 Store.saveHistory 内部拦截 */
+    fun saveHistoryNow() {
+        if (mode != "vod" || vodId.isBlank()) return
+        Store.saveHistory(
+            HistoryItem(
+                siteKey = siteKey, vodId = vodId, name = title, pic = "",
+                lineIndex = lineIndex, epIndex = epIndex,
+                position = position, duration = duration.coerceAtLeast(0),
+                updatedAt = System.currentTimeMillis()
+            )
+        )
+    }
+
     // ---------- 切集/切台 ----------
     fun loadEpisode(li: Int, ei: Int) {
         val line = lines.getOrNull(li) ?: return
+        // 切集前先落盘当前集进度，避免进程被杀后丢进度
+        if (mode == "vod" && li == lineIndex && ei != epIndex) saveHistoryNow()
         lineIndex = li
         epIndex = ei.coerceIn(0, line.episodes.size - 1)
         rawUrl = line.episodes[epIndex].url
@@ -278,6 +296,37 @@ private fun MpvScreen(mode: String, intent: Intent, onFinish: () -> Unit, onSwit
     }
 
     // ---------- mpv 实例生命周期 ----------
+    // 观看历史：与 ExoPlayer 路径一致，退出时写回；无痕模式由 Store.saveHistory 内部拦截
+    DisposableEffect(Unit) {
+        onDispose {
+            saveHistoryNow()
+            RemoteBus.unregister("player")
+        }
+    }
+
+    // 局域网遥控：与 ExoPlayer 路径共用 key:<动作> 协议，保证换内核后遥控不失效
+    DisposableEffect(Unit) {
+        val handler: (String) -> Unit = handler@ { msg ->
+            if (!msg.startsWith("key:")) return@handler
+            when (val cmd = msg.removePrefix("key:")) {
+                "up", "prev" -> prevEpisode()
+                "down", "next" -> nextEpisode()
+                "left" -> MPVLib.command(arrayOf("add", "time-pos", "-10"))
+                "right" -> MPVLib.command(arrayOf("add", "time-pos", "10"))
+                "ok" -> { MPVLib.setPropertyBoolean("pause", isPlaying); controls = true }
+                "menu" -> controls = !controls
+                "back" -> onFinish()
+                else -> cmd.toIntOrNull()?.let { n ->
+                    if (mode == "live" && n in channels.indices) {
+                        channelIndex = n; rawUrl = channels[n].url; title = channels[n].name
+                    }
+                }
+            }
+        }
+        RemoteBus.register("player", handler)
+        onDispose { RemoteBus.unregister("player") }
+    }
+
     DisposableEffect(Unit) {
         // 原生库已在 Activity.onCreate 验证可加载
         MPVLib.create(appCtx)
@@ -456,7 +505,9 @@ private fun MpvScreen(mode: String, intent: Intent, onFinish: () -> Unit, onSwit
                         val next = if (speed >= 3f) 0.5f else (speed + 0.25f)
                         speed = next
                         MPVLib.setPropertyDouble("speed", next.toDouble())
-                        Store.speed = next
+                        // 与 ExoPlayer 一致：点播按站点记忆，直播用全局值，避免倍速串站点
+                        if (mode == "vod" && siteKey.isNotBlank()) Store.setSpeedFor(siteKey, next)
+                        else Store.speed = next
                     }
                     MpvChip(if (softDecode) "软解" else "硬解") {
                         softDecode = !softDecode

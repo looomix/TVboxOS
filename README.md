@@ -102,13 +102,13 @@ Android 影视播放壳，Kotlin + Jetpack Compose 一套代码，同时产出**
 - 低内存设备自动关闭焦点缩放动画；海报图内存缓存上限 18%、磁盘 64MB。
 - 崩溃日志、观看记录、收藏、设置全部只存本机；应用不申请通讯录、位置、存储读写等权限。
 
-## 暂不支持
+## 功能边界
 
-- `type=3` 的 JS / JAR 爬虫站点；`parse type=0` 的 WebView 嗅探解析。
-- 多内核（libmpv）：会增加约 20MB、引入 GPL 组件，且老盒子兼容性无法在本项目环境验证，暂不集成。
-- DLNA 投屏：需要真实电视/盒子与路由器环境联调，暂未实现。
-- 豆瓣 / TMDB 元数据刮削：依赖第三方接口与密钥，暂不集成。
-- 图形字幕（PGS/VobSub）、多用户档案（列表滚动与焦点位置在返回时会恢复，但不做分用户存档）。
+- `type=3` 的 JS / JAR 爬虫站点；`parse type=0` 的 WebView 嗅探解析：不支持。这是空壳播放器的定位，不引入可执行任意第三方代码的爬虫运行时。
+- 播放器内核：ExoPlayer（默认）与 mpv 软解（设置页切换，需 Android 8.0+）。mpv 内核依赖 libmpv（LGPL/GPL），其许可证与源码获取见 `NOTICE.md`；两项内核的观看记录、按站点倍速与局域网遥控行为一致。
+- DLNA 投屏：未实现。
+- TMDB 元数据：默认关闭（opt-in）。开启后详情页会向 `api.themoviedb.org` 发起请求；可填写自己的 Bearer Token，凭证不会写入安装包。
+- 多用户档案：不做分用户存档（列表滚动与焦点位置在返回时会恢复）。
 
 ## 安装
 
@@ -138,7 +138,7 @@ export TVBOX_KEY_PASSWORD="key 密码"
 
 ```bash
 ./gradlew :app:assembleTvRelease :app:assembleMobileRelease
-./gradlew :app:testTvDebugUnitTest     # 49 项单元/集成测试
+./gradlew :app:testTvDebugUnitTest     # 单元/集成测试（本地 JVM，无需设备）
 # 联网用例通过 TVBOX_TEST_* 环境变量注入地址后运行，默认全部跳过（仓库不含任何源地址）
 ./gradlew :app:lintTvDebug             # 0 error
 ```
