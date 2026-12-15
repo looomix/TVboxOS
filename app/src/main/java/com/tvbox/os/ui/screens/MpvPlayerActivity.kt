@@ -211,7 +211,17 @@ private fun MpvScreen(
     // 原生实例是否已经 init 完成。以前拿 mpvReady 当门禁，而 mpvReady 只有收到
     // FILE_LOADED 才会变 true，于是「不 loadfile 就等不到 FILE_LOADED」——永久卡在正在起播
     var mpvInited by remember { mutableStateOf(false) }
-    var softDecode by remember { mutableStateOf(true) } // true=软解（hwdec=no），false=硬解（hwdec=auto-safe）
+    // 默认硬解（auto-safe）：软解在手机/盒子上扛不住 4K/8K 高码率直播；
+    // 用户手动切过之后用 Store 记住，切内核再回来不重置
+    var softDecode by remember { mutableStateOf(!Store.mpvHwDec) }
+    // 起播超时、卡死自救、错误按钮可能在同一轮里同时触发回落，只允许真正切一次 Exo，
+    // 否则会连续 startActivity 造成 Exo 页面重建/进度回跳
+    var exoFellBack by remember { mutableStateOf(false) }
+    fun fallbackToExo(pos: Long, spd: Float, hdrs: String, url: String?) {
+        if (exoFellBack) return
+        exoFellBack = true
+        onSwitchExo(pos, spd, hdrs, url)
+    }
     // 字幕轨道（含内封 PGS / VobSub 图形字幕）
     var subTracks by remember { mutableStateOf<List<MpvTrack>>(emptyList()) }
     var subPanel by remember { mutableStateOf(false) }
@@ -439,7 +449,8 @@ private fun MpvScreen(
         // 原生库已在 Activity.onCreate 验证可加载
         MPVLib.create(appCtx)
         MPVLib.setOptionString("vo", "gpu")
-        MPVLib.setOptionString("hwdec", "no")           // 软解：由 FFmpeg 软件解码，兼容 10bit/AV1
+        // 默认硬解；用户在控制条切到软解后，Store.mpvHwDec=false，这里跟随
+        MPVLib.setOptionString("hwdec", if (softDecode) "no" else "auto-safe")
         MPVLib.setOptionString("osc", "no")             // 用自己的 Compose 控件
         MPVLib.setOptionString("force-window", "yes")
         MPVLib.setOptionString("keep-open", "yes")
@@ -593,7 +604,7 @@ private fun MpvScreen(
                     appCtx, "mpv 起播超时，已切回 Exo 内核", android.widget.Toast.LENGTH_SHORT
                 ).show()
             }
-            onSwitchExo(position, speed, PlaybackHeaders.toJson(activeHeaders), playUrl)
+            fallbackToExo(position, speed, PlaybackHeaders.toJson(activeHeaders), playUrl)
         }
     }
 
@@ -654,11 +665,27 @@ private fun MpvScreen(
                 }
                 if (stallTicks >= 10) {
                     stallTicks = 0
-                    if (recoveries < 2) {
+                    if (recoveries == 0 && softDecode) {
+                        // 第一次卡死且当前是软解：多半是高码率/高分辨率软解不动，
+                        // 直接转硬解并重载，比用同样的软解参数再连一次有效得多
+                        recoveries++
+                        softDecode = false
+                        Store.mpvHwDec = true
+                        runCatching { MPVLib.setPropertyString("hwdec", "auto-safe") }
+                        reloadCurrent("软解卡顿，切换硬解")
+                    } else if (recoveries < 2) {
                         recoveries++
                         reloadCurrent("位置 10s 未前进")
                     } else {
-                        err = "mpv 播放卡住：可切 Exo 内核或换条线路"
+                        // 硬解/重载都救不回来：自动回 Exo（系统硬解兼容性最好），
+                        // 不停在错误卡片上等用户自己找「Exo 内核」按钮
+                        PlaybackLog.log("mpv", "多次卡顿，自动切回 Exo 内核")
+                        runCatching {
+                            android.widget.Toast.makeText(
+                                appCtx, "mpv 播放卡顿，已切回 Exo 内核", android.widget.Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                        fallbackToExo(position, speed, PlaybackHeaders.toJson(activeHeaders), playUrl)
                     }
                 }
             } else if (!isPlaying) {
@@ -706,7 +733,7 @@ private fun MpvScreen(
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(err!!, color = Color(0xFFFF8A80), fontSize = 13.sp)
                     MpvChip("用 Exo 内核重试") {
-                        onSwitchExo(position, speed, PlaybackHeaders.toJson(activeHeaders), playUrl)
+                        fallbackToExo(position, speed, PlaybackHeaders.toJson(activeHeaders), playUrl)
                     }
                     MpvChip("返回") { onFinish() }
                 }
@@ -737,7 +764,7 @@ private fun MpvScreen(
                     else "第 ${epIndex + 1} 集 · mpv · ${if (softDecode) "软解" else "硬解"}"
                     Text(sub, color = TextSub, fontSize = 11.sp)
                 }
-                MpvChip("Exo 内核") { onSwitchExo(position, speed, PlaybackHeaders.toJson(activeHeaders), playUrl) }
+                MpvChip("Exo 内核") { fallbackToExo(position, speed, PlaybackHeaders.toJson(activeHeaders), playUrl) }
             }
 
             // 底栏
@@ -787,6 +814,7 @@ private fun MpvScreen(
                     }
                     MpvChip(if (softDecode) "软解" else "硬解") {
                         softDecode = !softDecode
+                        Store.mpvHwDec = !softDecode
                         // hwdec 属文件级选项，运行中改不会影响当前文件：记录位置后重载，
                         // 由 FILE_LOADED 回调 seek 回去，用户只会看到一次极短的重新起播
                         MPVLib.setPropertyString("hwdec", if (softDecode) "no" else "auto-safe")

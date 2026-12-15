@@ -109,7 +109,7 @@ Android 影视播放壳，Kotlin + Jetpack Compose 一套代码，同时产出**
 ## 功能边界
 
 - `type=3` 的 JS / JAR 爬虫站点；`parse type=0` 的 WebView 嗅探解析：不支持。这是空壳播放器的定位，不引入可执行任意第三方代码的爬虫运行时。
-- 播放器内核：ExoPlayer（默认）与 mpv 软解（设置页切换，需 Android 8.0+）。mpv 内核依赖 libmpv（LGPL/GPL），其许可证与源码获取见 `NOTICE.md`；两项内核的观看记录、按站点倍速与局域网遥控行为一致。
+- 播放器内核：ExoPlayer（默认）与 mpv（设置页/播放页一键切换，需 Android 8.0+）。mpv 默认走 `auto-safe` 硬解（可在 mpv 控制条手动切软解并记忆），适合图形字幕与特殊编码；软解扛不住高码率直播时会先自动转硬解，多次卡顿或起播超时则自动切回 Exo 并保留进度。mpv 依赖 libmpv（LGPL/GPL），许可证与源码获取见 `NOTICE.md`；两项内核的观看记录、按站点倍速与局域网遥控行为一致。
 - 16 KB 内存页设备（Android 15+ 部分新机型）：安装包里的 libmpv / ffmpeg 等 .so 目前按 4 KB 对齐，系统可能弹一次「应用兼容性」提示。功能上已降级处理——mpv 起播 8 秒不出画就自动切回 ExoPlayer，不会卡在「正在起播」；需要原生 mpv 的场景建议在 4 KB 页设备上使用。
 - DLNA 投屏：未实现。
 - TMDB 元数据：默认关闭（opt-in）。开启后详情页会向 `api.themoviedb.org` 发起请求；可填写自己的 Bearer Token，凭证不会写入安装包。
@@ -177,6 +177,7 @@ docs/index.html  官网（GitHub Pages）
 - 网络回调补全：WiFi ↔ 移动数据直接切换时系统只给 `onAvailable`、不给 `onLost`；现在缓冲中收到 `onAvailable` 也会重建连接。
 - 文案与一致性：源加载失败统一走 `friendlyError()` 本地化；源标签标注「· 无频道」并在副标题统计；直播结束文案与按钮一致（新增「下一个频道」按钮，直播下替代「返回换线路」）；两个内核入口统一命名（Exo 页「mpv 内核」/ mpv 页「Exo 内核」）。
 - 布局：播放页与 mpv 页的顶栏/底栏分别加 `statusBarsPadding` / `navigationBarsPadding`，竖屏不再压状态栏和手势条；mpv 控制条拆成两行（播放控制 / 切集换线路退出），不再是横向滚动被切掉一半。
+- mpv 默认改为硬解（`auto-safe`，选择持久化）：原先强制软解，4K/8K 高码率直播在手机上位置不动被误判成「mpv 失效」；卡顿自救顺序改为「软解→自动转硬解→重载→仍失败自动切回 Exo」。
 - 测试：新增「直播起播九秒判定超时」单元测试；`testMobileDebugUnitTest` 95 项全通过，四个变体 `assemble` 全部成功。
 
 ### v1.7.3（播放稳定性收口 + 全项目逻辑复核）

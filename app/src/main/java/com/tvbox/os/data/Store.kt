@@ -257,6 +257,12 @@ object Store {
         get() = sp.getBoolean("net_auto_resume", true)
         set(v) = sp.edit().putBoolean("net_auto_resume", v).apply()
 
+    /** mpv 是否优先硬解。默认硬解：手机/盒子软解扛不住 4K/8K 高码率直播，
+     *  个别老编码硬解起不来时用户可在 mpv 控制条手动切回软解 */
+    var mpvHwDec: Boolean
+        get() = sp.getBoolean("mpv_hwdec", true)
+        set(v) = sp.edit().putBoolean("mpv_hwdec", v).apply()
+
     /** 线路最近一次失败时间：站点|影片|线路 -> 毫秒时间戳 */
     fun lineFailedAt(siteKey: String, vodId: String, line: Int): Long =
         jsonMap("line_fail")["$siteKey|$vodId|$line"]?.toLongOrNull() ?: 0L

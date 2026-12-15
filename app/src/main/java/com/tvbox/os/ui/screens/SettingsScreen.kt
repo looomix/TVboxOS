@@ -450,7 +450,7 @@ fun SettingsScreen(config: AppConfig, onBack: () -> Unit, onReload: () -> Unit) 
                         Pill("$n 条", switchLimit == n) { switchLimit = n; Store.sourceSwitchLimit = n }
                     }
                 }
-                Hint("网络类先原地重连；仍失败才换线路，换源会保留当前进度。解码失败会先尝试切 mpv 软解。")
+                Hint("网络类先原地重连；仍失败才换线路，换源会保留当前进度。解码失败会先尝试切 mpv 内核。")
 
                 Row(
                     Modifier.padding(top = 12.dp).fillMaxWidth().horizontalScroll(rememberScrollState()),

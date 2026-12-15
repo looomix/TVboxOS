@@ -720,7 +720,7 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
         err = fallbackText ?: "线路都试过了，可以稍后再试或换个站点"
     }
 
-    /** 解码失败时带着进度切 mpv 软解（只自动切一次，避免来回跳） */
+    /** 解码失败时带着进度切 mpv 内核（只自动切一次，避免来回跳） */
     fun switchToMpv(reason: String) {
         val url = playUrl ?: return
         val i = Intent(ctx, MpvPlayerActivity::class.java).apply {
@@ -744,8 +744,8 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
         }
         i.flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
         kernelAutoSwitched = true
-        PlaybackLog.log("kernel", "切 mpv 软解 @${currentSeekPosition()}ms（$reason）")
-        runCatching { android.widget.Toast.makeText(ctx, "解码失败，已切 mpv 软解", android.widget.Toast.LENGTH_SHORT).show() }
+        PlaybackLog.log("kernel", "切 mpv 内核 @${currentSeekPosition()}ms（$reason）")
+        runCatching { android.widget.Toast.makeText(ctx, "解码失败，已切 mpv 内核", android.widget.Toast.LENGTH_SHORT).show() }
         ctx.startActivity(i)
         (ctx as? Activity)?.finish()
     }
