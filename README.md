@@ -4,7 +4,7 @@ Android 影视播放壳，Kotlin + Jetpack Compose 一套代码，同时产出**
 
 只提供播放能力，不内置、不托管、不推荐任何影视内容、直播源或接口地址；导入你自己的 TVBox 接口 / m3u 后才有内容。
 
-官网与下载：https://looomix.github.io/TVboxOS/ ｜ 当前版本 1.7.3 ｜ MIT License
+官网与下载：https://looomix.github.io/TVboxOS/ ｜ 当前版本 1.7.4 ｜ MIT License
 
 ## 功能详解
 
@@ -164,6 +164,13 @@ docs/index.html  官网（GitHub Pages）
 ```
 
 ## 更新记录
+
+### v1.7.4（品牌图标焕新，播放逻辑不变）
+
+- 重制应用图标：深色蓝青玻璃质感的电视 + 播放键造型，去掉旧版在桌面小尺寸下糊成一团的「LM / looomix」文字，小图标辨识度更高。
+- 修复自适应图标资源尺寸不规范：旧版 `ic_bg` / `ic_fg` 只有 48~192px，系统会放大到 108~432px 导致发虚；现按 mdpi~xxxhdpi 标准生成 108 / 162 / 216 / 324 / 432px 分层资源，主体位于安全区，圆形与圆角遮罩均不裁切。
+- 同步重制 Android TV 启动器横幅（320×180），手机端与电视端视觉统一。
+- 本版仅替换图片资源与版本号，不含任何播放 / 解析逻辑改动；`testMobileDebugUnitTest` 100 项全部通过，四个变体均构建成功。
 
 ### v1.7.3 真机回归补丁（P1/P2 十项收口，版本号不变）
 
