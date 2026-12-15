@@ -18,6 +18,22 @@ class PlaybackWatchdogTest {
     }
 
     @Test
+    fun `直播起播九秒就判定超时`() {
+        assertFalse(
+            PlaybackWatchdog.startupTimedOut(
+                8_000, ready = false, timeoutMs = PlaybackWatchdog.LIVE_STARTUP_TIMEOUT_MS
+            )
+        )
+        assertTrue(
+            PlaybackWatchdog.startupTimedOut(
+                9_000, ready = false, timeoutMs = PlaybackWatchdog.LIVE_STARTUP_TIMEOUT_MS
+            )
+        )
+        // 点播仍按 20s 判定，不被直播阈值带偏
+        assertFalse(PlaybackWatchdog.startupTimedOut(9_000, ready = false))
+    }
+
+    @Test
     fun `位置十秒不动且仍在播才算卡死`() {
         assertFalse(PlaybackWatchdog.isStalled(9_000, ready = true, playing = true))
         assertTrue(PlaybackWatchdog.isStalled(10_000, ready = true, playing = true))

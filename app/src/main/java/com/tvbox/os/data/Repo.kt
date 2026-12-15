@@ -1,6 +1,7 @@
 package com.tvbox.os.data
 
 import androidx.compose.runtime.mutableStateOf
+import com.tvbox.os.util.friendlyError
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -53,7 +54,7 @@ object Repo {
             Store.configAt = System.currentTimeMillis()
             true
         } catch (e: Exception) {
-            val reason = e.message ?: "配置加载失败"
+            val reason = friendlyError(e, "配置加载失败")
             val ok = useCache(reason)
             if (!ok) _error.value = reason
             ok

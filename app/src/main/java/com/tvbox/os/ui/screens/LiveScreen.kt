@@ -99,6 +99,8 @@ fun LiveScreen(config: AppConfig, tv: Boolean, onSettings: () -> Unit) {
     var favVersion by remember { mutableStateOf(0) }
     var guideOpen by remember { mutableStateOf(false) }
     var epgReady by remember { mutableStateOf(Epg.isLoaded) }
+    // 已经确认「拉不到/没有频道」的源地址：源标签上标出来，别让坏源看起来和好源一样
+    var failedSources by remember(config) { mutableStateOf<Set<String>>(emptySet()) }
     // 当前节目靠时间判断，不刷新的话「正在播」会一直停在打开页面那一刻
     var nowTick by remember { mutableStateOf(0) }
     LaunchedEffect(Unit) {
@@ -120,10 +122,12 @@ fun LiveScreen(config: AppConfig, tv: Boolean, onSettings: () -> Unit) {
         sortByLatency = false
         latency = emptyMap()
         channels = runCatching { LiveApi.load(s) }.getOrElse {
-            error = it.message
+            // 底层异常原文（Failed to connect to …）对用户没有意义，翻译成人话
+            error = com.tvbox.os.util.friendlyError(it, "直播源加载失败")
             emptyList()
         }
         if (channels.isEmpty() && error == null) error = "这个源没解析出频道"
+        failedSources = if (channels.isEmpty()) failedSources + s.url else failedSources - s.url
         loading = false
         val epg = Store.epgUrl
         if (epg.isNotBlank()) {
@@ -180,7 +184,9 @@ fun LiveScreen(config: AppConfig, tv: Boolean, onSettings: () -> Unit) {
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         PageTitle(
             "电视直播",
-            "共 ${channels.size} 个频道 · ${sources.size} 个源" + if (epgReady) " · 已加载节目单" else ""
+            "共 ${channels.size} 个频道 · ${sources.size} 个源" +
+                (if (failedSources.isNotEmpty()) " · ${failedSources.size} 个源没频道" else "") +
+                if (epgReady) " · 已加载节目单" else ""
         )
         // 操作按钮单独一行、可横向滚动：手机上 4 个按钮挤在标题右侧会溢出/压缩标题
         Row(
@@ -235,7 +241,8 @@ fun LiveScreen(config: AppConfig, tv: Boolean, onSettings: () -> Unit) {
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 items(sources.indices.toList(), key = { "src:$it" }) { i ->
-                    Pill(sources[i].name, selectedSource == i) { selectedSource = i }
+                    val broken = sources[i].url in failedSources
+                    Pill(sources[i].name + if (broken) " · 无频道" else "", selectedSource == i) { selectedSource = i }
                 }
             }
         }

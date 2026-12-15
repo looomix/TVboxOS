@@ -8,14 +8,24 @@ package com.tvbox.os.data
  */
 object PlaybackWatchdog {
 
-    /** 起播最长等待；超过就同源重连一次，再不行换源 */
+    /** 点播起播最长等待；超过就同源重连一次，再不行换源 */
     const val STARTUP_TIMEOUT_MS = 20_000L
+
+    /**
+     * 直播起播最长等待。
+     * 直播源里死链很多，20s 会让用户在「正在连接」上干等，9s 足够正常源出画，
+     * 超时后先同源重连一次，仍失败就换台/换备用地址。
+     */
+    const val LIVE_STARTUP_TIMEOUT_MS = 9_000L
 
     /** 位置与缓冲都不动超过这个时间，判定卡死 */
     const val STALL_WINDOW_MS = 10_000L
 
-    fun startupTimedOut(elapsedMs: Long, ready: Boolean): Boolean =
-        !ready && elapsedMs >= STARTUP_TIMEOUT_MS
+    fun startupTimedOut(
+        elapsedMs: Long,
+        ready: Boolean,
+        timeoutMs: Long = STARTUP_TIMEOUT_MS
+    ): Boolean = !ready && elapsedMs >= timeoutMs
 
     fun isStalled(unchangedMs: Long, ready: Boolean, playing: Boolean): Boolean =
         ready && playing && unchangedMs >= STALL_WINDOW_MS

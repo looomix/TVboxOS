@@ -35,8 +35,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
@@ -134,6 +136,7 @@ import com.tvbox.os.util.NetMonitor
 import com.tvbox.os.util.PlaybackLocks
 import com.tvbox.os.util.RemoteBus
 import com.tvbox.os.util.formatDuration
+import com.tvbox.os.util.friendlyError
 import com.tvbox.os.util.isTvUi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -256,6 +259,9 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
     // 看门狗：每次 setMediaItem 递增，用来区分「这一条媒体」是否已经 READY/见过首帧
     var mediaSeq by remember { mutableStateOf(0) }
     var readySeq by remember { mutableStateOf(-1) }
+    // 出过首帧就算「起播成功」。不少直播流常年停在 BUFFERING 却一直在出画，
+    // 只看 READY 会把它误判成起播失败，进而每 9 秒自动换一次台
+    var frameSeq by remember { mutableStateOf(-1) }
     var mediaStartedAt by remember { mutableStateOf(0L) }
     var watchdogRetried by remember { mutableStateOf(false) }
     var stallTicks by remember { mutableStateOf(0) }
@@ -266,6 +272,8 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
     var bufferingSince by remember { mutableStateOf(0L) }
     var rebufferHintShown by remember { mutableStateOf(false) }
     var netLost by remember { mutableStateOf(false) }
+    // 「落后于直播窗口」后 seek 回边缘的时刻；6s 还没恢复就整源重连（seek 不是万能的）
+    var behindSeekAt by remember { mutableStateOf(0L) }
     var kernelAutoSwitched by remember { mutableStateOf(false) }
     var prefetchJob by remember { mutableStateOf<Job?>(null) }
     // 同一集只预取一次，避免每次 READY/重缓冲都取消重来
@@ -650,6 +658,7 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
     fun retrySameSource(reason: String) {
         val at = currentSeekPosition()
         pendingSeekMs = at.takeIf { it > 2_000 }
+        behindSeekAt = 0L
         err = null
         loading = true
         stageText = if (mode == "live") "正在重连直播源…" else "正在从 ${formatDuration(at)} 重连…"
@@ -778,6 +787,23 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
             "${error.errorCodeName} kind=$kind url=${PlaybackLog.hostOf(playUrl ?: rawUrl.orEmpty())} pos=${currentSeekPosition()}"
         )
         if (mode == "live") {
+            // 落后于直播窗口不是「源坏了」：播放位置被窗口甩出去了，seek 回直播边缘就能接着播。
+            // 以前这里直接整源重连，观感是「放几十秒黑一下、重连、再放几十秒」，其实本地就能救。
+            if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW && playUrl != null) {
+                PlaybackLog.log("error", "落后于直播窗口，seek 回直播边缘")
+                loading = true
+                stageText = "正在回到直播…"
+                behindSeekAt = SystemClock.elapsedRealtime()
+                bufferingSince = 0L
+                runCatching {
+                    player.seekToDefaultPosition()
+                    player.play()
+                }.onFailure {
+                    behindSeekAt = 0L
+                    err = "直播流已过期，可以重试或换条线路"
+                }
+                return
+            }
             switchToNextSource(error.errorCodeName, PlaybackRecovery.textFor(error))
             return
         }
@@ -824,10 +850,22 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                 PlaybackLog.log("network", "网络断开")
             },
             onAvailable = {
-                if (netLost) {
-                    netLost = false
-                    PlaybackLog.log("network", "网络恢复，准备续播")
-                    if (err != null || player.playerError != null) {
+                when {
+                    netLost -> {
+                        netLost = false
+                        PlaybackLog.log("network", "网络恢复，准备续播")
+                        sameRetries = 0
+                        retrySameSource("网络恢复")
+                    }
+                    // WiFi ↔ 移动数据直接切换时系统只给 onAvailable，不给 onLost；
+                    // 这时 Exo 常常卡在缓冲，顺手重连一下比干等快
+                    player.playbackState == Player.STATE_BUFFERING && loading -> {
+                        PlaybackLog.log("network", "网络已切换，重建连接")
+                        sameRetries = 0
+                        bufferingSince = 0L
+                        retrySameSource("网络已切换")
+                    }
+                    err != null -> {
                         sameRetries = 0
                         retrySameSource("网络恢复")
                     }
@@ -843,6 +881,12 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(playing: Boolean) {
                 isPlaying = playing
+                // 真的在出画了就把「缓冲中/连接源」的转圈收掉：
+                // 部分直播流长时间停在 BUFFERING 却能持续播放，只靠状态回调会一直显示缓冲中
+                if (playing && loading && err == null) {
+                    loading = false
+                    stageText = ""
+                }
             }
 
             override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
@@ -852,6 +896,7 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
             override fun onRenderedFirstFrame() {
                 loading = false
                 stageText = ""
+                frameSeq = mediaSeq
                 if (mediaSeq == readySeq) watchdogRetried = false
                 PlaybackLog.log("ready", "首帧已渲染 ${PlaybackLog.hostOf(playUrl.orEmpty())}")
             }
@@ -888,12 +933,18 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                     }
                 }
                 if (playbackState == Player.STATE_BUFFERING) {
-                    loading = true
-                    if (readySeq == mediaSeq && bufferingSince == 0L) {
-                        bufferingSince = SystemClock.elapsedRealtime()
-                        rebufferCount++
+                    // 不少直播流常年停在 BUFFERING，但画面和声音一直在走。
+                    // 这时再盖一层「缓冲中…」会让用户以为卡了，只在真的没在播时才提示
+                    if (player.isPlaying) {
+                        loading = false
+                    } else {
+                        loading = true
+                        if (readySeq == mediaSeq && bufferingSince == 0L) {
+                            bufferingSince = SystemClock.elapsedRealtime()
+                            rebufferCount++
+                        }
+                        stageText = if (readySeq == mediaSeq) "缓冲中…" else "连接源…"
                     }
-                    stageText = if (readySeq == mediaSeq) "缓冲中…" else "连接源…"
                 }
                 if (playbackState == Player.STATE_READY && bufferingSince > 0) {
                     rebufferMs += SystemClock.elapsedRealtime() - bufferingSince
@@ -990,7 +1041,7 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
             if (rawUrl == null) { err = "这个频道没取到地址" }
             Unit
         }
-      }.onFailure { err = it.message ?: "加载失败" }
+      }.onFailure { err = friendlyError(it, "加载失败") }
         loading = false
     }
 
@@ -1016,7 +1067,7 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
         var resolved = true
         val real = runCatching { Resolve.playable(parsed.url) }.getOrElse { e ->
             resolved = false
-            err = e.message ?: "这条线路没法直接播放"
+            err = friendlyError(e, "这条线路没法直接播放")
             parsed.url
         }
         if (resolved) {
@@ -1043,6 +1094,7 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
             httpFactory.setHeaders(headers)
             mediaSeq += 1
             readySeq = -1
+            frameSeq = -1
             mediaStartedAt = SystemClock.elapsedRealtime()
             // 注意：这里不能重置 watchdogRetried。看门狗重试会走到这里重载，
             // 若在此清零就会变成「重试 → 清零 → 再重试」的死循环。
@@ -1062,6 +1114,15 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                 .setArtworkUri(if (picUrl.isNotBlank()) android.net.Uri.parse(picUrl) else null)
                 .build()
             val builder = MediaItem.Builder().setUri(url).setMediaMetadata(metadata)
+            if (mode == "live") {
+                // 直播：主动离直播边缘留 4s 缓冲。默认贴着边缘播，网络一抖就掉出 HLS 窗口
+                // （ERROR_CODE_BEHIND_LIVE_WINDOW），观感就是「放几十秒就断一次」
+                builder.setLiveConfiguration(
+                    MediaItem.LiveConfiguration.Builder()
+                        .setTargetOffsetMs(4_000)
+                        .build()
+                )
+            }
             if (mode == "vod" && vodId.isNotBlank()) {
                 // 稳定 cache key：同一集换 token 也不会让缓存永远 miss
                 builder.setCustomCacheKey(PlaybackCache.keyFor(siteKey, vodId, lineIndex, epIndex))
@@ -1073,7 +1134,7 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
             PlaybackLog.log("load", "开始加载 ${PlaybackLog.hostOf(url)} headers=${headers.keys}")
         }.onFailure {
             loading = false
-            err = it.message ?: "播放失败"
+            err = friendlyError(it, "播放失败")
         }
     }
 
@@ -1091,7 +1152,7 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                     }
                 } else if (err == null) {
                     // 直播流结束不再自动循环换台，避免 800ms 一次无限切源
-                    err = "直播已结束，按「下一个」换台"
+                    err = "直播已结束，可以按「下一个频道」继续看"
                 }
             } else if (
                 mode == "vod" && Store.autoSkipIntro && mark.skip && duration > 0 &&
@@ -1102,23 +1163,53 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                 countdown = 5
                 outroArmed = true
             }
+            val now = SystemClock.elapsedRealtime()
+            // 落后直播窗口后的 seek 兜底：6s 还没重新出画就整源重连，避免一直停在「正在回到直播…」
+            if (behindSeekAt > 0 && now - behindSeekAt > 6_000 && err == null && !player.isPlaying) {
+                behindSeekAt = 0L
+                PlaybackLog.log("watchdog", "seek 回直播边缘未恢复，整源重连")
+                retrySameSource("回到直播失败")
+            }
+            // 缓冲超时兜底：断网/切网后 Exo 可能一直停在 BUFFERING，既不出画也不报错，
+            // 看起来就是「画面冻住 + 缓冲中」。超过 12s 主动原地重连一次
+            if (err == null && loading && bufferingSince > 0 && now - bufferingSince > 12_000 &&
+                player.playWhenReady
+            ) {
+                bufferingSince = 0L
+                PlaybackLog.log("watchdog", "缓冲超过 12s，原地重连")
+                retrySameSource("缓冲超时")
+            }
             // 看门狗：起播超时 + 位置/缓冲都不动，自动救一次再换源
             if (err == null && playUrl != null) {
-                val now = SystemClock.elapsedRealtime()
                 val elapsed = if (mediaStartedAt > 0) now - mediaStartedAt else 0L
-                val ready = player.playbackState == Player.STATE_READY
-                if (readySeq != mediaSeq && PlaybackWatchdog.startupTimedOut(elapsed, false) &&
+                // 出过首帧或进过 READY 都算起播成功：只认 READY 会把「常驻缓冲但一直在播」的直播流误杀
+                val started = frameSeq == mediaSeq || readySeq == mediaSeq
+                // 直播源死链多，起播看门狗用更短的阈值，别让用户在「正在连接」上干等
+                val startupTimeout =
+                    if (mode == "live") PlaybackWatchdog.LIVE_STARTUP_TIMEOUT_MS else PlaybackWatchdog.STARTUP_TIMEOUT_MS
+                if (!started && PlaybackWatchdog.startupTimedOut(elapsed, false, startupTimeout) &&
                     player.playWhenReady && player.playbackState != Player.STATE_IDLE
                 ) {
                     if (!watchdogRetried) {
                         watchdogRetried = true
-                        PlaybackLog.log("watchdog", "起播超过 20s 未就绪，原地重连")
+                        PlaybackLog.log("watchdog", "起播超过 ${startupTimeout / 1000}s 未就绪，原地重连")
                         retrySameSource("起播超时")
                     } else {
                         watchdogRetried = false
-                        switchToNextSource("起播超时")
+                        if (mode == "live" && channels.size > 1) {
+                            // 原地重连也起不来：这个台基本是死的，直接换下一个台，别陷入重连循环
+                            PlaybackLog.log("watchdog", "直播起播连续超时，自动换台")
+                            runCatching {
+                                android.widget.Toast.makeText(
+                                    ctx, "这个频道起播超时，已自动换台", android.widget.Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                            switchChannel(1)
+                        } else {
+                            switchToNextSource("起播超时")
+                        }
                     }
-                } else if (ready && readySeq == mediaSeq) {
+                } else if (started) {
                     if (player.isPlaying) {
                         val pos = player.currentPosition
                         val buf = player.bufferedPosition
@@ -1137,7 +1228,18 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                                 retrySameSource("卡死 10 秒")
                             } else {
                                 watchdogRetried = false
-                                switchToNextSource("卡死 10 秒")
+                                if (mode == "live" && channels.size > 1) {
+                                    // 直播卡死且原地重连无效：直接换台，比在坏源上反复重连更快恢复
+                                    PlaybackLog.log("watchdog", "直播卡死重连无效，自动换台")
+                                    runCatching {
+                                        android.widget.Toast.makeText(
+                                            ctx, "这个频道卡住了，已自动换台", android.widget.Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
+                                    switchChannel(1)
+                                } else {
+                                    switchToNextSource("卡死 10 秒")
+                                }
                             }
                         }
                     } else {
@@ -1528,7 +1630,11 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                     )
             ) {
                 Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                    Modifier
+                        .fillMaxWidth()
+                        // 竖屏全屏时顶部标题会压在状态栏/挖孔下面，按系统 inset 让开
+                        .statusBarsPadding()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
@@ -1595,6 +1701,8 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                     Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
+                        // 底部手势条/导航栏会盖住「退出」按钮，按 inset 抬高
+                        .navigationBarsPadding()
                         .padding(horizontal = 18.dp, vertical = 14.dp)
                 ) {
                     if (mode == "vod" && duration > 0) {
@@ -1641,7 +1749,7 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                         }
                         // 一键切换到 mpv 软解内核：带当前进度与已解析地址，不再重新请求详情
                         if (Store.mpvAvailable) {
-                            ControlChip("mpv内核") { switchToMpv("手动切内核") }
+                            ControlChip("mpv 内核") { switchToMpv("手动切内核") }
                         }
                     }
                     Row(
@@ -1946,12 +2054,28 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                                 }
                                 .padding(horizontal = 14.dp, vertical = 8.dp)
                         ) { Text("重试", color = Accent, fontSize = 12.sp) }
-                        Box(
-                            Modifier
-                                .background(Color(0x33FFFFFF), RoundedCornerShape(8.dp))
-                                .clickable { (ctx as? Activity)?.finish() }
-                                .padding(horizontal = 14.dp, vertical = 8.dp)
-                        ) { Text("返回换线路", color = TextMain, fontSize = 12.sp) }
+                        // 直播出错时，「下一个频道」比「返回换线路」有用得多：
+                        // 文案里说的按钮必须真的存在，否则用户只能退出播放器
+                        if (mode == "live" && channels.size > 1) {
+                            Box(
+                                Modifier
+                                    .background(Color(0x33FFFFFF), RoundedCornerShape(8.dp))
+                                    .clickable {
+                                        controls = true
+                                        sameRetries = 0
+                                        watchdogRetried = false
+                                        switchChannel(1)
+                                    }
+                                    .padding(horizontal = 14.dp, vertical = 8.dp)
+                            ) { Text("下一个频道", color = TextMain, fontSize = 12.sp) }
+                        } else {
+                            Box(
+                                Modifier
+                                    .background(Color(0x33FFFFFF), RoundedCornerShape(8.dp))
+                                    .clickable { (ctx as? Activity)?.finish() }
+                                    .padding(horizontal = 14.dp, vertical = 8.dp)
+                            ) { Text("返回换线路", color = TextMain, fontSize = 12.sp) }
+                        }
                     }
                 }
             }

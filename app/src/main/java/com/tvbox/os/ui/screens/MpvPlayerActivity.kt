@@ -22,8 +22,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -72,6 +74,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import java.util.Locale
+
+/** mpv 单次起播等待上限：超时就重载一次，再超时直接切回 Exo 内核 */
+private const val MPV_STARTUP_TIMEOUT_MS = 8_000L
 
 /** mpv 轨道信息（从 track-list JSON 解析），subPanel 用它列出字幕轨供选择 */
 private data class MpvTrack(
@@ -128,6 +133,22 @@ class MpvPlayerActivity : ComponentActivity() {
             switchToExo(0L, 0f, "", null)
             finish()
             return
+        }
+
+        // 16KB 内存页设备（Android 15+ 新机型）上，内置 libmpv 未必按 16KB 对齐，
+        // 系统会弹「应用兼容性」提示，个别机型上还会起播卡死。这里不硬拦用户，
+        // 只降级：起播超时缩短到 8s 并自动切回 Exo 内核，避免一直停在「正在起播」。
+        val pageSize = runCatching {
+            android.system.Os.sysconf(android.system.OsConstants._SC_PAGESIZE)
+        }.getOrDefault(4096L)
+        if (pageSize >= 16_384L) {
+            PlaybackLog.log("mpv", "16KB 页设备（pageSize=$pageSize），mpv 降级为看门狗模式")
+            runCatching {
+                android.widget.Toast.makeText(
+                    this, "本机为 16KB 内存页设备，mpv 起播超时会自动切回 Exo 内核",
+                    android.widget.Toast.LENGTH_LONG
+                ).show()
+            }
         }
 
         val mode = intent.getStringExtra("mode") ?: "vod"
@@ -187,6 +208,9 @@ private fun MpvScreen(
     var duration by remember { mutableStateOf(0L) }
     var speed by remember { mutableStateOf(Store.speedFor(siteKey).coerceIn(0.5f, 3f)) }
     var mpvReady by remember { mutableStateOf(false) }
+    // 原生实例是否已经 init 完成。以前拿 mpvReady 当门禁，而 mpvReady 只有收到
+    // FILE_LOADED 才会变 true，于是「不 loadfile 就等不到 FILE_LOADED」——永久卡在正在起播
+    var mpvInited by remember { mutableStateOf(false) }
     var softDecode by remember { mutableStateOf(true) } // true=软解（hwdec=no），false=硬解（hwdec=auto-safe）
     // 字幕轨道（含内封 PGS / VobSub 图形字幕）
     var subTracks by remember { mutableStateOf<List<MpvTrack>>(emptyList()) }
@@ -502,6 +526,7 @@ private fun MpvScreen(
         MPVLib.observeProperty("pause", MPVLib.MPV_FORMAT_FLAG)
         MPVLib.observeProperty("eof-reached", MPVLib.MPV_FORMAT_FLAG)
         MPVLib.init()
+        mpvInited = true
         onDispose {
             runCatching {
                 MPVLib.removeObserver(observer)
@@ -515,9 +540,9 @@ private fun MpvScreen(
     LaunchedEffect(playUrl) { recoveries = 0 }
 
     // 真正把 URL 交给 mpv：首次加载与原地重载共用这条链路
-    LaunchedEffect(playUrl, mpvReady, reloadTick) {
+    LaunchedEffect(playUrl, mpvInited, reloadTick) {
         val url = playUrl ?: return@LaunchedEffect
-        if (!mpvReady) return@LaunchedEffect
+        if (!mpvInited) return@LaunchedEffect
         loading = true
         err = null
         // 请求头按当前这条媒体设置；为空时显式清空，避免切台沿用上一个频道的 UA/Referer
@@ -541,27 +566,34 @@ private fun MpvScreen(
             isPlaying = true
         }
         startLoad()
-        // 起播超时兜底：坏源/被墙时 FILE_LOADED 永远不来；25s 后原地重载一次
+        // 起播超时兜底：坏源/被墙/16KB 页设备上 FILE_LOADED 永远不来。
+        // 8s 内没出画先原地重载一次，再 8s 仍不行就直接切回 Exo 内核，
+        // 绝不把用户丢在「正在起播…」里干等（那是最像「卡死」的观感）。
         var waited = 0L
-        while (loading && waited < 25_000L) {
+        while (loading && waited < MPV_STARTUP_TIMEOUT_MS) {
             delay(500)
             waited += 500
         }
         if (loading) {
             pendingSeek = position.takeIf { it > 2_000 } ?: pendingSeek
             loading = true
-            PlaybackLog.log("mpv", "起播 25s 未就绪，原地重载一次")
+            PlaybackLog.log("mpv", "起播 8s 未就绪，原地重载一次")
             startLoad()
             waited = 0L
-            while (loading && waited < 25_000L) {
+            while (loading && waited < MPV_STARTUP_TIMEOUT_MS) {
                 delay(500)
                 waited += 500
             }
         }
         if (loading) {
             loading = false
-            err = "mpv 起播超时：这条源可能不可播或网络过慢，可切 ExoPlayer 重试"
-            PlaybackLog.log("mpv", "起播失败 ${PlaybackLog.hostOf(url)}")
+            PlaybackLog.log("mpv", "起播连续超时，自动切回 Exo 内核 ${PlaybackLog.hostOf(url)}")
+            runCatching {
+                android.widget.Toast.makeText(
+                    appCtx, "mpv 起播超时，已切回 Exo 内核", android.widget.Toast.LENGTH_SHORT
+                ).show()
+            }
+            onSwitchExo(position, speed, PlaybackHeaders.toJson(activeHeaders), playUrl)
         }
     }
 
@@ -626,7 +658,7 @@ private fun MpvScreen(
                         recoveries++
                         reloadCurrent("位置 10s 未前进")
                     } else {
-                        err = "mpv 播放卡住：可切 ExoPlayer 或换条线路"
+                        err = "mpv 播放卡住：可切 Exo 内核或换条线路"
                     }
                 }
             } else if (!isPlaying) {
@@ -673,7 +705,7 @@ private fun MpvScreen(
             Box(Modifier.fillMaxSize().background(Color(0xCC000000)), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(err!!, color = Color(0xFFFF8A80), fontSize = 13.sp)
-                    MpvChip("返回 ExoPlayer 重试") {
+                    MpvChip("用 Exo 内核重试") {
                         onSwitchExo(position, speed, PlaybackHeaders.toJson(activeHeaders), playUrl)
                     }
                     MpvChip("返回") { onFinish() }
@@ -687,6 +719,8 @@ private fun MpvScreen(
                 Modifier
                     .fillMaxWidth()
                     .align(Alignment.TopCenter)
+                    // 竖屏全屏时标题会压在状态栏下，按系统 inset 让开
+                    .statusBarsPadding()
                     .background(Color(0x99000000))
                     .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -703,7 +737,7 @@ private fun MpvScreen(
                     else "第 ${epIndex + 1} 集 · mpv · ${if (softDecode) "软解" else "硬解"}"
                     Text(sub, color = TextSub, fontSize = 11.sp)
                 }
-                MpvChip("切内核") { onSwitchExo(position, speed, PlaybackHeaders.toJson(activeHeaders), playUrl) }
+                MpvChip("Exo 内核") { onSwitchExo(position, speed, PlaybackHeaders.toJson(activeHeaders), playUrl) }
             }
 
             // 底栏
@@ -711,6 +745,8 @@ private fun MpvScreen(
                 Modifier
                     .fillMaxWidth()
                     .align(Alignment.BottomCenter)
+                    // 底部手势条会压住「退出」按钮，按 inset 抬高
+                    .navigationBarsPadding()
                     .background(Color(0xCC000000))
                     .padding(horizontal = 16.dp, vertical = 12.dp)
             ) {
@@ -730,19 +766,17 @@ private fun MpvScreen(
                     Text(formatDuration(duration), color = TextSub, fontSize = 11.sp)
                 }
                 Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     MpvChip("字幕") { subPanel = !subPanel; refreshSubTracks() }
                     MpvChip("◀◀") { MPVLib.command(arrayOf("seek", "-10", "relative")) }
-                    MpvChip(if (isPlaying) "⏸" else "▶") {
+                    MpvChip(if (isPlaying) "❚❚" else "▶") {
                         MPVLib.setPropertyBoolean("pause", isPlaying)
                         isPlaying = !isPlaying
                     }
                     MpvChip("▶▶") { MPVLib.command(arrayOf("seek", "10", "relative")) }
-                    MpvChip("上一个") { prevEpisode() }
-                    MpvChip("下一个") { nextEpisode() }
                     MpvChip("${String.format(Locale.US, "%.1f", speed)}x") {
                         val next = if (speed >= 3f) 0.5f else (speed + 0.25f)
                         speed = next
@@ -758,6 +792,16 @@ private fun MpvScreen(
                         MPVLib.setPropertyString("hwdec", if (softDecode) "no" else "auto-safe")
                         reloadCurrent(if (softDecode) "切换软解" else "切换硬解")
                     }
+                }
+                // 第二行：换台/换集与退出。原先所有按钮挤在一行横向滚动，
+                // 手机竖屏下右侧会被切掉且没有任何「还能滑」的提示
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    MpvChip("上一个") { prevEpisode() }
+                    MpvChip("下一个") { nextEpisode() }
                     if (mode == "vod" && lines.size > 1) {
                         MpvChip("换线路") {
                             val at = position
@@ -771,6 +815,8 @@ private fun MpvScreen(
                             }
                         }
                     }
+                    Spacer(Modifier.weight(1f))
+                    MpvChip("退出") { onFinish() }
                 }
                 // 字幕轨面板：mpv 原生渲染内封 PGS / VobSub / 文本字幕
                 if (subPanel) {
