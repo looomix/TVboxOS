@@ -1,0 +1,9 @@
+fix(kernel): 16KB/RTMP 原生库兼容路由与 mpv 损坏降级
+
+- ELF 校验：libmpv/ffmpeg 均 16KB 对齐，唯一 4KB 为 media3-rtmp 传递的 librtmp-jni（上游停更）
+- 新增 KernelPolicy：RTSP 直接走 mpv；16KB 页或 librtmp 加载失败时 RTMP 走 mpv，普通设备保持 Exo
+- 播放错误链识别 UnsatisfiedLinkError，记录 rtmpNativeBroken 并自动切内核，避免直播反复换台
+- mpv dlopen 失败记录 mpvNativeBroken 并隐藏入口；移除过时的 16KB 误导提示
+- mpv 自动回落 Exo 带 mpvAutoFallback 一次性标记，杜绝 Exo↔mpv 循环；手动切回不打标
+- 设置页内核文案由“软解”改为“兼容内核”，补充原生库损坏说明
+- 新增 KernelPolicyTest 5 项，共 100 单测通过；四变体构建成功；真机冒烟无循环跳转

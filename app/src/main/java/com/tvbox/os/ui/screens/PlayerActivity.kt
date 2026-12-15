@@ -274,7 +274,10 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
     var netLost by remember { mutableStateOf(false) }
     // 「落后于直播窗口」后 seek 回边缘的时刻；6s 还没恢复就整源重连（seek 不是万能的）
     var behindSeekAt by remember { mutableStateOf(0L) }
-    var kernelAutoSwitched by remember { mutableStateOf(false) }
+    // 从 mpv 自动回落时会带 mpvAutoFallback=true，防止 Exo 又因同一协议问题立刻跳回 mpv
+    var kernelAutoSwitched by remember {
+        mutableStateOf(intent.getBooleanExtra("mpvAutoFallback", false))
+    }
     var prefetchJob by remember { mutableStateOf<Job?>(null) }
     // 同一集只预取一次，避免每次 READY/重缓冲都取消重来
     var prefetchStartedFor by remember { mutableStateOf(-1) }
@@ -335,6 +338,13 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
         val upstream = androidx.media3.datasource.DefaultDataSource.Factory(ctx, httpFactory)
         val recovered = com.tvbox.os.data.HttpEofRecoveryDataSource.Factory(upstream)
         if (mode == "vod") PlaybackCache.dataSourceFactory(ctx, recovered) ?: recovered else recovered
+    }
+
+    // 16KB 页设备上 Exo 的 librtmp-jni（4KB 对齐）无法加载，RTMP 需提前改走 mpv
+    val is16KPage = remember {
+        runCatching {
+            android.system.Os.sysconf(android.system.OsConstants._SC_PAGESIZE) >= 16_384L
+        }.getOrDefault(false)
     }
 
     val player = remember {
@@ -720,8 +730,8 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
         err = fallbackText ?: "线路都试过了，可以稍后再试或换个站点"
     }
 
-    /** 解码失败时带着进度切 mpv 内核（只自动切一次，避免来回跳） */
-    fun switchToMpv(reason: String) {
+    /** 解码失败/特殊协议时带着进度切 mpv（只自动切一次，避免来回跳） */
+    fun switchToMpv(reason: String, userToast: String? = null) {
         val url = playUrl ?: return
         val i = Intent(ctx, MpvPlayerActivity::class.java).apply {
             intent.extras?.let { putExtras(it) }
@@ -745,7 +755,11 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
         i.flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
         kernelAutoSwitched = true
         PlaybackLog.log("kernel", "切 mpv 内核 @${currentSeekPosition()}ms（$reason）")
-        runCatching { android.widget.Toast.makeText(ctx, "解码失败，已切 mpv 内核", android.widget.Toast.LENGTH_SHORT).show() }
+        // 手动点「mpv 内核」不弹 Toast；自动切换才提示原因，避免每次手动切都被打扰
+        val toast = userToast ?: if (reason == "手动切内核") null else "播放异常，已切 mpv 内核"
+        if (toast != null) {
+            runCatching { android.widget.Toast.makeText(ctx, toast, android.widget.Toast.LENGTH_SHORT).show() }
+        }
         ctx.startActivity(i)
         (ctx as? Activity)?.finish()
     }
@@ -786,6 +800,17 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
             "error",
             "${error.errorCodeName} kind=$kind url=${PlaybackLog.hostOf(playUrl ?: rawUrl.orEmpty())} pos=${currentSeekPosition()}"
         )
+        // 16KB 页设备上 librtmp-jni 无法 dlopen：记录损坏并改走 mpv（ffmpeg 自带 RTMP）。
+        // 直播/点播都要先救这一类，否则直播会被当成坏源反复换台、点播会走进换线路逻辑。
+        if (com.tvbox.os.util.KernelPolicy.isRtmpLinkError(error)) {
+            Store.rtmpNativeBroken = true
+            if (Store.mpvAvailable && !kernelAutoSwitched) {
+                switchToMpv("RTMP 原生库加载失败", "RTMP 解码库与本机不兼容，已切 mpv 内核")
+                return
+            }
+            err = "当前设备无法加载 RTMP 解码库，可改用 mpv 内核或更换源"
+            return
+        }
         if (mode == "live") {
             // 落后于直播窗口不是「源坏了」：播放位置被窗口甩出去了，seek 回直播边缘就能接着播。
             // 以前这里直接整源重连，观感是「放几十秒黑一下、重连、再放几十秒」，其实本地就能救。
@@ -1092,6 +1117,23 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
             activeHeaders = headers
             // 请求头按当前这一条媒体设置：直播切台不会沿用上一个频道的 UA/Referer
             httpFactory.setHeaders(headers)
+            // 特殊协议路由：RTSP 本工程无 Exo 模块；16KB 页/已损坏设备上的 RTMP 原生库不可用。
+            // 这两类直接交给内置 ffmpeg 且原生库 16KB 对齐的 mpv，避免 Exo 必败的一次起播。
+            if (com.tvbox.os.util.KernelPolicy.shouldRouteToMpv(
+                    url, is16KPage, Store.rtmpNativeBroken, Store.mpvAvailable, kernelAutoSwitched
+                )
+            ) {
+                val rtsp = com.tvbox.os.util.KernelPolicy.isRtsp(url)
+                PlaybackLog.log(
+                    "kernel",
+                    if (rtsp) "RTSP 协议改走 mpv" else "RTMP 原生路径不可用，改走 mpv"
+                )
+                switchToMpv(
+                    if (rtsp) "RTSP 协议" else "RTMP 兼容",
+                    if (rtsp) "RTSP 源使用 mpv 内核播放" else "RTMP 解码库与本机不兼容，已切 mpv 内核"
+                )
+                return@LaunchedEffect
+            }
             mediaSeq += 1
             readySeq = -1
             frameSeq = -1

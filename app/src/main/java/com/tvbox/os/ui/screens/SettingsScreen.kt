@@ -388,14 +388,20 @@ fun SettingsScreen(config: AppConfig, onBack: () -> Unit, onReload: () -> Unit) 
                     Pill("ExoPlayer（硬解优先）", kernel == 0) {
                         kernel = 0; Store.playerKernel = 0
                     }
-                    Pill("mpv（软解）", kernel == 1) {
+                    Pill("mpv（兼容内核）", kernel == 1) {
                         if (Store.mpvAvailable) { kernel = 1; Store.playerKernel = 1 }
-                        else say("mpv 需要 Android 8.0 及以上", false)
+                        else say(
+                            if (Store.mpvNativeBroken) "本机 mpv 原生库加载失败，已使用 ExoPlayer"
+                            else "mpv 需要 Android 8.0 及以上",
+                            false
+                        )
                     }
                 }
                 Hint(
                     if (Store.mpvAvailable)
-                        "mpv 软解兼容更多格式（H.265 10bit / AV1），播放页也可随时切换；默认 ExoPlayer 更省电。"
+                        "mpv 兼容更多格式（H.265 10bit / AV1 / RTSP），默认硬解，播放页可随时切换；默认 ExoPlayer 更省电。"
+                    else if (Store.mpvNativeBroken)
+                        "mpv 原生库在本机加载失败，已自动使用 ExoPlayer；RTMP/RTSP 源也会优先走 Exo 可用路径。"
                     else "当前系统版本低于 Android 8.0，mpv 不可用，已自动使用 ExoPlayer。"
                 )
             }

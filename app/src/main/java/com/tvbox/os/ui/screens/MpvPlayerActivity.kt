@@ -130,25 +130,20 @@ class MpvPlayerActivity : ComponentActivity() {
             false
         }
         if (!nativeOk) {
-            switchToExo(0L, 0f, "", null)
+            // 记录后播放页/设置页不再展示 mpv 入口，避免用户每次点击都闪退式回落
+            Store.mpvNativeBroken = true
+            switchToExo(0L, 0f, "", null, autoFallback = true)
             finish()
             return
         }
 
-        // 16KB 内存页设备（Android 15+ 新机型）上，内置 libmpv 未必按 16KB 对齐，
-        // 系统会弹「应用兼容性」提示，个别机型上还会起播卡死。这里不硬拦用户，
-        // 只降级：起播超时缩短到 8s 并自动切回 Exo 内核，避免一直停在「正在起播」。
+        // 内置 libmpv/ffmpeg 已按 16KB 对齐；这里仅记录页大小用于排查，不再弹误导性提示。
+        // 真正加载失败会走上面的 nativeOk 分支。
         val pageSize = runCatching {
             android.system.Os.sysconf(android.system.OsConstants._SC_PAGESIZE)
         }.getOrDefault(4096L)
         if (pageSize >= 16_384L) {
-            PlaybackLog.log("mpv", "16KB 页设备（pageSize=$pageSize），mpv 降级为看门狗模式")
-            runCatching {
-                android.widget.Toast.makeText(
-                    this, "本机为 16KB 内存页设备，mpv 起播超时会自动切回 Exo 内核",
-                    android.widget.Toast.LENGTH_LONG
-                ).show()
-            }
+            PlaybackLog.log("mpv", "运行在 16KB 页设备（pageSize=$pageSize），原生库加载成功")
         }
 
         val mode = intent.getStringExtra("mode") ?: "vod"
@@ -158,20 +153,24 @@ class MpvPlayerActivity : ComponentActivity() {
                     mode = mode,
                     intent = intent,
                     onFinish = { finish() },
-                    onSwitchExo = { pos, spd, headers, url -> switchToExo(pos, spd, headers, url) }
+                    onSwitchExo = { pos, spd, headers, url, auto ->
+                        switchToExo(pos, spd, headers, url, auto)
+                    }
                 )
             }
         }
     }
 
     /** 把当前 intent 参数 + 真实进度/倍速/请求头/地址传给 ExoPlayer 版，实现无缝切内核 */
-    private fun switchToExo(positionMs: Long, speed: Float, headersJson: String, url: String?) {
+    private fun switchToExo(positionMs: Long, speed: Float, headersJson: String, url: String?, autoFallback: Boolean = false) {
         val i = Intent(this, PlayerActivity::class.java)
         intent.extras?.let { i.putExtras(it) }
         i.putExtra("startMs", positionMs)
         if (speed > 0f) i.putExtra("speed", speed)
         if (headersJson.isNotBlank()) i.putExtra("headersJson", headersJson)
         if (!url.isNullOrBlank()) i.putExtra("playUrl", url) else i.removeExtra("playUrl")
+        // 自动看门狗回落时通知 Exo 侧不要再因同一问题自动跳回 mpv；用户手动切回则不设置
+        i.putExtra("mpvAutoFallback", autoFallback)
         i.flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
         startActivity(i)
         finish()
@@ -183,7 +182,7 @@ private fun MpvScreen(
     mode: String,
     intent: Intent,
     onFinish: () -> Unit,
-    onSwitchExo: (Long, Float, String, String?) -> Unit
+    onSwitchExo: (Long, Float, String, String?, Boolean) -> Unit
 ) {
     val siteKey = intent.getStringExtra("siteKey").orEmpty()
     val vodId = intent.getStringExtra("vodId").orEmpty()
@@ -217,10 +216,10 @@ private fun MpvScreen(
     // 起播超时、卡死自救、错误按钮可能在同一轮里同时触发回落，只允许真正切一次 Exo，
     // 否则会连续 startActivity 造成 Exo 页面重建/进度回跳
     var exoFellBack by remember { mutableStateOf(false) }
-    fun fallbackToExo(pos: Long, spd: Float, hdrs: String, url: String?) {
+    fun fallbackToExo(pos: Long, spd: Float, hdrs: String, url: String?, autoFallback: Boolean = false) {
         if (exoFellBack) return
         exoFellBack = true
-        onSwitchExo(pos, spd, hdrs, url)
+        onSwitchExo(pos, spd, hdrs, url, autoFallback)
     }
     // 字幕轨道（含内封 PGS / VobSub 图形字幕）
     var subTracks by remember { mutableStateOf<List<MpvTrack>>(emptyList()) }
@@ -604,7 +603,7 @@ private fun MpvScreen(
                     appCtx, "mpv 起播超时，已切回 Exo 内核", android.widget.Toast.LENGTH_SHORT
                 ).show()
             }
-            fallbackToExo(position, speed, PlaybackHeaders.toJson(activeHeaders), playUrl)
+            fallbackToExo(position, speed, PlaybackHeaders.toJson(activeHeaders), playUrl, autoFallback = true)
         }
     }
 
@@ -685,7 +684,7 @@ private fun MpvScreen(
                                 appCtx, "mpv 播放卡顿，已切回 Exo 内核", android.widget.Toast.LENGTH_SHORT
                             ).show()
                         }
-                        fallbackToExo(position, speed, PlaybackHeaders.toJson(activeHeaders), playUrl)
+                        fallbackToExo(position, speed, PlaybackHeaders.toJson(activeHeaders), playUrl, autoFallback = true)
                     }
                 }
             } else if (!isPlaying) {

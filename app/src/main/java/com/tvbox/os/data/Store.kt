@@ -194,8 +194,19 @@ object Store {
         get() = sp.getInt("multiview_max", 4)
         set(v) = sp.edit().putInt("multiview_max", v.coerceIn(2, 4)).apply()
 
-    /** 当前设备能否跑 mpv（原生库要求 Android 8.0 / API 26） */
-    val mpvAvailable: Boolean get() = android.os.Build.VERSION.SDK_INT >= 26
+    /** mpv 原生库是否在本机加载失败（ABI 缺失/系统限制）。失败后不再展示 mpv 入口 */
+    var mpvNativeBroken: Boolean
+        get() = sp.getBoolean("mpv_native_broken", false)
+        set(v) = sp.edit().putBoolean("mpv_native_broken", v).apply()
+
+    /** Exo 的 RTMP 原生库（librtmp-jni）是否加载失败；16KB 页设备上会触发，之后 RTMP 改走 mpv */
+    var rtmpNativeBroken: Boolean
+        get() = sp.getBoolean("rtmp_native_broken", false)
+        set(v) = sp.edit().putBoolean("rtmp_native_broken", v).apply()
+
+    /** 当前设备能否跑 mpv（原生库要求 Android 8.0 / API 26，且实际 dlopen 没失败） */
+    val mpvAvailable: Boolean
+        get() = android.os.Build.VERSION.SDK_INT >= 26 && !mpvNativeBroken
 
     /** 实际生效内核：老设备强制回落 ExoPlayer */
     val effectiveKernel: Int get() = if (mpvAvailable) playerKernel else 0
