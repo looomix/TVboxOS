@@ -54,8 +54,10 @@ jobs:
       - name: Collect APKs and checksums
         run: |
           mkdir -p out
-          cp app/build/outputs/apk/tv/release/*.apk out/TVboxOS-TV.apk
-          cp app/build/outputs/apk/mobile/release/*.apk out/TVboxOS-Mobile.apk
+          VER="${GITHUB_REF_NAME}"
+          if [ -z "$VER" ]; then VER="dev"; fi
+          cp app/build/outputs/apk/tv/release/*.apk "out/TVboxOS-TV-${VER}.apk"
+          cp app/build/outputs/apk/mobile/release/*.apk "out/TVboxOS-Mobile-${VER}.apk"
           cd out
           sha256sum *.apk > SHA256SUMS.txt
           cat SHA256SUMS.txt
