@@ -148,6 +148,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Locale
+import com.tvbox.os.util.tr
 
 class PlayerActivity : ComponentActivity() {
     private var inPip by mutableStateOf(false)
@@ -198,7 +199,7 @@ private fun digitOf(key: Key): Int? = when (key) {
     else -> null
 }
 
-private val ASPECT_LABELS = listOf("适应", "裁剪", "拉伸", "铺满")
+private val ASPECT_LABELS: List<String> get() = listOf(tr("适应"), tr("裁剪"), tr("拉伸"), tr("铺满"))
 private val SPEEDS = listOf(0.75f, 1f, 1.25f, 1.5f, 2f)
 
 /** 片尾距离：优先用比例（换集时长不同也不会提前跳），旧备份只有毫秒时回退 */
@@ -282,7 +283,7 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
     // 同一集只预取一次，避免每次 READY/重缓冲都取消重来
     var prefetchStartedFor by remember { mutableStateOf(-1) }
     var channelSwitchJob by remember { mutableStateOf<Job?>(null) }
-    var stageText by remember { mutableStateOf("正在解析地址…") }
+    var stageText by remember { mutableStateOf(tr("正在解析地址…")) }
     var position by remember { mutableStateOf(0L) }
     var duration by remember { mutableStateOf(0L) }
     var isPlaying by remember { mutableStateOf(false) }
@@ -460,7 +461,7 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
         sameRetries = 0
         switchedSources = 0
         failedLines = emptySet()
-        if (epIndex + 1 < line.episodes.size) loadEpisode(lineIndex, epIndex + 1) else err = "已经是最后一集"
+        if (epIndex + 1 < line.episodes.size) loadEpisode(lineIndex, epIndex + 1) else err = tr("已经是最后一集")
     }
 
     fun prevEpisode() {
@@ -499,7 +500,7 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                 val f = group.getTrackFormat(ti)
                 val label = f.label?.takeIf { it.isNotBlank() }
                     ?: f.language?.takeIf { it.isNotBlank() && it != "und" }
-                    ?: "音轨 ${ti + 1}"
+                    ?: tr("音轨 %s", ti + 1)
                 list += AudioTrack(gi, ti, label)
             }
         }
@@ -566,7 +567,7 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
     fun applyCues(list: List<Subtitle.Cue>, from: String) {
         cues = list
         subText = ""
-        subMsg = "已加载 ${list.size} 条 · $from"
+        subMsg = tr("已加载 %s 条 · %s", list.size, from)
     }
 
     suspend fun loadSub(url: String): Boolean {
@@ -575,7 +576,7 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
         } ?: return false
         val list = Subtitle.parse(Subtitle.decode(bytes))
         if (list.isEmpty()) return false
-        applyCues(list, "外部地址")
+        applyCues(list, tr("外部地址"))
         return true
     }
 
@@ -592,7 +593,7 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                 if (list.isNotEmpty()) cand to list else null
             }
         } ?: return false
-        applyCues(found.second, "同名文件")
+        applyCues(found.second, tr("同名文件"))
         return true
     }
 
@@ -656,7 +657,7 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
         PlaybackLog.log("switch", "跨站换源到「$siteName」，从 ${keep}ms 继续")
         // 用 Toast 提示已从哪个站换源
         runCatching {
-            android.widget.Toast.makeText(ctx, "已从「$siteName」换源", android.widget.Toast.LENGTH_SHORT).show()
+            android.widget.Toast.makeText(ctx, tr("已从「%s」换源", siteName), android.widget.Toast.LENGTH_SHORT).show()
         }
         return true
     }
@@ -671,7 +672,7 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
         behindSeekAt = 0L
         err = null
         loading = true
-        stageText = if (mode == "live") "正在重连直播源…" else "正在从 ${formatDuration(at)} 重连…"
+        stageText = if (mode == "live") tr("正在重连直播源…") else tr("正在从 %s 重连…", formatDuration(at))
         PlaybackLog.log("retry", "同源重连 @${at}ms：$reason")
         // 解析阶段就失败时没有 playUrl，重跑解析
         if (playUrl == null) loadTick += 1 else retryTick += 1
@@ -697,12 +698,12 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                 sameRetries++
                 retrySameSource(reason)
             } else {
-                err = fallbackText ?: "这个频道暂时播不了，按「下一个」换台或稍后再试"
+                err = fallbackText ?: tr("这个频道暂时播不了，按「下一个」换台或稍后再试")
             }
             return
         }
         if (mode != "vod") {
-            err = fallbackText ?: "播放失败"
+            err = fallbackText ?: tr("播放失败")
             return
         }
         Store.markLineFailed(siteKey, vodId, lineIndex)
@@ -723,11 +724,11 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
             crossTried = true
             scope.launch {
                 val ok = runCatching { tryCrossSource() }.getOrDefault(false)
-                if (!ok) err = fallbackText ?: "线路都试过了，换站也没找到可播源"
+                if (!ok) err = fallbackText ?: tr("线路都试过了，换站也没找到可播源")
             }
             return
         }
-        err = fallbackText ?: "线路都试过了，可以稍后再试或换个站点"
+        err = fallbackText ?: tr("线路都试过了，可以稍后再试或换个站点")
     }
 
     /** 解码失败/特殊协议时带着进度切 mpv（只自动切一次，避免来回跳） */
@@ -756,7 +757,7 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
         kernelAutoSwitched = true
         PlaybackLog.log("kernel", "切 mpv 内核 @${currentSeekPosition()}ms（$reason）")
         // 手动点「mpv 内核」不弹 Toast；自动切换才提示原因，避免每次手动切都被打扰
-        val toast = userToast ?: if (reason == "手动切内核") null else "播放异常，已切 mpv 内核"
+        val toast = userToast ?: if (reason == "手动切内核") null else tr("播放异常，已切 mpv 内核")
         if (toast != null) {
             runCatching { android.widget.Toast.makeText(ctx, toast, android.widget.Toast.LENGTH_SHORT).show() }
         }
@@ -805,10 +806,10 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
         if (com.tvbox.os.util.KernelPolicy.isRtmpLinkError(error)) {
             Store.rtmpNativeBroken = true
             if (Store.mpvAvailable && !kernelAutoSwitched) {
-                switchToMpv("RTMP 原生库加载失败", "RTMP 解码库与本机不兼容，已切 mpv 内核")
+                switchToMpv("RTMP 原生库加载失败", tr("RTMP 解码库与本机不兼容，已切 mpv 内核"))
                 return
             }
-            err = "当前设备无法加载 RTMP 解码库，可改用 mpv 内核或更换源"
+            err = tr("当前设备无法加载 RTMP 解码库，可改用 mpv 内核或更换源")
             return
         }
         if (mode == "live") {
@@ -817,7 +818,7 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
             if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW && playUrl != null) {
                 PlaybackLog.log("error", "落后于直播窗口，seek 回直播边缘")
                 loading = true
-                stageText = "正在回到直播…"
+                stageText = tr("正在回到直播…")
                 behindSeekAt = SystemClock.elapsedRealtime()
                 bufferingSince = 0L
                 runCatching {
@@ -825,7 +826,7 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                     player.play()
                 }.onFailure {
                     behindSeekAt = 0L
-                    err = "直播流已过期，可以重试或换条线路"
+                    err = tr("直播流已过期，可以重试或换条线路")
                 }
                 return
             }
@@ -968,7 +969,7 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                             bufferingSince = SystemClock.elapsedRealtime()
                             rebufferCount++
                         }
-                        stageText = if (readySeq == mediaSeq) "缓冲中…" else "连接源…"
+                        stageText = if (readySeq == mediaSeq) tr("缓冲中…") else tr("连接源…")
                     }
                 }
                 if (playbackState == Player.STATE_READY && bufferingSince > 0) {
@@ -979,7 +980,7 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                         runCatching {
                             android.widget.Toast.makeText(
                                 ctx,
-                                "网络不稳，已缓冲 $rebufferCount 次；可在设置里切「稳定」缓冲档或换线路",
+                                tr("网络不稳，已缓冲 %s 次；可在设置里切「稳定」缓冲档或换线路", rebufferCount),
                                 android.widget.Toast.LENGTH_LONG
                             ).show()
                         }
@@ -1004,7 +1005,7 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                 title = intent.getStringExtra("title")?.ifBlank { java.io.File(path).name } ?: java.io.File(path).name
                 rawUrl = java.io.File(path).toURI().toString()
             } else {
-                err = "本地文件不存在或已被删除"
+                err = tr("本地文件不存在或已被删除")
             }
         } else if (mode == "vod") {
             // 切内核带过来的直链：直接起播，详情只在后台补齐（换源/切集仍可用）
@@ -1043,10 +1044,10 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                         epIndex = epIndex.coerceIn(0, playable[li].episodes.size - 1)
                         rawUrl = playable[li].episodes[epIndex].url
                     } else {
-                        err = if (detail == null) "没拿到播放地址" else "这部片没有可播放的线路"
+                        err = if (detail == null) tr("没拿到播放地址") else tr("这部片没有可播放的线路")
                     }
                 } else {
-                    err = "站点信息丢失，返回重新打开"
+                    err = tr("站点信息丢失，返回重新打开")
                 }
             }
         } else {
@@ -1063,10 +1064,10 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
             channelIndex = channels.indexOfFirst { it.url == channelUrl }.coerceAtLeast(0)
             title = channels.getOrNull(channelIndex)?.name ?: title
             rawUrl = channels.getOrNull(channelIndex)?.url
-            if (rawUrl == null) { err = "这个频道没取到地址" }
+            if (rawUrl == null) { err = tr("这个频道没取到地址") }
             Unit
         }
-      }.onFailure { err = friendlyError(it, "加载失败") }
+      }.onFailure { err = friendlyError(it, tr("加载失败")) }
         loading = false
     }
 
@@ -1075,7 +1076,7 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
         loading = true
         err = null
         playUrl = null
-        stageText = "正在解析地址…"
+        stageText = tr("正在解析地址…")
         if (mode == "local") {
             // 本地文件无需解析，直接播放
             activeHeaders = emptyMap()
@@ -1088,11 +1089,11 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
             PlaybackHeaders.parse(raw)
         }
         activeHeaders = parsed.headers
-        stageText = "正在连接源…"
+        stageText = tr("正在连接源…")
         var resolved = true
         val real = runCatching { Resolve.playable(parsed.url) }.getOrElse { e ->
             resolved = false
-            err = friendlyError(e, "这条线路没法直接播放")
+            err = friendlyError(e, tr("这条线路没法直接播放"))
             parsed.url
         }
         if (resolved) {
@@ -1126,11 +1127,11 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                 val rtsp = com.tvbox.os.util.KernelPolicy.isRtsp(url)
                 PlaybackLog.log(
                     "kernel",
-                    if (rtsp) "RTSP 协议改走 mpv" else "RTMP 原生路径不可用，改走 mpv"
+                    if (rtsp) tr("RTSP 协议改走 mpv") else tr("RTMP 原生路径不可用，改走 mpv")
                 )
                 switchToMpv(
-                    if (rtsp) "RTSP 协议" else "RTMP 兼容",
-                    if (rtsp) "RTSP 源使用 mpv 内核播放" else "RTMP 解码库与本机不兼容，已切 mpv 内核"
+                    if (rtsp) tr("RTSP 协议") else tr("RTMP 兼容"),
+                    if (rtsp) tr("RTSP 源使用 mpv 内核播放") else tr("RTMP 解码库与本机不兼容，已切 mpv 内核")
                 )
                 return@LaunchedEffect
             }
@@ -1144,14 +1145,14 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
             lastWatchPos = -1
             lastWatchBuf = -1
             loading = true
-            stageText = if (mode == "live") "正在连接直播源…" else "正在连接源…"
+            stageText = if (mode == "live") tr("正在连接直播源…") else tr("正在连接源…")
             val subtitle = if (mode == "live") {
                 channels.getOrNull(channelIndex)?.group.orEmpty()
             } else {
-                "第 ${epIndex + 1} 集 · ${lines.getOrNull(lineIndex)?.name.orEmpty()}"
+                tr("第 %s 集 · %s", epIndex + 1, lines.getOrNull(lineIndex)?.name.orEmpty())
             }
             val metadata = MediaMetadata.Builder()
-                .setTitle(title.ifBlank { "正在播放" })
+                .setTitle(title.ifBlank { tr("正在播放") })
                 .setSubtitle(subtitle.ifBlank { null })
                 .setArtworkUri(if (picUrl.isNotBlank()) android.net.Uri.parse(picUrl) else null)
                 .build()
@@ -1176,7 +1177,7 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
             PlaybackLog.log("load", "开始加载 ${PlaybackLog.hostOf(url)} headers=${headers.keys}")
         }.onFailure {
             loading = false
-            err = friendlyError(it, "播放失败")
+            err = friendlyError(it, tr("播放失败"))
         }
     }
 
@@ -1190,11 +1191,11 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                     if (epIndex + 1 < eps) {
                         if (countdown == null) { countdown = 5; outroArmed = true }
                     } else if (err == null) {
-                        err = "已经是最后一集"
+                        err = tr("已经是最后一集")
                     }
                 } else if (err == null) {
                     // 直播流结束不再自动循环换台，避免 800ms 一次无限切源
-                    err = "直播已结束，可以按「下一个频道」继续看"
+                    err = tr("直播已结束，可以按「下一个频道」继续看")
                 }
             } else if (
                 mode == "vod" && Store.autoSkipIntro && mark.skip && duration > 0 &&
@@ -1243,7 +1244,7 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                             PlaybackLog.log("watchdog", "直播起播连续超时，自动换台")
                             runCatching {
                                 android.widget.Toast.makeText(
-                                    ctx, "这个频道起播超时，已自动换台", android.widget.Toast.LENGTH_SHORT
+                                    ctx, tr("这个频道起播超时，已自动换台"), android.widget.Toast.LENGTH_SHORT
                                 ).show()
                             }
                             switchChannel(1)
@@ -1275,7 +1276,7 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                                     PlaybackLog.log("watchdog", "直播卡死重连无效，自动换台")
                                     runCatching {
                                         android.widget.Toast.makeText(
-                                            ctx, "这个频道卡住了，已自动换台", android.widget.Toast.LENGTH_SHORT
+                                            ctx, tr("这个频道卡住了，已自动换台"), android.widget.Toast.LENGTH_SHORT
                                         ).show()
                                     }
                                     switchChannel(1)
@@ -1303,7 +1304,7 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
         countdown = null
         val url = playUrl ?: return@LaunchedEffect
         if (mode != "vod" || !url.startsWith("http")) return@LaunchedEffect
-        subMsg = "正在找同名字幕…"
+        subMsg = tr("正在找同名字幕…")
         val ok = runCatching { autoFind() }.getOrDefault(false)
         if (!ok) subMsg = ""
     }
@@ -1453,7 +1454,7 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
             .pointerInput(mode, locked) {
                 detectTapGestures(
                     onTap = {
-                        if (locked) gestureHint = "已锁定 · 长按解锁" else controls = !controls
+                        if (locked) gestureHint = tr("已锁定 · 长按解锁") else controls = !controls
                     },
                     onDoubleTap = { offset ->
                         if (!locked && mode == "vod") seekBy(if (offset.x < size.width / 2) -10_000 else 10_000)
@@ -1461,7 +1462,7 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                     onLongPress = {
                         locked = !locked
                         controls = true
-                        gestureHint = if (locked) "触控已锁定 · 长按解锁" else "触控已解锁"
+                        gestureHint = if (locked) tr("触控已锁定 · 长按解锁") else tr("触控已解锁")
                     }
                 )
             }
@@ -1497,11 +1498,11 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                             if (change.position.x < size.width / 2) {
                                 val next = (if (bright < 0) 0.5f else bright) + ratio
                                 applyBrightness(next)
-                                gestureHint = "亮度 ${(bright * 100).toInt()}%"
+                                gestureHint = tr("亮度 %s%%", (bright * 100).toInt())
                             } else {
                                 volumeGesture = (volumeGesture + ratio).coerceIn(0f, 1f)
                                 player.volume = volumeGesture
-                                gestureHint = "音量 ${(volumeGesture * 100).toInt()}%"
+                                gestureHint = tr("音量 %s%%", (volumeGesture * 100).toInt())
                             }
                         }
                     }
@@ -1512,7 +1513,7 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                 detectTransformGestures { _, _, zoomChange, _ ->
                     if (zoomChange > 1f) {
                         zoom = (zoom * zoomChange).coerceIn(1f, 2.5f)
-                        gestureHint = "缩放 ${String.format(Locale.US, "%.1f", zoom)}x"
+                        gestureHint = tr("缩放 %sx", String.format(Locale.US, "%.1f", zoom))
                     }
                 }
             }
@@ -1617,7 +1618,7 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                     .background(Color(0xC4000000), RoundedCornerShape(20.dp))
                     .padding(horizontal = 14.dp, vertical = 7.dp)
             ) {
-                Text(gestureHint ?: "触控已锁定", color = TextMain, fontSize = 12.sp)
+                Text(gestureHint ?: tr("触控已锁定"), color = TextMain, fontSize = 12.sp)
             }
         }
 
@@ -1685,18 +1686,18 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                             .background(Color(0x66000000), RoundedCornerShape(10.dp))
                             .clickable { (ctx as? Activity)?.finish() },
                         contentAlignment = Alignment.Center
-                    ) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = TextMain) }
+                    ) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = tr("返回"), tint = TextMain) }
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text(
-                            title.ifBlank { "正在播放" },
+                            title.ifBlank { tr("正在播放") },
                             color = TextMain, fontSize = 16.sp, fontWeight = FontWeight.Medium,
                             maxLines = 1, overflow = TextOverflow.Ellipsis
                         )
                         val sub = if (mode == "live") {
                             channels.getOrNull(channelIndex)?.group.orEmpty()
                         } else {
-                            "第 ${epIndex + 1} 集 · ${lines.getOrNull(lineIndex)?.name.orEmpty()}"
+                            tr("第 %s 集 · %s", epIndex + 1, lines.getOrNull(lineIndex)?.name.orEmpty())
                         }
                         if (sub.isNotBlank()) Text(sub, color = TextSub, fontSize = 11.sp)
                     }
@@ -1714,7 +1715,7 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                     ) {
                         CircularProgressIndicator(color = Brand, strokeWidth = 3.dp, modifier = Modifier.size(34.dp))
                         Spacer(Modifier.height(8.dp))
-                        Text("本片线路不可用，正在其它站点找源…", color = TextSub, fontSize = 12.sp)
+                        Text(tr("本片线路不可用，正在其它站点找源…"), color = TextSub, fontSize = 12.sp)
                     }
                 } else if (loading && err == null) {
                     // 缓冲/初次起播时给一个明确的居中提示，别只在右上角转小圈
@@ -1724,7 +1725,7 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                     ) {
                         CircularProgressIndicator(color = Brand, strokeWidth = 3.dp, modifier = Modifier.size(34.dp))
                         Spacer(Modifier.height(8.dp))
-                        Text(stageText.ifBlank { "缓冲中…" }, color = TextSub, fontSize = 12.sp)
+                        Text(stageText.ifBlank { tr("缓冲中…") }, color = TextSub, fontSize = 12.sp)
                     }
                 } else {
                     Box(
@@ -1769,13 +1770,13 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         ControlChip(
-                            if (cues.isEmpty()) "字幕" else "字幕 ✓",
+                            if (cues.isEmpty()) tr("字幕") else tr("字幕 ✓"),
                             modifier = Modifier.focusRequester(firstChipFocus)
                         ) {
                             subPanel = true
                             controls = true
                         }
-                        ControlChip("更多") {
+                        ControlChip(tr("更多")) {
                             morePanel = true
                             controls = true
                         }
@@ -1791,7 +1792,7 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                         }
                         // 一键切换到 mpv 软解内核：带当前进度与已解析地址，不再重新请求详情
                         if (Store.mpvAvailable) {
-                            ControlChip("mpv 内核") { switchToMpv("手动切内核") }
+                            ControlChip(tr("mpv 内核")) { switchToMpv("手动切内核") }
                         }
                     }
                     Row(
@@ -1800,13 +1801,13 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         if (mode == "live") {
-                            ControlChip("上一个") { switchChannel(-1) }
-                            ControlChip("下一个") { switchChannel(1) }
+                            ControlChip(tr("上一个")) { switchChannel(-1) }
+                            ControlChip(tr("下一个")) { switchChannel(1) }
                         } else {
-                            ControlChip("上一集") { prevEpisode() }
-                            ControlChip("下一集") { nextEpisode() }
+                            ControlChip(tr("上一集")) { prevEpisode() }
+                            ControlChip(tr("下一集")) { nextEpisode() }
                             if (lines.size > 1) {
-                                ControlChip("换线路") {
+                                ControlChip(tr("换线路")) {
                                     val at = currentSeekPosition()
                                     val next = lines.indices
                                         .filter { it != lineIndex && it !in failedLines && lines[it].episodes.isNotEmpty() }
@@ -1820,7 +1821,7 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                             }
                         }
                         Spacer(Modifier.weight(1f))
-                        ControlChip("退出") { (ctx as? Activity)?.finish() }
+                        ControlChip(tr("退出")) { (ctx as? Activity)?.finish() }
                     }
                 }
             }
@@ -1835,21 +1836,21 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                     .padding(horizontal = 12.dp, vertical = 9.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("${c}s 后播下一集", color = TextMain, fontSize = 12.sp)
+                    Text(tr("%ss 后播下一集", c), color = TextMain, fontSize = 12.sp)
                     Spacer(Modifier.width(8.dp))
                     Box(
                         Modifier
                             .background(Accent.copy(alpha = 0.2f), RoundedCornerShape(7.dp))
                             .clickable { countdown = null; nextEpisode() }
                             .padding(horizontal = 9.dp, vertical = 5.dp)
-                    ) { Text("立即", color = Accent, fontSize = 11.sp) }
+                    ) { Text(tr("立即"), color = Accent, fontSize = 11.sp) }
                     Spacer(Modifier.width(6.dp))
                     Box(
                         Modifier
                             .background(Color(0x33FFFFFF), RoundedCornerShape(7.dp))
                             .clickable { countdown = null }
                             .padding(horizontal = 9.dp, vertical = 5.dp)
-                    ) { Text("取消", color = TextSub, fontSize = 11.sp) }
+                    ) { Text(tr("取消"), color = TextSub, fontSize = 11.sp) }
                 }
             }
         }
@@ -1869,17 +1870,17 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                         .padding(18.dp)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("播放设置", color = TextMain, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                        Text(tr("播放设置"), color = TextMain, fontSize = 17.sp, fontWeight = FontWeight.Bold)
                         Spacer(Modifier.weight(1f))
-                        Text("关闭", color = TextSub, fontSize = 12.sp, modifier = Modifier.clickable { morePanel = false })
+                        Text(tr("关闭"), color = TextSub, fontSize = 12.sp, modifier = Modifier.clickable { morePanel = false })
                     }
 
-                    Text("音轨", color = TextSub, fontSize = 11.sp, modifier = Modifier.padding(top = 12.dp))
+                    Text(tr("音轨"), color = TextSub, fontSize = 11.sp, modifier = Modifier.padding(top = 12.dp))
                     Row(
                         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 6.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        ControlChip(if (audioPick < 0) "自动 ✓" else "自动", modifier = Modifier.focusRequester(morePanelFocus)) {
+                        ControlChip(if (audioPick < 0) tr("自动 ✓") else tr("自动"), modifier = Modifier.focusRequester(morePanelFocus)) {
                             audioPick = -1
                             if (mode == "vod") Store.setAudioPref(vodKey, -1)
                             applyAudio()
@@ -1892,18 +1893,18 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                                 applyAudio()
                             }
                         }
-                        if (audioTracks.isEmpty()) Text("当前没有可选音轨", color = TextSub, fontSize = 11.sp)
+                        if (audioTracks.isEmpty()) Text(tr("当前没有可选音轨"), color = TextSub, fontSize = 11.sp)
                     }
 
                     if (mode == "vod") {
-                    Text("片头片尾", color = TextSub, fontSize = 11.sp, modifier = Modifier.padding(top = 14.dp))
+                    Text(tr("片头片尾"), color = TextSub, fontSize = 11.sp, modifier = Modifier.padding(top = 14.dp))
                     Row(
                         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 6.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         ControlChip(
-                            if (mark.introEndMs > 0) "片头 ${formatDuration(mark.introEndMs)}" else "记片头结束"
+                            if (mark.introEndMs > 0) tr("片头 %s", formatDuration(mark.introEndMs)) else tr("记片头结束")
                         ) {
                             if (position >= 1000) {
                                 mark = mark.copy(introEndMs = position)
@@ -1912,7 +1913,7 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                         }
                         ControlChip(
                             if (mark.outroRatio > 0f || mark.outroMs > 0)
-                                "片尾 ${formatDuration(outroMsOf(mark, duration))}" else "记片尾开始"
+                                tr("片尾 %s", formatDuration(outroMsOf(mark, duration))) else tr("记片尾开始")
                         ) {
                             if (duration > 0 && position < duration) {
                                 val left = duration - position
@@ -1923,17 +1924,17 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                                 Store.setMark(vodKey, mark)
                             }
                         }
-                        ControlChip(if (mark.skip) "自动跳过 ✓" else "自动跳过") {
+                        ControlChip(if (mark.skip) tr("自动跳过 ✓") else tr("自动跳过")) {
                             mark = mark.copy(skip = !mark.skip)
                             Store.setMark(vodKey, mark)
                         }
-                        ControlChip("清除") {
+                        ControlChip(tr("清除")) {
                             mark = Store.PlayMark()
                             Store.clearMark(vodKey)
                         }
                     }
                     Text(
-                        "记在当前播放位置；只对这部片生效。片尾按「距结尾的比例」记，换集时长不同也不会提前跳。",
+                        tr("记在当前播放位置；只对这部片生效。片尾按「距结尾的比例」记，换集时长不同也不会提前跳。"),
                         color = TextSub, fontSize = 10.sp, lineHeight = 15.sp,
                         modifier = Modifier.padding(top = 6.dp)
                     )
@@ -1944,12 +1945,12 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("画面", color = TextSub, fontSize = 11.sp)
+                        Text(tr("画面"), color = TextSub, fontSize = 11.sp)
                         ControlChip(ASPECT_LABELS[aspect]) {
                             aspect = (aspect + 1) % ASPECT_LABELS.size
                             Store.aspect = aspect
                         }
-                        Text("长按左右 = 2x，短按 = ±10 秒", color = TextSub, fontSize = 10.sp)
+                        Text(tr("长按左右 = 2x，短按 = ±10 秒"), color = TextSub, fontSize = 10.sp)
                     }
                     // 画中画：改为显式入口，用户想边看边做别的事时点这里，不再由返回键强制触发
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !ctx.isTvUi()) {
@@ -1958,11 +1959,11 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            ControlChip("画中画小窗") {
+                            ControlChip(tr("画中画小窗")) {
                                 morePanel = false
                                 enterPip()
                             }
-                            Text("边看边用其他应用（手机端）", color = TextSub, fontSize = 10.sp)
+                            Text(tr("边看边用其他应用（手机端）"), color = TextSub, fontSize = 10.sp)
                         }
                     }
                 }
@@ -1982,12 +1983,12 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                         .padding(20.dp)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("字幕", color = TextMain, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                        Text(tr("字幕"), color = TextMain, fontSize = 17.sp, fontWeight = FontWeight.Bold)
                         Spacer(Modifier.weight(1f))
-                        Text("关闭", color = TextSub, fontSize = 12.sp, modifier = Modifier.clickable { subPanel = false })
+                        Text(tr("关闭"), color = TextSub, fontSize = 12.sp, modifier = Modifier.clickable { subPanel = false })
                     }
                     Text(
-                        "外挂 srt / ass / vtt 地址，也可以自动找同名文件",
+                        tr("外挂 srt / ass / vtt 地址，也可以自动找同名文件"),
                         color = TextSub, fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp)
                     )
                     BasicTextField(
@@ -2007,29 +2008,29 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                         Modifier.fillMaxWidth().padding(top = 12.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        ControlChip("加载", modifier = Modifier.focusRequester(subPanelFocus)) {
+                        ControlChip(tr("加载"), modifier = Modifier.focusRequester(subPanelFocus)) {
                             val u = subInput.trim()
                             if (u.isBlank() || !u.startsWith("http")) {
-                                subMsg = "先填一个 http(s) 字幕地址"
+                                subMsg = tr("先填一个 http(s) 字幕地址")
                             } else {
-                                subMsg = "加载中…"
+                                subMsg = tr("加载中…")
                                 scope.launch(Dispatchers.Main) {
                                     val ok = runCatching { loadSub(u) }.getOrDefault(false)
-                                    if (!ok) subMsg = "没加载到，检查链接或格式"
+                                    if (!ok) subMsg = tr("没加载到，检查链接或格式")
                                 }
                             }
                         }
-                        ControlChip("自动查找") {
-                            subMsg = "查找中…"
+                        ControlChip(tr("自动查找")) {
+                            subMsg = tr("查找中…")
                             scope.launch(Dispatchers.Main) {
                                 val ok = runCatching { autoFind() }.getOrDefault(false)
-                                if (!ok) subMsg = "没找到同名 srt / ass / vtt"
+                                if (!ok) subMsg = tr("没找到同名 srt / ass / vtt")
                             }
                         }
-                        ControlChip("关闭字幕") {
+                        ControlChip(tr("关闭字幕")) {
                             cues = emptyList()
                             subText = ""
-                            subMsg = "已关闭"
+                            subMsg = tr("已关闭")
                         }
                     }
                     Row(
@@ -2037,7 +2038,7 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("字号", color = TextSub, fontSize = 11.sp)
+                        Text(tr("字号"), color = TextSub, fontSize = 11.sp)
                         ControlChip("−") {
                             subSize = (subSize - 2).coerceIn(12, 44)
                             Store.subSize = subSize
@@ -2053,7 +2054,7 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("延迟", color = TextSub, fontSize = 11.sp)
+                        Text(tr("延迟"), color = TextSub, fontSize = 11.sp)
                         ControlChip("−1s") {
                             subDelay = (subDelay - 1000).coerceIn(-60_000L, 60_000L)
                             Store.subDelayMs = subDelay
@@ -2095,7 +2096,7 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                                     retrySameSource("用户点重试")
                                 }
                                 .padding(horizontal = 14.dp, vertical = 8.dp)
-                        ) { Text("重试", color = Accent, fontSize = 12.sp) }
+                        ) { Text(tr("重试"), color = Accent, fontSize = 12.sp) }
                         // 直播出错时，「下一个频道」比「返回换线路」有用得多：
                         // 文案里说的按钮必须真的存在，否则用户只能退出播放器
                         if (mode == "live" && channels.size > 1) {
@@ -2109,14 +2110,14 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                                         switchChannel(1)
                                     }
                                     .padding(horizontal = 14.dp, vertical = 8.dp)
-                            ) { Text("下一个频道", color = TextMain, fontSize = 12.sp) }
+                            ) { Text(tr("下一个频道"), color = TextMain, fontSize = 12.sp) }
                         } else {
                             Box(
                                 Modifier
                                     .background(Color(0x33FFFFFF), RoundedCornerShape(8.dp))
                                     .clickable { (ctx as? Activity)?.finish() }
                                     .padding(horizontal = 14.dp, vertical = 8.dp)
-                            ) { Text("返回换线路", color = TextMain, fontSize = 12.sp) }
+                            ) { Text(tr("返回换线路"), color = TextMain, fontSize = 12.sp) }
                         }
                     }
                 }

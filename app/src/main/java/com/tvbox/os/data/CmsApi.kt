@@ -3,6 +3,7 @@ package com.tvbox.os.data
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import com.tvbox.os.util.tr
 
 /**
  * 通用 CMS 采集接口（苹果CMS / 海洋CMS 等）网络层。
@@ -99,14 +100,14 @@ object CmsApi {
                     }
                     if (!gotText) {
                         runCatching { Store.bumpSiteFailure(site.key) }
-                        throw CmsSiteException("站点没有响应，可能已失效")
+                        throw CmsSiteException(tr("站点没有响应，可能已失效"))
                     }
                     fallback ?: PageResult(emptyList(), page, 1, 0)
                 }.getOrElse { throw it }
             }
             if (outcome == null) {
                 runCatching { Store.bumpSiteFailure(site.key) }
-                throw CmsSiteException("请求超时，站点可能已失效")
+                throw CmsSiteException(tr("请求超时，站点可能已失效"))
             }
             outcome
         }
@@ -135,7 +136,7 @@ object CmsApi {
                             if (best == null) best = parsed
                         }
                     }
-                    if (!gotText) throw CmsSiteException("站点没有响应，可能已失效")
+                    if (!gotText) throw CmsSiteException(tr("站点没有响应，可能已失效"))
                     best
                 }.getOrElse {
                     runCatching { Store.bumpSiteFailure(site.key) }
@@ -161,12 +162,12 @@ object CmsApi {
                     else CmsParser.xmlSearch(text, site)
                     if (items.isNotEmpty()) return@withTimeoutOrNull items
                 }
-                if (!gotText) throw CmsSiteException("站点没有响应，可能已失效")
+                if (!gotText) throw CmsSiteException(tr("站点没有响应，可能已失效"))
                 emptyList<Vod>()
             }
             if (outcome == null) {
                 runCatching { Store.bumpSiteFailure(site.key) }
-                throw CmsSiteException("请求超时，站点可能已失效")
+                throw CmsSiteException(tr("请求超时，站点可能已失效"))
             }
             outcome
         }

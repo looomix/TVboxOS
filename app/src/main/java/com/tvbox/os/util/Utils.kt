@@ -49,20 +49,20 @@ fun deviceName(): String = "${Build.MANUFACTURER} ${Build.MODEL}"
  * 「Failed to connect to /127.0.0.1:8899」这种原文，既看不懂也定位不了。
  * 这里只做常见几类的归类，其余保持原样但补一句可操作的建议。
  */
-fun friendlyError(t: Throwable?, fallback: String = "加载失败"): String {
+fun friendlyError(t: Throwable?, fallback: String = tr("加载失败")): String {
     val raw = t?.message?.trim().orEmpty()
     val cls = t?.javaClass?.simpleName.orEmpty()
     return when {
         t == null -> fallback
         raw.contains("Failed to connect", true) ||
-            raw.contains("Connection refused", true) -> "连不上这个地址，检查网络或地址是否还能访问"
+            raw.contains("Connection refused", true) -> tr("连不上这个地址，检查网络或地址是否还能访问")
         raw.contains("Unable to resolve host", true) ||
-            raw.contains("UnknownHost", true) -> "域名解析不了，可能是网络受限或地址写错了"
-        raw.contains("timed out", true) || raw.contains("timeout", true) -> "请求超时，网络慢或服务器没响应"
-        raw.contains("SSL", true) || raw.contains("certificate", true) -> "证书校验失败，换个地址或稍后再试"
-        raw.contains("404", true) -> "地址不存在（404），检查链接是否完整"
-        raw.contains("403", true) -> "被服务器拒绝了（403），可能需要换线路"
-        raw.contains("5", true) && cls.contains("Http") -> "服务器出错，稍后再试"
+            raw.contains("UnknownHost", true) -> tr("域名解析不了，可能是网络受限或地址写错了")
+        raw.contains("timed out", true) || raw.contains("timeout", true) -> tr("请求超时，网络慢或服务器没响应")
+        raw.contains("SSL", true) || raw.contains("certificate", true) -> tr("证书校验失败，换个地址或稍后再试")
+        raw.contains("404", true) -> tr("地址不存在（404），检查链接是否完整")
+        raw.contains("403", true) -> tr("被服务器拒绝了（403），可能需要换线路")
+        raw.contains("5", true) && cls.contains("Http") -> tr("服务器出错，稍后再试")
         raw.isNotBlank() && raw.any { it.code in 0x4e00..0x9fff } -> raw   // 已经是中文就别包一层
         raw.isNotBlank() -> "$fallback（$raw）"
         else -> fallback

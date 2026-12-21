@@ -8,6 +8,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
@@ -20,12 +21,15 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -63,6 +67,7 @@ import com.tvbox.os.ui.theme.Surface2
 import com.tvbox.os.ui.theme.TextMain
 import com.tvbox.os.ui.theme.TextSub
 import com.tvbox.os.util.Perf
+import com.tvbox.os.util.tr
 
 /** 统一焦点表现：缩放 + 描边 + 提亮 */
 @Composable
@@ -238,7 +243,7 @@ fun SectionHeader(title: String, subtitle: String = "", action: String? = null, 
 }
 
 @Composable
-fun LoadingBox(text: String = "加载中…") {
+fun LoadingBox(text: String = tr("加载中…")) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             CircularProgressIndicator(color = Brand, strokeWidth = 2.5.dp, modifier = Modifier.size(26.dp))
@@ -278,7 +283,7 @@ fun TopBar(title: String, onBack: (() -> Unit)? = null, right: @Composable () ->
     ) {
         if (onBack != null) {
             IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = TextMain)
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = tr("返回"), tint = TextMain)
             }
         } else {
             Spacer(Modifier.width(12.dp))
@@ -367,5 +372,129 @@ fun PageTitle(title: String, subtitle: String = "", trailing: @Composable () -> 
             }
         }
         trailing()
+    }
+}
+
+/**
+ * 设置页用的「下拉选择」行：平时只占一行（左侧标签 + 右侧当前值 ▾），
+ * 点开后在原地展开选项列表，选中即收起。相比横排一堆 Pill 更省空间，遥控器方向键也能直接操作。
+ *
+ * @param selectedKey 当前选中项的 key
+ * @param options key 到显示文案的映射（显示文案由调用方按当前语言生成）
+ */
+@Composable
+fun SelectRow(
+    label: String,
+    selectedKey: String,
+    options: List<Pair<String, String>>,
+    onSelect: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true
+) {
+    var open by remember { mutableStateOf(false) }
+    var focused by remember { mutableStateOf(false) }
+    val current = options.firstOrNull { it.first == selectedKey }?.second ?: selectedKey
+    val shape = RoundedCornerShape(9.dp)
+    Column(modifier.fillMaxWidth().padding(vertical = 5.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(label, color = TextMain, fontSize = 12.sp, modifier = Modifier.weight(1f))
+            Spacer(Modifier.width(10.dp))
+            Row(
+                Modifier
+                    .widthIn(min = 92.dp, max = 210.dp)
+                    .onFocusChanged { focused = it.isFocused }
+                    .clip(shape)
+                    .background(if (open) Brand.copy(alpha = 0.18f) else Surface1, shape)
+                    .border(
+                        if (open || focused) 1.5.dp else 1.dp,
+                        if (open || focused) Brand else Line,
+                        shape
+                    )
+                    .clickable(enabled = enabled) { open = !open }
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    current,
+                    color = if (enabled) if (open) Brand else TextMain else TextSub,
+                    fontSize = 12.sp,
+                    fontWeight = if (open) FontWeight.Medium else FontWeight.Normal,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(if (open) "▴" else "▾", color = if (open || focused) Brand else TextSub, fontSize = 11.sp)
+            }
+        }
+        if (open) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(top = 6.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Surface1)
+                    .border(1.dp, Line, RoundedCornerShape(10.dp))
+                    .padding(vertical = 2.dp)
+            ) {
+                options.forEach { (key, text) ->
+                    val sel = key == selectedKey
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                open = false
+                                if (!sel) onSelect(key)
+                            }
+                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text,
+                            color = if (sel) Brand else TextMain,
+                            fontSize = 12.sp,
+                            fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (sel) Text("✓", color = Brand, fontSize = 12.sp)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** 设置页用的开关行：整行可点，右侧为紧凑开关 */
+@Composable
+fun ToggleRow(
+    label: String,
+    checked: Boolean,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    onChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier
+            .fillMaxWidth()
+            .clickable(enabled = enabled) { onChange(!checked) }
+            .padding(vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(label, color = if (enabled) TextMain else TextSub, fontSize = 12.sp, modifier = Modifier.weight(1f))
+        Spacer(Modifier.width(10.dp))
+        Switch(
+            checked = checked,
+            onCheckedChange = { if (enabled) onChange(it) },
+            enabled = enabled,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = Color.White,
+                checkedTrackColor = Brand,
+                checkedBorderColor = Brand,
+                uncheckedThumbColor = TextSub,
+                uncheckedTrackColor = Surface2,
+                uncheckedBorderColor = Line
+            )
+        )
     }
 }

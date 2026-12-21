@@ -7,6 +7,7 @@ import coil.imageLoader
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import com.tvbox.os.util.tr
 
 /**
  * 轻量持久化：设置走 SharedPreferences，列表类数据走 files/data 下的 JSON 文件。
@@ -179,10 +180,20 @@ object Store {
         get() = sp.getInt("player_kernel", 0)
         set(v) = sp.edit().putInt("player_kernel", v.coerceIn(0, 1)).apply()
 
-    // ---------- 多语言：0 跟随系统 / 1 简体中文 / 2 English / 3 العربية（RTL） ----------
-    var language: Int
-        get() = sp.getInt("language", 0)
-        set(v) = sp.edit().putInt("language", v.coerceIn(0, 3)).apply()
+    // ---------- 多语言：system 跟随系统 / en / zh-Hans / zh-Hant / fr / de / es / pt / ja / ko / ru / hi ----------
+    // 旧版本把语言存成 Int（0 系统 / 1 简中 / 2 英文 / 3 阿拉伯语），读取时自动迁移
+    var language: String
+        get() {
+            val raw = sp.all["language"] ?: return "system"
+            if (raw is String) return raw.ifBlank { "system" }
+            return when ((raw as? Number)?.toInt()) {
+                1 -> "zh-Hans"
+                2 -> "en"
+                3 -> "en"
+                else -> "system"
+            }
+        }
+        set(v) = sp.edit().putString("language", v).apply()
 
     // ---------- mpv 图形字幕：自动加载内封 PGS / VobSub / DVD 字幕 ----------
     var graphicSubs: Boolean
@@ -607,7 +618,7 @@ object Store {
     // ---------- 导出历史 ----------
     /** CSV，Excel 可直接打开；字段里带逗号/引号会转义 */
     fun historyCsv(): String {
-        val head = "名称,站点,集数,进度秒,总时长秒,最后观看\n"
+        val head = tr("名称,站点,集数,进度秒,总时长秒,最后观看\n")
         return head + history().joinToString("\n") { h ->
             listOf(
                 h.name, h.siteKey, (h.epIndex + 1).toString(),
@@ -620,7 +631,7 @@ object Store {
 
     /** Markdown 表格，适合贴到笔记或 issue 里 */
     fun historyMarkdown(): String {
-        val head = "| 名称 | 站点 | 集数 | 进度 |\n| --- | --- | --- | --- |\n"
+        val head = tr("| 名称 | 站点 | 集数 | 进度 |\n| --- | --- | --- | --- |\n")
         return head + history().joinToString("\n") { h ->
             "| ${h.name.replace("|", "\\|")} | ${h.siteKey} | ${h.epIndex + 1} | " +
                 "${h.position / 1000}s / ${h.duration / 1000}s |"
@@ -696,8 +707,8 @@ object Store {
     /** 从备份 JSON 恢复，返回恢复条数，格式不对时抛异常 */
     fun importBackup(text: String): Int {
         val root = JSONObject(text)
-        require(root.optInt("version", 0) in 1..2 && root.has("fav")) { "不是 TVbox OS 的备份文件" }
-        if (!ready) throw IllegalStateException("存储还没准备好")
+        require(root.optInt("version", 0) in 1..2 && root.has("fav")) { tr("不是 TVbox OS 的备份文件") }
+        if (!ready) throw IllegalStateException(tr("存储还没准备好"))
         var n = 0
 
         val favArr = root.optJSONArray("fav") ?: JSONArray()
@@ -769,7 +780,15 @@ object Store {
             bool("incognito", { incognito = it }); int("epgOffsetMin", { epgOffsetMin = it })
             bool("epgAutoRefresh", { epgAutoRefresh = it }); bool("homeHistory", { homeHistory = it })
             bool("homeSites", { homeSites = it }); int("playerKernel", { playerKernel = it })
-            int("language", { language = it }); bool("graphicSubs", { graphicSubs = it })
+            if (s.has("language")) {
+                val rawLang = s.opt("language")
+                language = when (rawLang) {
+                    is String -> rawLang.ifBlank { "system" }
+                    is Number -> when (rawLang.toInt()) { 1 -> "zh-Hans"; 2 -> "en"; else -> "system" }
+                    else -> "system"
+                }
+            }
+            bool("graphicSubs", { graphicSubs = it })
             int("multiViewMax", { multiViewMax = it }); bool("tmdbEnabled", { tmdbEnabled = it })
             str("tmdbBearerOverride", { tmdbBearerOverride = it })
             bool("autoSkipIntro", { autoSkipIntro = it }); bool("backgroundAudio", { backgroundAudio = it })

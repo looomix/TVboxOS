@@ -60,6 +60,7 @@ import com.tvbox.os.ui.theme.TextMain
 import com.tvbox.os.ui.theme.TextSub
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import com.tvbox.os.util.tr
 
 @Composable
 fun MineScreen(
@@ -94,13 +95,13 @@ fun MineScreen(
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         PageTitle(
-            "我的",
-            "${favorites.size} 部收藏 · ${history.size} 条记录" +
-                if (favorites.isNotEmpty()) " · 长按海报可取消收藏" else ""
+            tr("我的"),
+            tr("%s 部收藏 · %s 条记录", favorites.size, history.size) +
+                if (favorites.isNotEmpty()) tr(" · 长按海报可取消收藏") else ""
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButtonSmall("下载", onOpenDownloads)
-                TextButtonSmall("设置", onOpenSettings)
+                TextButtonSmall(tr("下载"), onOpenDownloads)
+                TextButtonSmall(tr("设置"), onOpenSettings)
             }
         }
 
@@ -108,9 +109,9 @@ fun MineScreen(
             Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Pill("收藏 ${favorites.size}", tab == 0) { tab = 0 }
-            Pill("历史 ${history.size}", tab == 1) { tab = 1 }
-            Pill("追更日历", tab == 2) { tab = 2 }
+            Pill(tr("收藏 %s", favorites.size), tab == 0) { tab = 0 }
+            Pill(tr("历史 %s", history.size), tab == 1) { tab = 1 }
+            Pill(tr("追更日历"), tab == 2) { tab = 2 }
         }
 
         if (tab == 0 && favorites.isNotEmpty()) {
@@ -119,7 +120,7 @@ fun MineScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 items(listOf("全部", "在追", "看完", "弃剧")) { g ->
-                    Pill(g, favFilter == g) { favFilter = g }
+                    Pill(tr(g), favFilter == g) { favFilter = g }
                 }
             }
         }
@@ -133,9 +134,9 @@ fun MineScreen(
             when {
                 tab == 0 && shownFavs.isEmpty() ->
                     EmptyBox(
-                        if (favorites.isEmpty()) "还没有收藏" else "这个分组是空的",
-                        if (favorites.isEmpty()) "在详情页点一下「☆ 收藏」就会出现在这里"
-                        else "在详情页选「追剧分组」，或者切回全部"
+                        if (favorites.isEmpty()) tr("还没有收藏") else tr("这个分组是空的"),
+                        if (favorites.isEmpty()) tr("在详情页点一下「☆ 收藏」就会出现在这里")
+                        else tr("在详情页选「追剧分组」，或者切回全部")
                     )
                 tab == 0 -> LazyVerticalGrid(
                     columns = GridCells.Fixed(if (tv) 6 else 3),
@@ -152,7 +153,7 @@ fun MineScreen(
                             onLongClick = {
                                 val stillFav = Store.toggleFavorite(vod)
                                 Toast.makeText(
-                                    ctx, if (stillFav) "已收藏" else "已取消收藏：${vod.name}",
+                                    ctx, if (stillFav) tr("已收藏") else tr("已取消收藏：%s", vod.name),
                                     Toast.LENGTH_SHORT
                                 ).show()
                                 refresh += 1
@@ -172,11 +173,11 @@ fun MineScreen(
                     }
                     if (follow.isEmpty()) {
                         EmptyBox(
-                            "还没有设置追更",
-                            "在收藏影片的详情页点「更新日」，选好每周几更新，就会显示在这里按星期排列。"
+                            tr("还没有设置追更"),
+                            tr("在收藏影片的详情页点「更新日」，选好每周几更新，就会显示在这里按星期排列。")
                         )
                     } else {
-                        val weekNames = listOf("", "周一", "周二", "周三", "周四", "周五", "周六", "周日")
+                        val weekNames = listOf("", tr("周一"), tr("周二"), tr("周三"), tr("周四"), tr("周五"), tr("周六"), tr("周日"))
                         val todayIdx = java.util.Calendar.getInstance().get(java.util.Calendar.DAY_OF_WEEK)
                             .let { if (it == java.util.Calendar.SUNDAY) 7 else it - 1 }
                         LazyColumn(
@@ -205,7 +206,7 @@ fun MineScreen(
                                     Text(vod.name, color = TextMain, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     if (day == todayIdx) {
                                         Spacer(Modifier.width(8.dp))
-                                        Text("今天", color = Brand, fontSize = 10.sp)
+                                        Text(tr("今天"), color = Brand, fontSize = 10.sp)
                                     }
                                 }
                             }
@@ -213,7 +214,7 @@ fun MineScreen(
                     }
                 }
                 history.isEmpty() ->
-                    EmptyBox("还没有播放记录", "看过的影片会自动记在这里，下次接着看")
+                    EmptyBox(tr("还没有播放记录"), tr("看过的影片会自动记在这里，下次接着看"))
                 else -> LazyColumn(
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -244,7 +245,7 @@ fun MineScreen(
                                     maxLines = 1, overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    "第 ${h.epIndex + 1} 集 · 看到 ${com.tvbox.os.util.formatDuration(h.position)}",
+                                    tr("第 %s 集 · 看到 %s", h.epIndex + 1, com.tvbox.os.util.formatDuration(h.position)),
                                     color = TextSub, fontSize = 10.sp
                                 )
                             }
@@ -255,7 +256,7 @@ fun MineScreen(
                                     .background(Surface2)
                                     .clickable {
                                         Store.removeHistory(h.siteKey, h.vodId)
-                                        Toast.makeText(ctx, "已删除这条记录", Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(ctx, tr("已删除这条记录"), Toast.LENGTH_SHORT).show()
                                         refresh += 1
                                     },
                                 contentAlignment = Alignment.Center
@@ -264,7 +265,7 @@ fun MineScreen(
                     }
                     item {
                         Row(Modifier.padding(top = 6.dp)) {
-                            TextButtonSmall("清空播放记录") {
+                            TextButtonSmall(tr("清空播放记录")) {
                                 Store.clearHistory()
                                 refresh += 1
                             }

@@ -71,6 +71,7 @@ import com.tvbox.os.ui.theme.TextSub
 import com.tvbox.os.ui.theme.TVBoxTheme
 import com.tvbox.os.util.isTvUi
 import kotlinx.coroutines.delay
+import com.tvbox.os.util.tr
 
 sealed interface Dest {
     data class Browse(val siteKey: String) : Dest
@@ -132,7 +133,7 @@ fun AppRoot() {
             showPrivacy = false
         })
         config != null -> MainShell(ctx, tv, config)
-        booting -> Box(Modifier.fillMaxSize().background(Bg)) { LoadingBox("正在加载接口…") }
+        booting -> Box(Modifier.fillMaxSize().background(Bg)) { LoadingBox(tr("正在加载接口…")) }
         else -> OnboardingScreen(tv = tv)
     }
 }
@@ -145,15 +146,15 @@ private fun PrivacyNotice(onAccept: () -> Unit) {
             horizontalAlignment = Alignment.Start
         ) {
             androidx.compose.material3.Text(
-                "隐私与使用说明", color = TextMain, fontSize = 22.sp, fontWeight = FontWeight.Bold
+                tr("隐私与使用说明"), color = TextMain, fontSize = 22.sp, fontWeight = FontWeight.Bold
             )
             Spacer(Modifier.height(16.dp))
             androidx.compose.material3.Text(
-                "· 本应用只提供播放能力，不内置任何影视内容与直播源。\n" +
-                    "· 观看历史、收藏、设置仅保存在本机，不会上传。\n" +
-                    "· 请在设置中填入你有权访问的接口地址。\n" +
-                    "· 局域网配置页仅在本地WiFi开启，会话5分钟后失效。\n" +
-                    "· 使用第三方源产生的内容与版权责任由源提供方与使用方承担。",
+                tr("· 本应用只提供播放能力，不内置任何影视内容与直播源。\n") +
+                    tr("· 观看历史、收藏、设置仅保存在本机，不会上传。\n") +
+                    tr("· 请在设置中填入你有权访问的接口地址。\n") +
+                    tr("· 局域网配置页仅在本地WiFi开启，会话5分钟后失效。\n") +
+                    tr("· 使用第三方源产生的内容与版权责任由源提供方与使用方承担。"),
                 color = TextSub, fontSize = 13.sp, lineHeight = 22.sp
             )
             Spacer(Modifier.height(24.dp))
@@ -165,7 +166,7 @@ private fun PrivacyNotice(onAccept: () -> Unit) {
                 contentAlignment = Alignment.Center
             ) {
                 androidx.compose.material3.Text(
-                    "我已了解并继续",
+                    tr("我已了解并继续"),
                     color = androidx.compose.ui.graphics.Color.White,
                     fontSize = 14.sp
                 )
@@ -306,12 +307,12 @@ private fun NavRail(selected: Int, onSelect: (Int) -> Unit, onSettings: () -> Un
                 Text("v" + BuildConfig.VERSION_NAME.removeSuffix("-tv"), color = TextSub, fontSize = 10.sp)
             }
         }
-        RailItem("⌂", com.tvbox.os.util.L10n.t("home"), selected == 0) { onSelect(0) }
-        RailItem("◉", com.tvbox.os.util.L10n.t("live"), selected == 1) { onSelect(1) }
-        RailItem("◔", com.tvbox.os.util.L10n.t("mine"), selected == 2) { onSelect(2) }
+        RailItem("⌂", tr("首页"), selected == 0) { onSelect(0) }
+        RailItem("◉", tr("直播"), selected == 1) { onSelect(1) }
+        RailItem("◔", tr("我的"), selected == 2) { onSelect(2) }
         Box(Modifier.padding(horizontal = 22.dp, vertical = 14.dp).fillMaxWidth().height(1.dp).background(Line))
-        RailItem("⌕", com.tvbox.os.util.L10n.t("search"), false) { onSearch() }
-        RailItem("⚙", com.tvbox.os.util.L10n.t("settings"), false) { onSettings() }
+        RailItem("⌕", tr("搜索"), false) { onSearch() }
+        RailItem("⚙", tr("设置"), false) { onSettings() }
     }
 }
 
@@ -360,9 +361,9 @@ private fun BottomBar(selected: Int, onSelect: (Int) -> Unit) {
             .height(60.dp)
     ) {
         listOf(
-            Triple("⌂", com.tvbox.os.util.L10n.t("home"), 0),
-            Triple("◉", com.tvbox.os.util.L10n.t("live"), 1),
-            Triple("◔", com.tvbox.os.util.L10n.t("mine"), 2)
+            Triple("⌂", tr("首页"), 0),
+            Triple("◉", tr("直播"), 1),
+            Triple("◔", tr("我的"), 2)
         ).forEach { (glyph, label, index) ->
             Box(
                 Modifier

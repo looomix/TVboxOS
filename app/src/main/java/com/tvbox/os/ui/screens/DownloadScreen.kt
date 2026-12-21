@@ -47,6 +47,7 @@ import com.tvbox.os.ui.theme.TextMain
 import com.tvbox.os.ui.theme.TextSub
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import com.tvbox.os.util.tr
 
 /** 离线下载列表（#13）：进度、暂停/续传/重试/删除、存储占用、本地播放 */
 @Composable
@@ -62,14 +63,14 @@ fun DownloadScreen(onPlayLocal: (path: String, title: String) -> Unit, onBack: (
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         PageTitle(
-            title = com.tvbox.os.util.L10n.t("downloads"),
-            subtitle = "已缓存 ${"%.1f".format(usedMb)} MB · 最多 2 个同时下载",
+            title = tr("离线下载"),
+            subtitle = tr("已缓存 %s MB · 最多 2 个同时下载", "%.1f".format(usedMb)),
             trailing = {
-                if (onBack != null) TextButtonSmall(com.tvbox.os.util.L10n.t("back"), onBack)
+                if (onBack != null) TextButtonSmall(tr("返回"), onBack)
             }
         )
         if (tasks.isEmpty()) {
-            EmptyBox(com.tvbox.os.util.L10n.t("no_downloads"), com.tvbox.os.util.L10n.t("download_hint"))
+            EmptyBox(tr("还没有下载任务"), tr("在影片详情页点「缓存本片」添加下载"))
         } else {
             LazyColumn(
                 Modifier
@@ -84,7 +85,7 @@ fun DownloadScreen(onPlayLocal: (path: String, title: String) -> Unit, onBack: (
                 }
                 item {
                     Row(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
-                        TextButtonSmall("清除已完成") { Downloads.clearDone() }
+                        TextButtonSmall(tr("清除已完成")) { Downloads.clearDone() }
                     }
                 }
             }
@@ -96,11 +97,11 @@ fun DownloadScreen(onPlayLocal: (path: String, title: String) -> Unit, onBack: (
 private fun DownloadRow(task: Downloads.Task, onPlayLocal: (String, String) -> Unit) {
     val pct = if (task.total > 0) (task.bytes.toFloat() / task.total).coerceIn(0f, 1f) else 0f
     val statusText = when (task.status) {
-        Downloads.DOWNLOADING -> "下载中 ${"%.0f".format(pct * 100)}%"
-        Downloads.PAUSED -> "已暂停 ${"%.0f".format(pct * 100)}%"
-        Downloads.DONE -> "已完成"
-        Downloads.FAILED -> "失败：${task.error}"
-        else -> "排队中"
+        Downloads.DOWNLOADING -> tr("下载中 %s%%", "%.0f".format(pct * 100))
+        Downloads.PAUSED -> tr("已暂停 %s%%", "%.0f".format(pct * 100))
+        Downloads.DONE -> tr("已完成")
+        Downloads.FAILED -> tr("失败：%s", task.error)
+        else -> tr("排队中")
     }
     val statusColor = when (task.status) {
         Downloads.DONE -> Accent
@@ -134,21 +135,21 @@ private fun DownloadRow(task: Downloads.Task, onPlayLocal: (String, String) -> U
         Spacer(Modifier.height(6.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             when (task.status) {
-                Downloads.DOWNLOADING -> TextButtonSmall("暂停") { Downloads.pause(task.id) }
+                Downloads.DOWNLOADING -> TextButtonSmall(tr("暂停")) { Downloads.pause(task.id) }
                 Downloads.PAUSED -> {
-                    TextButtonSmall("继续") { Downloads.resume(task.id) }
-                    TextButtonSmall("重试") { Downloads.retry(task.id) }
+                    TextButtonSmall(tr("继续")) { Downloads.resume(task.id) }
+                    TextButtonSmall(tr("重试")) { Downloads.retry(task.id) }
                 }
                 Downloads.FAILED -> {
-                    TextButtonSmall("重试") { Downloads.retry(task.id) }
+                    TextButtonSmall(tr("重试")) { Downloads.retry(task.id) }
                 }
                 else -> {}
             }
             if (task.status == Downloads.DONE && task.exists) {
-                TextButtonSmall("播放") { onPlayLocal(task.localFile.absolutePath, task.title + " " + task.epName) }
+                TextButtonSmall(tr("播放")) { onPlayLocal(task.localFile.absolutePath, task.title + " " + task.epName) }
             }
             Spacer(Modifier.weight(1f))
-            TextButtonSmall("删除") { Downloads.remove(task.id) }
+            TextButtonSmall(tr("删除")) { Downloads.remove(task.id) }
         }
     }
 }

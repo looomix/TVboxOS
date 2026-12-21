@@ -1,5 +1,7 @@
 package com.tvbox.os.data
 
+import com.tvbox.os.util.tr
+
 /**
  * 聚合搜索的合并规则：同一部片子在不同站点会重复出现，
  * 这里按归一化标题合并，保留第一个结果，并把来源站点记下来。
@@ -11,7 +13,7 @@ object SearchMerge {
 
     data class Merged(val vod: Vod, val sources: List<String>) {
         val sourceLabel: String get() = if (sources.size <= 1) sources.firstOrNull().orEmpty()
-        else "${sources.size} 个源 · ${sources.first()}"
+        else tr("%s 个源 · %s", sources.size, sources.first())
     }
 
     /**

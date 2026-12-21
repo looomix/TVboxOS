@@ -60,6 +60,7 @@ import com.tvbox.os.ui.theme.TextMain
 import com.tvbox.os.ui.theme.TextSub
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import com.tvbox.os.util.tr
 
 @Composable
 private fun StatPill(value: String, label: String) {
@@ -127,19 +128,19 @@ private fun Hero(config: AppConfig, tv: Boolean, onOpenSearch: () -> Unit, onOpe
         ) {
             Text("TVbox OS", color = TextMain, fontSize = 27.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(3.dp))
-            Text("自备源 · 一套代码 · 手机与电视", color = TextSub, fontSize = 12.sp)
+            Text(tr("自备源 · 一套代码 · 手机与电视"), color = TextSub, fontSize = 12.sp)
             Spacer(Modifier.height(10.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                StatPill("${config.playableSites.size}", "站点")
+                StatPill("${config.playableSites.size}", tr("站点"))
                 Spacer(Modifier.width(7.dp))
-                StatPill("${config.lives.size}", "直播")
+                StatPill("${config.lives.size}", tr("直播"))
                 Spacer(Modifier.width(7.dp))
-                StatPill("${config.parses.count { it.usable }}", "解析")
+                StatPill("${config.parses.count { it.usable }}", tr("解析"))
                 Spacer(Modifier.weight(1f))
-                TextButtonSmall("搜索", onOpenSearch)
+                TextButtonSmall(tr("搜索"), onOpenSearch)
                 if (!tv) {
                     Spacer(Modifier.width(8.dp))
-                    TextButtonSmall("设置", onOpenSettings)
+                    TextButtonSmall(tr("设置"), onOpenSettings)
                 }
             }
         }
@@ -228,20 +229,20 @@ fun HomeScreen(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 QuickCard(
-                    "电视直播",
-                    if (config.lives.isEmpty()) "还没有直播源" else "${config.lives.size} 个源 · m3u / txt",
+                    tr("电视直播"),
+                    if (config.lives.isEmpty()) tr("还没有直播源") else tr("%s 个源 · m3u / txt", config.lives.size),
                     "TV", Brand, Modifier.weight(1f).height(72.dp), onOpenLive
                 )
                 QuickCard(
-                    "我的收藏",
-                    "$favCount 部影片", "★",
+                    tr("我的收藏"),
+                    tr("%s 部影片", favCount), "★",
                     Accent, Modifier.weight(1f).height(72.dp), onOpenFav
                 )
             }
         }
 
         if (history.isNotEmpty() && Store.homeHistory) {
-            item { SectionHeader("继续观看", "共 ${history.size} 条") }
+            item { SectionHeader(tr("继续观看"), tr("共 %s 条", history.size)) }
             item {
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = 16.dp),
@@ -249,7 +250,7 @@ fun HomeScreen(
                 ) {
                     itemsIndexed(history.take(20), key = { i, _ -> "h$i" }) { _, h ->
                         PosterCard(
-                            vod = Vod(h.siteKey, h.vodId, h.name, h.pic, "第 ${h.epIndex + 1} 集"),
+                            vod = Vod(h.siteKey, h.vodId, h.name, h.pic, tr("第 %s 集", h.epIndex + 1)),
                             width = if (tv) 132.dp else 112.dp,
                             focusKey = "home:${h.vodId}",
                             onClick = { onOpenDetail(Vod(h.siteKey, h.vodId, h.name, h.pic, "")) }
@@ -260,7 +261,7 @@ fun HomeScreen(
         }
 
         if (Store.homeSites && sites.isNotEmpty()) {
-            item { SectionHeader("站点", "共 ${sites.size} 个") }
+            item { SectionHeader(tr("站点"), tr("共 %s 个", sites.size)) }
             itemsIndexed(sites.chunked(columns), key = { i, _ -> "row$i" }) { _, row ->
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp),
@@ -285,10 +286,10 @@ fun HomeScreen(
             item {
                 Text(
                     if (config.unsupportedCount > 0) {
-                        "当前配置没有可直接播放的站点：其中 ${config.unsupportedCount} 个是 JS/JAR 爬虫站，" +
-                            "本版本不执行第三方脚本，建议导入含 CMS 接口（type 0/1）的配置"
+                        tr("当前配置没有可直接播放的站点：其中 %s 个是 JS/JAR 爬虫站，", config.unsupportedCount) +
+                            tr("本版本不执行第三方脚本，建议导入含 CMS 接口（type 0/1）的配置")
                     } else {
-                        "当前配置没有站点，去设置里换一个接口地址试试"
+                        tr("当前配置没有站点，去设置里换一个接口地址试试")
                     },
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
                     color = if (config.unsupportedCount > 0) com.tvbox.os.ui.theme.Warning else TextSub,
@@ -298,7 +299,7 @@ fun HomeScreen(
         } else if (config.unsupportedCount > 0) {
             item {
                 Text(
-                    "另有 ${config.unsupportedCount} 个 JS/JAR 站点暂不支持，可在设置中查看说明",
+                    tr("另有 %s 个 JS/JAR 站点暂不支持，可在设置中查看说明", config.unsupportedCount),
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
                     color = TextSub, fontSize = 11.sp
                 )
@@ -341,8 +342,8 @@ private fun SiteCard(site: Site, modifier: Modifier, warning: Int, onClick: () -
                 )
                 Text(
                     buildString {
-                        append(if (site.type == 1) "JSON 采集" else "XML 采集")
-                        if (warning > 0) append(" · 请求失败 ").append(warning).append(" 次")
+                        append(if (site.type == 1) tr("JSON 采集") else tr("XML 采集"))
+                        if (warning > 0) append(tr(" · 请求失败 %s 次", warning))
                     },
                     color = if (warning > 0) com.tvbox.os.ui.theme.Warning else TextSub,
                     fontSize = 10.sp

@@ -7,6 +7,7 @@ import com.tvbox.os.util.DnsUtil
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+import com.tvbox.os.util.tr
 
 /**
  * 网络层。UA 通过构造参数注入，默认取设置里的值，方便单测时替换。
@@ -153,7 +154,7 @@ class Net(
 
     /** 边读边计数，防止异常大响应把内存打爆 */
     internal fun readCapped(input: java.io.InputStream, length: Long): ByteArray {
-        if (length > MAX_BYTES) throw IOException("响应过大（${length / 1024 / 1024} MB）")
+        if (length > MAX_BYTES) throw IOException(tr("响应过大（%s MB）", length / 1024 / 1024))
         val expect = if (length in 1..MAX_BYTES) length.toInt() else 8192
         val out = ByteArrayOutputStream(expect)
         val buf = ByteArray(8192)
@@ -163,7 +164,7 @@ class Net(
                 val n = stream.read(buf)
                 if (n < 0) break
                 total += n
-                if (total > MAX_BYTES) throw IOException("响应过大（超过 ${MAX_BYTES / 1024 / 1024} MB）")
+                if (total > MAX_BYTES) throw IOException(tr("响应过大（超过 %s MB）", MAX_BYTES / 1024 / 1024))
                 out.write(buf, 0, n)
             }
         }

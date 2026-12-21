@@ -8,6 +8,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
+import com.tvbox.os.util.tr
 
 /**
  * TVBox 配置接口（JSON）解析。
@@ -114,7 +115,7 @@ object ConfigRepo {
                 val o = arr.optJSONObject(i) ?: continue
                 val rawUrl = o.optString("url")
                 if (rawUrl.isBlank()) continue
-                val name = cleanName(o.optString("name").ifBlank { "直播源 ${i + 1}" })
+                val name = cleanName(o.optString("name").ifBlank { tr("直播源 %s", i + 1) })
                 // 有些源用逗号串联多个地址
                 rawUrl.split(",").forEach { u ->
                     val trimmed = u.trim()
@@ -130,7 +131,7 @@ object ConfigRepo {
                 val u = o.optString("url")
                 if (u.isBlank()) continue
                 parses += ParseBean(
-                    name = cleanName(o.optString("name").ifBlank { "解析 ${i + 1}" }),
+                    name = cleanName(o.optString("name").ifBlank { tr("解析 %s", i + 1) }),
                     type = o.optInt("type", 1),
                     url = u
                 )
@@ -151,14 +152,14 @@ object ConfigRepo {
         if (trimmed.startsWith("{")) {
             val root = JSONObject(trimmed)
             if (root.optJSONArray("urls")?.length()?.takeIf { it > 0 } != null) {
-                throw IllegalArgumentException("这是多仓配置，请点“接口地址”导入其链接；或直接粘贴子仓 JSON")
+                throw IllegalArgumentException(tr("这是多仓配置，请点“接口地址”导入其链接；或直接粘贴子仓 JSON"))
             }
             return parse(root)
         }
         if (trimmed.startsWith("http")) {
-            throw IllegalArgumentException("这是链接，请用“接口地址”导入")
+            throw IllegalArgumentException(tr("这是链接，请用“接口地址”导入"))
         }
-        throw IllegalArgumentException("不是有效的 JSON 配置")
+        throw IllegalArgumentException(tr("不是有效的 JSON 配置"))
     }
 
     /**
@@ -171,7 +172,7 @@ object ConfigRepo {
         net: Net = Repo.net
     ): AppConfig = withContext(Dispatchers.IO) {
         val trimmed = text.trim()
-        require(trimmed.startsWith("{")) { "不是有效的 JSON 配置" }
+        require(trimmed.startsWith("{")) { tr("不是有效的 JSON 配置") }
         val root = JSONObject(trimmed)
         val urlsArr = root.optJSONArray("urls")
         if (urlsArr == null || urlsArr.length() == 0) return@withContext parse(root)
@@ -184,7 +185,7 @@ object ConfigRepo {
         val extra = Store.extraLive.split("\n", ",")
             .map { it.trim() }
             .filter { it.startsWith("http") }
-            .mapIndexed { i, u -> LiveSource("自定义 ${i + 1}", u) }
+            .mapIndexed { i, u -> LiveSource(tr("自定义 %s", i + 1), u) }
         return (config.lives + extra).distinctBy { it.url }
     }
 

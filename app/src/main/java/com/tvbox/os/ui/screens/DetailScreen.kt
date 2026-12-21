@@ -65,6 +65,7 @@ import com.tvbox.os.ui.theme.Surface1
 import com.tvbox.os.ui.theme.Surface2
 import com.tvbox.os.ui.theme.TextMain
 import com.tvbox.os.ui.theme.TextSub
+import com.tvbox.os.util.tr
 
 /** 单次「缓存本片」最多入队的集数，防止上千集的长剧一次堆爆下载队列 */
 private const val CACHE_BATCH = 30
@@ -99,7 +100,7 @@ private fun DetailHero(d: VodDetail, tv: Boolean, onBack: () -> Unit) {
         )
         // 海报背景铺到状态栏下面，返回键必须让开状态栏，否则被系统状态栏盖住点不到
         IconButton(onClick = onBack, modifier = Modifier.statusBarsPadding().padding(6.dp)) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = Color.White)
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = tr("返回"), tint = Color.White)
         }
         Row(
             Modifier
@@ -232,7 +233,7 @@ fun DetailScreen(
 
     LaunchedEffect(site?.key, vodId) {
         if (site == null) {
-            error = "站点不存在"
+            error = tr("站点不存在")
             loading = false
             return@LaunchedEffect
         }
@@ -243,7 +244,7 @@ fun DetailScreen(
                 detail = it
                 epPage = 0
                 if (it == null) {
-                    error = "详情加载失败"
+                    error = tr("详情加载失败")
                     lineIndex = 0
                     continueEp = -1
                 } else {
@@ -265,7 +266,7 @@ fun DetailScreen(
                 detail = null
                 lineIndex = 0
                 continueEp = -1
-                error = it.message ?: "详情加载失败"
+                error = it.message ?: tr("详情加载失败")
             }
         loading = false
     }
@@ -278,7 +279,7 @@ fun DetailScreen(
         if (line == null || site == null) return
         val all = line.episodes.filter { it.url.isNotBlank() }
         if (all.isEmpty()) {
-            Toast.makeText(ctx, "这条线路没有可缓存的集数", Toast.LENGTH_SHORT).show()
+            Toast.makeText(ctx, tr("这条线路没有可缓存的集数"), Toast.LENGTH_SHORT).show()
             return
         }
         val picked = all.take(CACHE_BATCH)
@@ -294,9 +295,9 @@ fun DetailScreen(
         }
         Downloads.enqueue(items)
         val msg = if (all.size > picked.size) {
-            "已加入前 ${picked.size} 集（本线路共 ${all.size} 集），可在下载页查看进度"
+            tr("已加入前 %s 集（本线路共 %s 集），可在下载页查看进度", picked.size, all.size)
         } else {
-            "已加入 ${picked.size} 集到下载队列"
+            tr("已加入 %s 集到下载队列", picked.size)
         }
         Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show()
     }
@@ -318,10 +319,10 @@ fun DetailScreen(
         detail == null -> Column(Modifier.fillMaxSize().statusBarsPadding()) {
             Row(Modifier.fillMaxWidth().padding(6.dp)) {
                 IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = TextMain)
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = tr("返回"), tint = TextMain)
                 }
             }
-            EmptyBox(error ?: "没有取到详情")
+            EmptyBox(error ?: tr("没有取到详情"))
         }
         else -> {
             val d = detail!!
@@ -349,7 +350,7 @@ fun DetailScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         ActionButton(
-                            if (canContinue) "▶  继续第 ${continueEp + 1} 集" else "▶  立即播放",
+                            if (canContinue) tr("▶  继续第 %s 集", continueEp + 1) else tr("▶  立即播放"),
                             true, Modifier.weight(1f)
                         ) {
                             if (playLines.isNotEmpty()) {
@@ -358,11 +359,11 @@ fun DetailScreen(
                             }
                         }
                         ActionButton(
-                            if (favorite) "★ 已收藏" else "☆ 收藏",
+                            if (favorite) tr("★ 已收藏") else tr("☆ 收藏"),
                             false, Modifier.width(if (tv) 118.dp else 92.dp)
                         ) { favorite = Store.toggleFavorite(d.vod) }
                         ActionButton(
-                            "⬇ 缓存本片",
+                            tr("⬇ 缓存本片"),
                             false, Modifier.width(if (tv) 130.dp else 104.dp)
                         ) { cacheLine(d.vod.name, playLines.getOrNull(lineIndex), lineIndex) }
                     }
@@ -375,10 +376,10 @@ fun DetailScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("追剧分组", color = TextSub, fontSize = 11.sp)
+                            Text(tr("追剧分组"), color = TextSub, fontSize = 11.sp)
                             val current = remember(groupTick) { Store.favGroup(site.key, d.vod.id) }
                             listOf("在追", "看完", "弃剧").forEach { g ->
-                                Pill(g, current == g) {
+                                Pill(tr(g), current == g) {
                                     Store.setFavGroup(site.key, d.vod.id, if (current == g) "" else g)
                                     groupTick += 1
                                 }
@@ -391,13 +392,13 @@ fun DetailScreen(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("更新日", color = TextSub, fontSize = 11.sp)
+                            Text(tr("更新日"), color = TextSub, fontSize = 11.sp)
                             val curDay = remember(groupTick) {
                                 Store.followDays()["${site.key}|${d.vod.id}"]?.toIntOrNull() ?: 0
                             }
-                            val days = listOf("不限", "一", "二", "三", "四", "五", "六", "日")
+                            val days = listOf("不限", "周一", "周二", "周三", "周四", "周五", "周六", "周日")
                             days.forEachIndexed { idx, label ->
-                                Pill(label, curDay == idx) {
+                                Pill(tr(label), curDay == idx) {
                                     if (idx == 0) Store.clearFollowDay(site.key, d.vod.id)
                                     else Store.setFollowDay(site.key, d.vod.id, idx)
                                     groupTick += 1
@@ -419,7 +420,7 @@ fun DetailScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                if (expanded) "收起" else "展开全部",
+                                if (expanded) tr("收起") else tr("展开全部"),
                                 color = Brand,
                                 fontSize = 11.sp,
                                 modifier = Modifier
@@ -438,14 +439,14 @@ fun DetailScreen(
                             Modifier.fillMaxWidth().padding(start = 18.dp, end = 16.dp, top = 16.dp, bottom = 8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("选集", color = TextMain, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                            Text(tr("选集"), color = TextMain, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                             Text(
-                                "  共 ${eps.size} 集",
+                                tr("  共 %s 集", eps.size),
                                 color = TextSub, fontSize = 11.sp
                             )
                             Spacer(Modifier.weight(1f))
                             Text(
-                                if (reversed) "倒序" else "正序",
+                                if (reversed) tr("倒序") else tr("正序"),
                                 color = TextSub, fontSize = 11.sp,
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(6.dp))
@@ -462,7 +463,7 @@ fun DetailScreen(
                         ) {
                             itemsIndexed(playLines, key = { i, line -> "$i:${line.name}" }) { idx, line ->
                                 val recentFail = site != null && Store.lineFailedRecently(site.key, d.vod.id, idx)
-                                val label = "${line.name}（${line.episodes.size}）" + if (recentFail) " · 上次失败" else ""
+                                val label = "${line.name}（${line.episodes.size}）" + if (recentFail) tr(" · 上次失败") else ""
                                 Pill(label, lineIndex == idx) {
                                     lineIndex = idx
                                     // 换线路后集数编号可能变化，「继续第 N 集」必须失效，否则会跳错集
@@ -497,19 +498,19 @@ fun DetailScreen(
                                 Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Pill("上一页", false) { if (epPage > 0) epPage-- }
+                                Pill(tr("上一页"), false) { if (epPage > 0) epPage-- }
                                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                                     Text(
                                         "${epPage + 1} / $pageCount",
                                         color = TextSub, fontSize = 11.sp
                                     )
                                 }
-                                Pill("下一页", false) { if (epPage < pageCount - 1) epPage++ }
+                                Pill(tr("下一页"), false) { if (epPage < pageCount - 1) epPage++ }
                             }
                         }
                     }
                 } else {
-                    item { EmptyBox("这个视频没有播放地址（可能是 JS 爬虫站点）") }
+                    item { EmptyBox(tr("这个视频没有播放地址（可能是 JS 爬虫站点）")) }
                 }
             }
         }
@@ -530,7 +531,7 @@ private fun TmdbCard(m: Tmdb.Meta, tv: Boolean) {
         if (m.poster.isNotBlank()) {
             AsyncImage(
                 model = m.poster,
-                contentDescription = "TMDB 海报",
+                contentDescription = tr("TMDB 海报"),
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .width(if (tv) 92.dp else 76.dp)
@@ -541,7 +542,7 @@ private fun TmdbCard(m: Tmdb.Meta, tv: Boolean) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    "TMDB 资料",
+                    tr("TMDB 资料"),
                     color = Brand,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold

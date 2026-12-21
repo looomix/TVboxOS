@@ -61,6 +61,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import com.tvbox.os.util.tr
 
 /** 并发搜索上限：再多站点并发会把站点封 IP，也救不回结果质量 */
 private const val MAX_SEARCH_SITES = 32
@@ -133,21 +134,21 @@ fun SearchScreen(
     }
 
     Column(Modifier.fillMaxSize().statusBarsPadding().imePadding()) {
-        TopBar("搜索", onBack)
+        TopBar(tr("搜索"), onBack)
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
             OutlinedTextField(
                 value = keyword,
                 onValueChange = { keyword = it },
                 modifier = Modifier.weight(1f),
                 singleLine = true,
-                placeholder = { Text("输入片名，多个站点同时搜", color = TextSub, fontSize = 13.sp) },
+                placeholder = { Text(tr("输入片名，多个站点同时搜"), color = TextSub, fontSize = 13.sp) },
                 textStyle = androidx.compose.ui.text.TextStyle(color = TextMain, fontSize = 14.sp),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { doSearch() })
             )
             Spacer(Modifier.width(8.dp))
             Box(Modifier.padding(start = 10.dp)) {
-                TextButtonSmall(if (searching) "搜索中…" else "搜索") { doSearch() }
+                TextButtonSmall(if (searching) tr("搜索中…") else tr("搜索")) { doSearch() }
             }
         }
 
@@ -155,9 +156,9 @@ fun SearchScreen(
             Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp),
             verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
         ) {
-            Text("严格匹配", color = TextSub, fontSize = 12.sp)
+            Text(tr("严格匹配"), color = TextSub, fontSize = 12.sp)
             Spacer(Modifier.padding(start = 8.dp))
-            Pill(if (strict) "已开启" else "已关闭", strict) { strict = !strict; if (searched && keyword.isNotBlank()) doSearch() }
+            Pill(if (strict) tr("已开启") else tr("已关闭"), strict) { strict = !strict; if (searched && keyword.isNotBlank()) doSearch() }
         }
 
         if (history.isNotEmpty() && !searched) {
@@ -169,7 +170,7 @@ fun SearchScreen(
                     Pill(kw, false) { keyword = kw; doSearch() }
                 }
                 item {
-                    Pill("清空历史", false) {
+                    Pill(tr("清空历史"), false) {
                         Store.clearSearch()
                         history = emptyList()
                     }
@@ -179,7 +180,7 @@ fun SearchScreen(
 
         if (searched && !searching && failedCount > 0) {
             Text(
-                "${failedCount}/${searchedCount} 个站点超时或失败，结果可能不全",
+                tr("%s/%s 个站点超时或失败，结果可能不全", failedCount, searchedCount),
                 color = TextSub, fontSize = 11.sp,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
             )
@@ -187,8 +188,8 @@ fun SearchScreen(
 
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when {
-                searching -> LoadingBox("正在 ${searchedCount} 个站点里搜…")
-                searched && results.isEmpty() -> EmptyBox("没搜到。换个关键词，或在设置里换一个接口")
+                searching -> LoadingBox(tr("正在 %s 个站点里搜…", searchedCount))
+                searched && results.isEmpty() -> EmptyBox(tr("没搜到。换个关键词，或在设置里换一个接口"))
                 results.isNotEmpty() -> LazyVerticalGrid(
                     columns = GridCells.Fixed(if (tv) 6 else 3),
                     contentPadding = PaddingValues(16.dp),
@@ -205,7 +206,7 @@ fun SearchScreen(
                         ) { onOpenDetail(item.vod) }
                     }
                 }
-                else -> EmptyBox("搜片名、演员都行，搜到的结果可以直接播放")
+                else -> EmptyBox(tr("搜片名、演员都行，搜到的结果可以直接播放"))
             }
         }
     }

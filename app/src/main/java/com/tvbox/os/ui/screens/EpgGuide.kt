@@ -55,6 +55,7 @@ import com.tvbox.os.ui.theme.TextSub
 import java.util.Calendar
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
+import com.tvbox.os.util.tr
 
 private const val PAGE_HOURS = 3
 private const val DAY_MS = 24 * 60 * 60 * 1000L
@@ -97,14 +98,15 @@ fun EpgGuide(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(Modifier.weight(1f)) {
-                Text("节目单", color = TextMain, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                Text(tr("节目单"), color = TextMain, fontSize = 22.sp, fontWeight = FontWeight.Bold)
                 Text(
-                    if (rows.isEmpty()) "还没有节目单数据"
-                    else "${rows.size} 个频道 · 今明两天" + if (onPick != null) " · 点频道名直接播放" else "",
+                    if (rows.isEmpty()) tr("还没有节目单数据")
+                    else if (onPick != null) tr("%s 个频道 · 今明两天 · 点频道名直接播放", rows.size)
+                    else tr("%s 个频道 · 今明两天", rows.size),
                     color = TextSub, fontSize = 11.sp
                 )
             }
-            TextButtonSmall("关闭", onClose)
+            TextButtonSmall(tr("关闭"), onClose)
         }
 
         Row(
@@ -112,8 +114,8 @@ fun EpgGuide(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Pill("今天", dayOffset == 0) { dayOffset = 0 }
-            Pill("明天", dayOffset == 1) { dayOffset = 1 }
+            Pill(tr("今天"), dayOffset == 0) { dayOffset = 0 }
+            Pill(tr("明天"), dayOffset == 1) { dayOffset = 1 }
         }
 
         LazyRow(
@@ -132,7 +134,7 @@ fun EpgGuide(
         if (rows.isEmpty()) {
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 Text(
-                    "先在设置里填一个 XMLTV 地址，再回来看时间轴",
+                    tr("先在设置里填一个 XMLTV 地址，再回来看时间轴"),
                     color = TextSub, fontSize = 12.sp
                 )
             }
@@ -144,7 +146,7 @@ fun EpgGuide(
         val showNowLine = clock in from until to
 
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = 14.dp, bottom = 6.dp)) {
-            Text("频道", color = TextSub, fontSize = 10.sp, modifier = Modifier.width(NAME_W))
+            Text(tr("频道"), color = TextSub, fontSize = 10.sp, modifier = Modifier.width(NAME_W))
             Row(Modifier.weight(1f)) {
                 repeat(6) { i ->
                     val mark = from + i * 30 * 60_000L

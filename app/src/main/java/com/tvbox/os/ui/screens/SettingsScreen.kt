@@ -2,6 +2,8 @@ package com.tvbox.os.ui.screens
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.Box
@@ -40,8 +42,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
@@ -56,8 +60,9 @@ import com.tvbox.os.data.PlaybackLog
 import com.tvbox.os.data.Repo
 import com.tvbox.os.data.Store
 import com.tvbox.os.ui.Panel
-import com.tvbox.os.ui.Pill
+import com.tvbox.os.ui.SelectRow
 import com.tvbox.os.ui.TextButtonSmall
+import com.tvbox.os.ui.ToggleRow
 import com.tvbox.os.ui.TopBar
 import com.tvbox.os.ui.theme.Accent
 import com.tvbox.os.ui.theme.Bg
@@ -69,11 +74,14 @@ import com.tvbox.os.ui.theme.Surface1
 import com.tvbox.os.ui.theme.Surface2
 import com.tvbox.os.ui.theme.TextMain
 import com.tvbox.os.ui.theme.TextSub
+import com.tvbox.os.util.AppLanguage
 import com.tvbox.os.util.Crash
+import com.tvbox.os.util.L10n
 import com.tvbox.os.util.LanConfigServer
 import com.tvbox.os.util.Qr
 import com.tvbox.os.util.deviceName
 import com.tvbox.os.util.localIpAddress
+import com.tvbox.os.util.tr
 
 @Composable
 private fun Field(
@@ -107,6 +115,38 @@ private fun Field(
 @Composable
 private fun Hint(text: String, color: Color = TextSub) {
     Text(text, color = color, fontSize = 11.sp, lineHeight = 17.sp, modifier = Modifier.padding(top = 8.dp))
+}
+
+/** 关于页的可点击链接行：整行可点，点开用系统浏览器 / 邮件处理 */
+@Composable
+private fun LinkRow(text: String, url: String) {
+    val ctx = LocalContext.current
+    val uriHandler = LocalUriHandler.current
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(top = 8.dp)
+            .background(Surface2, RoundedCornerShape(10.dp))
+            .border(1.dp, Line, RoundedCornerShape(10.dp))
+            .clickable {
+                runCatching { uriHandler.openUri(url) }.onFailure {
+                    android.widget.Toast.makeText(ctx, tr("无法打开链接"), android.widget.Toast.LENGTH_SHORT).show()
+                }
+            }
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text,
+            color = Accent,
+            fontSize = 12.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        Spacer(Modifier.width(8.dp))
+        Text("↗", color = TextSub, fontSize = 12.sp)
+    }
 }
 
 @Composable
@@ -150,21 +190,20 @@ fun SettingsScreen(config: AppConfig, onBack: () -> Unit, onReload: () -> Unit) 
     var preloadNext by remember { mutableStateOf(Store.preloadNext) }
     var wifiLock by remember { mutableStateOf(Store.wifiLock) }
     var netResume by remember { mutableStateOf(Store.netAutoResume) }
-    var exoCacheText by remember { mutableStateOf("占用计算中…") }
-    var cacheText by remember { mutableStateOf("占用计算中…") }
+    // 占用大小存数值，显示时再按当前语言格式化，切换语言后不会残留旧文案
+    var cacheMb by remember { mutableStateOf<Float?>(null) }
+    var exoUsedMb by remember { mutableStateOf<Float?>(null) }
     val ctx = LocalContext.current
     var crashText by remember { mutableStateOf(Crash.read(ctx)) }
     var showCrash by remember { mutableStateOf(false) }
     var clearing by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
-        val mb = withContext(Dispatchers.IO) { Store.cacheSize() / 1024f / 1024f }
-        cacheText = "占用 ${"%.1f".format(mb)} MB"
-        val used = withContext(Dispatchers.IO) {
+        cacheMb = withContext(Dispatchers.IO) { Store.cacheSize() / 1024f / 1024f }
+        exoUsedMb = withContext(Dispatchers.IO) {
             PlaybackCache.get(ctx)
-            PlaybackCache.usedBytes()
+            PlaybackCache.usedBytes() / 1024f / 1024f
         }
-        exoCacheText = "已用 ${"%.1f".format(used / 1024f / 1024f)} MB"
     }
 
     fun say(text: String, ok: Boolean = true) {
@@ -172,8 +211,25 @@ fun SettingsScreen(config: AppConfig, onBack: () -> Unit, onReload: () -> Unit) 
         msgOk = ok
     }
 
+    // 下拉选项：显示文案跟随当前语言实时生成
+    val bufferOptions = listOf("0" to tr("稳定"), "1" to tr("低延迟"))
+    val themeOptions = listOf("0" to tr("深色"), "1" to tr("浅色"), "2" to tr("跟随系统"))
+    val languageOptions = AppLanguage.entries.map { l ->
+        l.key to if (l == AppLanguage.SYSTEM) tr("跟随系统") else l.endonym
+    }
+    val multiOptions = listOf("2" to tr("2 路"), "3" to tr("3 路"), "4" to tr("4 路"))
+    val dnsOptions = listOf("0" to tr("系统"), "1" to "Google", "2" to "Cloudflare", "3" to "Quad9")
+    val epgOffsetOptions = listOf("0" to tr("0（UTC）"), "480" to tr("+480（北京）"), "540" to tr("+540（东京）"))
+    val kernelOptions = listOf("0" to tr("ExoPlayer（硬解优先）"), "1" to tr("mpv（兼容内核）"))
+    val bufferProfileOptions = listOf("0" to tr("省流"), "1" to tr("标准"), "2" to tr("稳定"))
+    val cacheOptions = listOf(
+        "0" to tr("不缓存"), "256" to "256MB", "512" to "512MB", "1024" to "1GB", "2048" to "2GB"
+    )
+    val retryOptions = listOf(0, 1, 2, 3).map { it.toString() to tr("%s 次", it) }
+    val switchOptions = listOf(1, 2, 3).map { it.toString() to tr("%s 条", it) }
+
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        TopBar("设置", onBack)
+        TopBar(tr("设置"), onBack)
         Column(
             Modifier
                 .weight(1f)
@@ -182,253 +238,268 @@ fun SettingsScreen(config: AppConfig, onBack: () -> Unit, onReload: () -> Unit) 
                 .verticalScroll(rememberScrollState())
                 .padding(bottom = 30.dp)
         ) {
-            Panel("配置接口") {
-                Field(url, { url = it.trim() }, "TVBox JSON 接口地址")
+            Panel(tr("配置接口")) {
+                Field(url, { url = it.trim() }, tr("TVBox JSON 接口地址"))
                 Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButtonSmall(if (busy) "加载中…" else "保存并加载") {
+                    TextButtonSmall(if (busy) tr("加载中…") else tr("保存并加载")) {
                         if (busy) return@TextButtonSmall
                         scope.launch {
                             busy = true
                             val ok = Repo.loadFromUrl(url)
                             busy = false
                             if (ok) {
-                                say("加载成功：${Repo.config?.playableSites?.size ?: 0} 个站点")
+                                say(tr("加载成功：%s 个站点", Repo.config?.playableSites?.size ?: 0))
                                 onReload()
-                            } else say(Repo.error ?: "加载失败", false)
+                            } else say(Repo.error ?: tr("加载失败"), false)
                         }
                     }
-                    TextButtonSmall("粘贴剪贴板 JSON") {
+                    TextButtonSmall(tr("粘贴剪贴板 JSON")) {
                         scope.launch {
                             busy = true
                             val err = Repo.loadFromText(clip.getText()?.text.orEmpty())
                             busy = false
-                            if (err == null) { say("已从剪贴板导入"); onReload() } else say(err, false)
+                            if (err == null) { say(tr("已从剪贴板导入")); onReload() } else say(err, false)
                         }
                     }
                 }
                 Hint(
-                    "当前：${config.playableSites.size} 个站点 · ${config.lives.size} 个直播源" +
-                        (if (config.unsupportedCount > 0) " · ${config.unsupportedCount} 个 JS 站点不支持" else "")
+                    tr("当前：%s 个站点 · %s 个直播源", config.playableSites.size, config.lives.size) +
+                        (if (config.unsupportedCount > 0) tr(" · %s 个 JS 站点不支持", config.unsupportedCount) else "")
                 )
             }
 
-            Panel("直播源") {
+            Panel(tr("直播源")) {
                 Field(
                     extraLive, { extraLive = it },
-                    "补充直播源，每行一个 m3u / txt 地址",
+                    tr("补充直播源，每行一个 m3u / txt 地址"),
                     singleLine = false, textSize = 12
                 )
                 Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButtonSmall("保存") {
+                    TextButtonSmall(tr("保存")) {
                         Store.extraLive = extraLive
-                        say("已保存，回直播页刷新即可")
+                        say(tr("已保存，回直播页刷新即可"))
                     }
                 }
             }
 
-            Panel("节目单（EPG）") {
-                Field(epg, { epg = it.trim() }, "XMLTV 地址（选填）")
+            Panel(tr("节目单（EPG）")) {
+                Field(epg, { epg = it.trim() }, tr("XMLTV 地址（选填）"))
                 Row(Modifier.padding(top = 12.dp)) {
-                    TextButtonSmall("保存并拉取") {
+                    TextButtonSmall(tr("保存并拉取")) {
                         Store.epgUrl = epg
                         scope.launch {
                             val ok = runCatching { Epg.load(epg, true) }.getOrDefault(false)
-                            say(if (ok) "节目单已加载" else "节目单没拉到，检查地址", ok)
+                            say(if (ok) tr("节目单已加载") else tr("节目单没拉到，检查地址"), ok)
                         }
                     }
                 }
-                Hint("直播页「节目单」按今明两天、频道 × 时间轴展示，带当前时间线。支持 .xml 与 .gz 压缩包。")
+                Hint(tr("直播页「节目单」按今明两天、频道 × 时间轴展示，带当前时间线。支持 .xml 与 .gz 压缩包。"))
             }
 
-            Panel("网络") {
-                Field(ua, { ua = it }, "请求 User-Agent", singleLine = false, textSize = 11)
+            Panel(tr("网络")) {
+                Field(ua, { ua = it }, tr("请求 User-Agent"), singleLine = false, textSize = 11)
                 Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButtonSmall("保存") {
+                    TextButtonSmall(tr("保存")) {
                         Store.userAgent = ua.trim().ifBlank { Store.DEFAULT_UA }
-                        say("UA 已保存")
+                        say(tr("UA 已保存"))
                     }
-                    TextButtonSmall("恢复默认") {
+                    TextButtonSmall(tr("恢复默认")) {
                         ua = Store.DEFAULT_UA
                         Store.userAgent = ua
                     }
                 }
             }
 
-            Panel("播放与首页") {
-                Text("直播缓冲", color = TextSub, fontSize = 11.sp)
-                Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Pill("稳定", bufferMode == 0) { bufferMode = 0; Store.liveBuffer = 0 }
-                    Pill("低延迟", bufferMode == 1) { bufferMode = 1; Store.liveBuffer = 1 }
-                }
-                Hint("低延迟更跟手，弱网更容易卡；下次打开播放器生效。")
+            Panel(tr("播放与首页")) {
+                SelectRow(
+                    label = tr("直播缓冲"),
+                    selectedKey = bufferMode.toString(),
+                    options = bufferOptions,
+                    onSelect = { v ->
+                        val m = v.toIntOrNull() ?: 0
+                        bufferMode = m; Store.liveBuffer = m
+                    }
+                )
+                Hint(tr("低延迟更跟手，弱网更容易卡；下次打开播放器生效。"))
 
-                Text("首页模块", color = TextSub, fontSize = 11.sp, modifier = Modifier.padding(top = 14.dp))
-                Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Pill("继续观看", showHistory) { showHistory = !showHistory; Store.homeHistory = showHistory }
-                    Pill("站点列表", showSitesHome) { showSitesHome = !showSitesHome; Store.homeSites = showSitesHome }
+                Text(tr("首页模块"), color = TextSub, fontSize = 11.sp, modifier = Modifier.padding(top = 14.dp))
+                ToggleRow(tr("继续观看"), showHistory) {
+                    showHistory = it; Store.homeHistory = it
                 }
-                Hint("关掉后首页更短，数据仍在「我的」里。")
+                ToggleRow(tr("站点列表"), showSitesHome) {
+                    showSitesHome = it; Store.homeSites = it
+                }
+                Hint(tr("关掉后首页更短，数据仍在「我的」里。"))
 
-                Text("接口自动更新", color = TextSub, fontSize = 11.sp, modifier = Modifier.padding(top = 14.dp))
-                Row(Modifier.padding(top = 8.dp)) {
-                    Pill("每天首次启动自动更新", autoUpdate) { autoUpdate = !autoUpdate; Store.autoUpdate = autoUpdate }
+                Text(tr("接口自动更新"), color = TextSub, fontSize = 11.sp, modifier = Modifier.padding(top = 14.dp))
+                ToggleRow(tr("每天首次启动自动更新"), autoUpdate) {
+                    autoUpdate = it; Store.autoUpdate = it
                 }
-                Hint("上次成功更新：" + if (Store.configAt > 0)
+                Hint(tr("上次成功更新：") + if (Store.configAt > 0)
                     java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.US).format(java.util.Date(Store.configAt))
-                else "从未")
+                else tr("从未"))
             }
 
-            Panel("增强功能（对标 FongMi，按需开启）") {
-                Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Pill("自动跳过片头片尾", autoSkipIntro) {
-                        autoSkipIntro = !autoSkipIntro; Store.autoSkipIntro = autoSkipIntro
-                    }
-                    Pill("硬解失败转软解", hwDecFallback) {
-                        hwDecFallback = !hwDecFallback; Store.hwDecFallback = hwDecFallback
-                    }
+            Panel(tr("增强功能（对标 FongMi，按需开启）")) {
+                ToggleRow(tr("自动跳过片头片尾"), autoSkipIntro) {
+                    autoSkipIntro = it; Store.autoSkipIntro = it
                 }
-                Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Pill("直播失效自动换线", liveAutoSwitch) {
-                        liveAutoSwitch = !liveAutoSwitch; Store.liveAutoSwitch = liveAutoSwitch
-                    }
+                ToggleRow(tr("硬解失败转软解"), hwDecFallback) {
+                    hwDecFallback = it; Store.hwDecFallback = it
                 }
-                Hint("自动跳过需先在播放器「更多 → 片头片尾」标记；其余开关下次打开播放器生效。")
+                ToggleRow(tr("直播失效自动换线"), liveAutoSwitch) {
+                    liveAutoSwitch = it; Store.liveAutoSwitch = it
+                }
+                Hint(tr("自动跳过需先在播放器「更多 → 片头片尾」标记；其余开关下次打开播放器生效。"))
             }
 
-            Panel("外观主题") {
-                Text("界面配色", color = TextSub, fontSize = 11.sp)
-                Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Pill("深色", themeMode == 0) {
-                        themeMode = 0; Store.theme = 0; Palette.applyTheme(0)
+            Panel(tr("外观主题")) {
+                SelectRow(
+                    label = tr("界面配色"),
+                    selectedKey = themeMode.toString(),
+                    options = themeOptions,
+                    onSelect = { v ->
+                        val m = v.toIntOrNull() ?: 0
+                        themeMode = m; Store.theme = m; Palette.applyTheme(m)
                     }
-                    Pill("浅色", themeMode == 1) {
-                        themeMode = 1; Store.theme = 1; Palette.applyTheme(1)
-                    }
-                    Pill("跟随系统", themeMode == 2) {
-                        themeMode = 2; Store.theme = 2; Palette.applyTheme(2)
-                    }
-                }
-                Hint("切换后立即生效，重启后保留你的选择。")
+                )
+                Hint(tr("切换后立即生效，重启后保留你的选择。"))
             }
 
-            Panel("语言 / Language") {
-                Text("界面语言", color = TextSub, fontSize = 11.sp)
-                Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Pill("跟随系统", lang == 0) { lang = 0; com.tvbox.os.util.L10n.setLanguage(0); say("已切换语言") }
-                    Pill("简体中文", lang == 1) { lang = 1; com.tvbox.os.util.L10n.setLanguage(1); say("已切换语言") }
-                    Pill("English", lang == 2) { lang = 2; com.tvbox.os.util.L10n.setLanguage(2); say("Language switched") }
-                    Pill("العربية", lang == 3) { lang = 3; com.tvbox.os.util.L10n.setLanguage(3); say("تم تبديل اللغة") }
-                }
-                Hint("阿拉伯语会从右向左排列布局；导航与常用文案已本地化，其余文案逐步翻译。")
-            }
-
-            Panel("字幕与图形字幕") {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("图形字幕优先（PGS / VobSub）", color = TextMain, fontSize = 12.sp, modifier = Modifier.weight(1f))
-                    Pill(if (graphicSubs) "已开启" else "已关闭", graphicSubs) {
-                        graphicSubs = !graphicSubs; Store.graphicSubs = graphicSubs
+            Panel(tr("语言")) {
+                SelectRow(
+                    label = tr("界面语言"),
+                    selectedKey = lang,
+                    options = languageOptions,
+                    onSelect = { key ->
+                        lang = key
+                        L10n.setLanguage(key)
+                        say(tr("已切换语言"))
                     }
-                }
-                Hint("开启后 mpv 内核自动加载内封 PGS / VobSub / DVD 图形字幕；播放页「字幕」按钮可手动切换轨道。需先用 mpv 内核。")
+                )
+                Hint(tr("切换后界面立即刷新，并记住你的选择。"))
             }
 
-            Panel("多画面") {
-                Text("同时播放的路数", color = TextSub, fontSize = 11.sp)
-                Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Pill("2 路", multiMax == 2) { multiMax = 2; Store.multiViewMax = 2 }
-                    Pill("3 路", multiMax == 3) { multiMax = 3; Store.multiViewMax = 3 }
-                    Pill("4 路", multiMax == 4) { multiMax = 4; Store.multiViewMax = 4 }
+            Panel(tr("字幕与图形字幕")) {
+                ToggleRow(tr("图形字幕优先（PGS / VobSub）"), graphicSubs) {
+                    graphicSubs = it; Store.graphicSubs = it
                 }
-                Hint("直播页点「多画面」同屏看多个频道、点击某路切换声音。路数越多越吃带宽与解码，弱网可调低。")
+                Hint(tr("开启后 mpv 内核自动加载内封 PGS / VobSub / DVD 图形字幕；播放页「字幕」按钮可手动切换轨道。需先用 mpv 内核。"))
             }
 
-            Panel("DNS / DoH") {
-                Text("DNS 模式（重启应用生效）", color = TextSub, fontSize = 11.sp)
-                Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Pill("系统", dnsMode == 0) { dnsMode = 0; Store.dnsMode = 0 }
-                    Pill("Google", dnsMode == 1) { dnsMode = 1; Store.dnsMode = 1 }
-                    Pill("Cloudflare", dnsMode == 2) { dnsMode = 2; Store.dnsMode = 2 }
-                    Pill("Quad9", dnsMode == 3) { dnsMode = 3; Store.dnsMode = 3 }
-                }
+            Panel(tr("多画面")) {
+                SelectRow(
+                    label = tr("同时播放的路数"),
+                    selectedKey = multiMax.toString(),
+                    options = multiOptions,
+                    onSelect = { v ->
+                        val m = v.toIntOrNull() ?: 2
+                        multiMax = m; Store.multiViewMax = m
+                    }
+                )
+                Hint(tr("直播页点「多画面」同屏看多个频道、点击某路切换声音。路数越多越吃带宽与解码，弱网可调低。"))
+            }
+
+            Panel(tr("DNS / DoH")) {
+                SelectRow(
+                    label = tr("DNS 模式（重启应用生效）"),
+                    selectedKey = dnsMode.toString(),
+                    options = dnsOptions,
+                    onSelect = { v ->
+                        val m = v.toIntOrNull() ?: 0
+                        dnsMode = m; Store.dnsMode = m
+                    }
+                )
                 Field(
                     dnsCustom, { dnsCustom = it.trim() },
-                    "自定义 DoH 地址（选填，留空用预设）",
+                    tr("自定义 DoH 地址（选填，留空用预设）"),
                     singleLine = true, textSize = 12
                 )
                 Row(Modifier.padding(top = 8.dp)) {
-                    TextButtonSmall("保存 DNS 设置") {
+                    TextButtonSmall(tr("保存 DNS 设置")) {
                         Store.dnsCustom = dnsCustom
-                        say("DNS 已保存，重启应用后生效")
+                        say(tr("DNS 已保存，重启应用后生效"))
                     }
                 }
-                Hint("部分运营商会劫持 DNS 导致接口/直播源解析失败；DoH 走 HTTPS 查询可绕过劫持。")
+                Hint(tr("部分运营商会劫持 DNS 导致接口/直播源解析失败；DoH 走 HTTPS 查询可绕过劫持。"))
             }
 
-            Panel("节目单（EPG）高级") {
-                Text("时区偏移（分钟）", color = TextSub, fontSize = 11.sp)
-                Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Pill("0（UTC）", epgOffset == 0) { epgOffset = 0; Store.epgOffsetMin = 0 }
-                    Pill("+480（北京）", epgOffset == 480) { epgOffset = 480; Store.epgOffsetMin = 480 }
-                    Pill("+540（东京）", epgOffset == 540) { epgOffset = 540; Store.epgOffsetMin = 540 }
-                }
-                Row(Modifier.padding(top = 10.dp)) {
-                    Pill("自动刷新节目单", epgAuto) {
-                        epgAuto = !epgAuto; Store.epgAutoRefresh = epgAuto
+            Panel(tr("节目单（EPG）高级")) {
+                SelectRow(
+                    label = tr("时区偏移（分钟）"),
+                    selectedKey = epgOffset.toString(),
+                    options = epgOffsetOptions,
+                    onSelect = { v ->
+                        val m = v.toIntOrNull() ?: 0
+                        epgOffset = m; Store.epgOffsetMin = m
                     }
+                )
+                ToggleRow(tr("自动刷新节目单"), epgAuto) {
+                    epgAuto = it; Store.epgAutoRefresh = it
                 }
                 Hint(Store.epgFetchedAt.let { t ->
-                    if (t > 0) "上次拉取：" + java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.US).format(java.util.Date(t))
-                    else "尚未拉取节目单"
-                } + "。XMLTV 时间通常按 UTC 标注，选 +480 可对齐北京时间。")
+                    if (t > 0) tr("上次拉取：") + java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.US).format(java.util.Date(t))
+                    else tr("尚未拉取节目单")
+                } + tr("。XMLTV 时间通常按 UTC 标注，选 +480 可对齐北京时间。"))
             }
 
-            Panel("播放体验") {
-                Text("播放器内核", color = TextMain, fontSize = 12.sp)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Pill("ExoPlayer（硬解优先）", kernel == 0) {
-                        kernel = 0; Store.playerKernel = 0
+            Panel(tr("播放体验")) {
+                SelectRow(
+                    label = tr("播放器内核"),
+                    selectedKey = kernel.toString(),
+                    options = kernelOptions,
+                    onSelect = { v ->
+                        val k = v.toIntOrNull() ?: 0
+                        if (k == 0) {
+                            kernel = 0; Store.playerKernel = 0
+                        } else if (Store.mpvAvailable) {
+                            kernel = 1; Store.playerKernel = 1
+                        } else {
+                            say(
+                                if (Store.mpvNativeBroken) tr("本机 mpv 原生库加载失败，已使用 ExoPlayer")
+                                else tr("mpv 需要 Android 8.0 及以上"),
+                                false
+                            )
+                        }
                     }
-                    Pill("mpv（兼容内核）", kernel == 1) {
-                        if (Store.mpvAvailable) { kernel = 1; Store.playerKernel = 1 }
-                        else say(
-                            if (Store.mpvNativeBroken) "本机 mpv 原生库加载失败，已使用 ExoPlayer"
-                            else "mpv 需要 Android 8.0 及以上",
-                            false
-                        )
-                    }
-                }
+                )
                 Hint(
                     if (Store.mpvAvailable)
-                        "mpv 兼容更多格式（H.265 10bit / AV1 / RTSP），默认硬解，播放页可随时切换；默认 ExoPlayer 更省电。"
+                        tr("mpv 兼容更多格式（H.265 10bit / AV1 / RTSP），默认硬解，播放页可随时切换；默认 ExoPlayer 更省电。")
                     else if (Store.mpvNativeBroken)
-                        "mpv 原生库在本机加载失败，已自动使用 ExoPlayer；RTMP/RTSP 源也会优先走 Exo 可用路径。"
-                    else "当前系统版本低于 Android 8.0，mpv 不可用，已自动使用 ExoPlayer。"
+                        tr("mpv 原生库在本机加载失败，已自动使用 ExoPlayer；RTMP/RTSP 源也会优先走 Exo 可用路径。")
+                    else tr("当前系统版本低于 Android 8.0，mpv 不可用，已自动使用 ExoPlayer。")
                 )
             }
 
-            Panel("播放稳定性") {
-                Text("缓冲档（网络抖动时切「稳定」）", color = TextMain, fontSize = 12.sp)
-                Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Pill("省流", bufferProfile == 0) { bufferProfile = 0; Store.bufferProfile = 0 }
-                    Pill("标准", bufferProfile == 1) { bufferProfile = 1; Store.bufferProfile = 1 }
-                    Pill("稳定", bufferProfile == 2) { bufferProfile = 2; Store.bufferProfile = 2 }
-                }
-                Hint("省流：1.5s/10s；标准：15s/30s；稳定：30s/120s。直播仍可在直播设置里单独开低延迟。")
+            Panel(tr("播放稳定性")) {
+                SelectRow(
+                    label = tr("缓冲档（网络抖动时切「稳定」）"),
+                    selectedKey = bufferProfile.toString(),
+                    options = bufferProfileOptions,
+                    onSelect = { v ->
+                        val m = v.toIntOrNull() ?: 1
+                        bufferProfile = m; Store.bufferProfile = m
+                    }
+                )
+                Hint(tr("省流：1.5s/10s；标准：15s/30s；稳定：30s/120s。直播仍可在直播设置里单独开低延迟。"))
 
                 Spacer(Modifier.height(12.dp))
-                Text("点播磁盘缓存 · $exoCacheText", color = TextMain, fontSize = 12.sp)
-                Row(
-                    Modifier.padding(top = 8.dp).horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    listOf(0 to "关闭", 256 to "256MB", 512 to "512MB", 1024 to "1GB", 2048 to "2GB").forEach { (mb, label) ->
-                        Pill(label, exoCacheMb == mb) {
-                            exoCacheMb = mb
-                            Store.exoCacheMb = mb
-                            say(if (mb == 0) "已关闭点播缓存（立即生效）" else "缓存上限 $label，重启应用后生效")
-                        }
+                val exoUsedLabel = exoUsedMb?.let { tr("已用 %s MB", "%.1f".format(it)) } ?: tr("占用计算中…")
+                SelectRow(
+                    label = tr("点播磁盘缓存 · %s", exoUsedLabel),
+                    selectedKey = exoCacheMb.toString(),
+                    options = cacheOptions,
+                    onSelect = { v ->
+                        val mb = v.toIntOrNull() ?: 0
+                        exoCacheMb = mb
+                        Store.exoCacheMb = mb
+                        val shown = cacheOptions.firstOrNull { it.first == v }?.second ?: v
+                        say(if (mb == 0) tr("已关闭点播缓存（立即生效）") else tr("缓存上限 %s，重启应用后生效", shown))
                     }
-                    TextButtonSmall("清理") {
+                )
+                Row(Modifier.padding(top = 4.dp)) {
+                    TextButtonSmall(tr("清理")) {
                         // 删除缓存文件是磁盘操作，放主线程会卡住设置页
                         scope.launch {
                             val used = withContext(Dispatchers.IO) {
@@ -436,194 +507,202 @@ fun SettingsScreen(config: AppConfig, onBack: () -> Unit, onReload: () -> Unit) 
                                 PlaybackCache.clear()
                                 PlaybackCache.usedBytes()
                             }
-                            exoCacheText = "已用 ${"%.1f".format(used / 1024f / 1024f)} MB"
-                            say("点播缓存已清空")
+                            exoUsedMb = used / 1024f / 1024f
+                            say(tr("点播缓存已清空"))
                         }
                     }
                 }
-                Hint("缓存只存点播，不存直播；回拖、重播、切回同一集可直接读本地。")
+                Hint(tr("缓存只存点播，不存直播；回拖、重播、切回同一集可直接读本地。"))
 
                 Spacer(Modifier.height(12.dp))
-                Text("同源重试次数", color = TextMain, fontSize = 12.sp)
-                Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(0, 1, 2, 3).forEach { n ->
-                        Pill("$n 次", retryLimit == n) { retryLimit = n; Store.playbackRetryLimit = n }
+                SelectRow(
+                    label = tr("同源重试次数"),
+                    selectedKey = retryLimit.toString(),
+                    options = retryOptions,
+                    onSelect = { v ->
+                        val n = v.toIntOrNull() ?: 0
+                        retryLimit = n; Store.playbackRetryLimit = n
                     }
-                }
-                Text("换源次数", color = TextMain, fontSize = 12.sp, modifier = Modifier.padding(top = 10.dp))
-                Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(1, 2, 3).forEach { n ->
-                        Pill("$n 条", switchLimit == n) { switchLimit = n; Store.sourceSwitchLimit = n }
+                )
+                SelectRow(
+                    label = tr("换源次数"),
+                    selectedKey = switchLimit.toString(),
+                    options = switchOptions,
+                    onSelect = { v ->
+                        val n = v.toIntOrNull() ?: 1
+                        switchLimit = n; Store.sourceSwitchLimit = n
                     }
-                }
-                Hint("网络类先原地重连；仍失败才换线路，换源会保留当前进度。解码失败会先尝试切 mpv 内核。")
+                )
+                Hint(tr("网络类先原地重连；仍失败才换线路，换源会保留当前进度。解码失败会先尝试切 mpv 内核。"))
 
-                Row(
-                    Modifier.padding(top = 12.dp).fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Pill(if (preloadNext) "下一集预取：开" else "下一集预取：关", preloadNext) {
-                        preloadNext = !preloadNext; Store.preloadNext = preloadNext
-                    }
-                    Pill(if (wifiLock) "WiFi 保持：开" else "WiFi 保持：关", wifiLock) {
-                        wifiLock = !wifiLock; Store.wifiLock = wifiLock
-                    }
-                    Pill(if (netResume) "断网恢复：开" else "断网恢复：关", netResume) {
-                        netResume = !netResume; Store.netAutoResume = netResume
-                    }
+                Spacer(Modifier.height(8.dp))
+                ToggleRow(tr("下一集预取"), preloadNext) {
+                    preloadNext = it; Store.preloadNext = it
                 }
-                Hint("预取只对直链、只在非计费网络生效，最多预取 32MB。")
+                ToggleRow(tr("WiFi 保持"), wifiLock) {
+                    wifiLock = it; Store.wifiLock = it
+                }
+                ToggleRow(tr("断网恢复"), netResume) {
+                    netResume = it; Store.netAutoResume = it
+                }
+                Hint(tr("预取只对直链、只在非计费网络生效，最多预取 32MB。"))
 
                 Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButtonSmall("导出播放日志") {
+                    TextButtonSmall(tr("导出播放日志")) {
                         scope.launch {
                             val file = withContext(Dispatchers.IO) { PlaybackLog.export(ctx) }
-                            if (file != null) say("已导出：${file.absolutePath}")
-                            else say("没有可导出的日志或存储不可用", false)
+                            if (file != null) say(tr("已导出：%s", file.absolutePath))
+                            else say(tr("没有可导出的日志或存储不可用"), false)
                         }
                     }
-                    TextButtonSmall("清空日志") { PlaybackLog.clear(); say("播放日志已清空") }
+                    TextButtonSmall(tr("清空日志")) { PlaybackLog.clear(); say(tr("播放日志已清空")) }
                 }
-                Hint("日志只记 host + path，不含 URL 参数，可安全发给开发者排查。")
+                Hint(tr("日志只记 host + path，不含 URL 参数，可安全发给开发者排查。"))
             }
 
-            Panel("TMDB 元数据") {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("详情页展示影片资料", color = TextMain, fontSize = 12.sp, modifier = Modifier.weight(1f))
-                    Pill(if (tmdbEnabled) "已开启" else "已关闭", tmdbEnabled) {
-                        tmdbEnabled = !tmdbEnabled; Store.tmdbEnabled = tmdbEnabled
-                    }
+            Panel(tr("TMDB 元数据")) {
+                ToggleRow(tr("详情页展示影片资料"), tmdbEnabled) {
+                    tmdbEnabled = it; Store.tmdbEnabled = it
                 }
-                Hint("自动补全海报、评分、类型与简介；无网络或 TMDB 不可用时静默跳过，不影响播放。")
+                Hint(tr("自动补全海报、评分、类型与简介；无网络或 TMDB 不可用时静默跳过，不影响播放。"))
                 Spacer(Modifier.height(8.dp))
-                Field(tmdbBearer, { tmdbBearer = it.trim() }, "Bearer Token（可选，留空用内置令牌）")
+                Field(tmdbBearer, { tmdbBearer = it.trim() }, tr("Bearer Token（可选，留空用内置令牌）"))
                 Row(Modifier.padding(top = 8.dp)) {
-                    TextButtonSmall("保存令牌") { Store.tmdbBearerOverride = tmdbBearer; say("TMDB 令牌已保存到本机") }
+                    TextButtonSmall(tr("保存令牌")) { Store.tmdbBearerOverride = tmdbBearer; say(tr("TMDB 令牌已保存到本机")) }
                     Spacer(Modifier.width(8.dp))
-                    TextButtonSmall("清除") { tmdbBearer = ""; Store.tmdbBearerOverride = ""; say("已清除，改用内置令牌") }
+                    TextButtonSmall(tr("清除")) { tmdbBearer = ""; Store.tmdbBearerOverride = ""; say(tr("已清除，改用内置令牌")) }
                 }
-                Hint("令牌仅保存在本设备，不会上传；源码提交到 GitHub 时不包含任何密钥。")
+                Hint(tr("令牌仅保存在本设备，不会上传；源码提交到 GitHub 时不包含任何密钥。"))
             }
 
-            Panel("隐私") {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("无痕模式", color = TextMain, fontSize = 12.sp, modifier = Modifier.weight(1f))
-                    Pill(if (incognito) "已开启" else "已关闭", incognito) {
-                        incognito = !incognito; Store.incognito = incognito
-                    }
+            Panel(tr("隐私")) {
+                ToggleRow(tr("无痕模式"), incognito) {
+                    incognito = it; Store.incognito = it
                 }
-                Hint("无痕模式下不写入观看历史、收藏与搜索记录；已存在的数据不会被删除。")
+                Hint(tr("无痕模式下不写入观看历史、收藏与搜索记录；已存在的数据不会被删除。"))
             }
 
-            Panel("站点管理") {
+            Panel(tr("站点管理")) {
                 Text(
-                    "置顶站点排在首页最前；隐藏后首页不再展示，但接口里的配置不会被删除。",
+                    tr("置顶站点排在首页最前；隐藏后首页不再展示，但接口里的配置不会被删除。"),
                     color = TextSub, fontSize = 12.sp, lineHeight = 18.sp
                 )
                 Row(Modifier.padding(top = 12.dp)) {
-                    TextButtonSmall("打开站点清单") { showSites = true }
+                    TextButtonSmall(tr("打开站点清单")) { showSites = true }
                 }
-                Hint("共 ${config.playableSites.size} 个可用站点")
+                Hint(tr("共 %s 个可用站点", config.playableSites.size))
             }
 
-            Panel("手机配置电视") {
+            Panel(tr("手机配置电视")) {
                 Text(
-                    "电视上打开二维码，手机扫码后在网页里填接口地址，电视立刻生效——不用拿遥控器敲字母。",
+                    tr("电视上打开二维码，手机扫码后在网页里填接口地址，电视立刻生效——不用拿遥控器敲字母。"),
                     color = TextSub, fontSize = 12.sp, lineHeight = 18.sp
                 )
                 Row(Modifier.padding(top = 12.dp)) {
-                    TextButtonSmall("打开手机配置页") { showLan = true }
+                    TextButtonSmall(tr("打开手机配置页")) { showLan = true }
                 }
             }
 
-            Panel("备份与迁移") {
+            Panel(tr("备份与迁移")) {
                 Text(
-                    "把设置、收藏、观看记录打包成一段 JSON，换机或重装后可原样恢复。",
+                    tr("把设置、收藏、观看记录打包成一段 JSON，换机或重装后可原样恢复。"),
                     color = TextSub, fontSize = 12.sp, lineHeight = 18.sp
                 )
                 Row(
                     Modifier.padding(top = 12.dp).horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    TextButtonSmall("备份到剪贴板") {
+                    TextButtonSmall(tr("备份到剪贴板")) {
                         clip.setText(androidx.compose.ui.text.AnnotatedString(Store.exportBackup()))
-                        say("已复制备份内容，粘贴到备忘录保存即可")
+                        say(tr("已复制备份内容，粘贴到备忘录保存即可"))
                     }
-                    TextButtonSmall("导出历史 CSV") {
+                    TextButtonSmall(tr("导出历史 CSV")) {
                         clip.setText(androidx.compose.ui.text.AnnotatedString(Store.historyCsv()))
-                        say("已复制 CSV，可直接粘进表格")
+                        say(tr("已复制 CSV，可直接粘进表格"))
                     }
-                    TextButtonSmall("导出历史 Markdown") {
+                    TextButtonSmall(tr("导出历史 Markdown")) {
                         clip.setText(androidx.compose.ui.text.AnnotatedString(Store.historyMarkdown()))
-                        say("已复制 Markdown 表格")
+                        say(tr("已复制 Markdown 表格"))
                     }
-                    TextButtonSmall("从剪贴板恢复") {
+                    TextButtonSmall(tr("从剪贴板恢复")) {
                         val text = clip.getText()?.text.orEmpty()
-                        if (text.isBlank()) say("剪贴板是空的", false)
+                        if (text.isBlank()) say(tr("剪贴板是空的"), false)
                         else runCatching { Store.importBackup(text) }
-                            .onSuccess { n -> say("已恢复 $n 条数据"); onReload() }
-                            .onFailure { say(it.message ?: "备份格式不对", false) }
+                            .onSuccess { n ->
+                                say(tr("已恢复 %s 条数据", n))
+                                L10n.reevaluate()
+                                onReload()
+                            }
+                            .onFailure { say(it.message ?: tr("备份格式不对"), false) }
                     }
                 }
             }
 
-            Panel("运行状态") {
+            Panel(tr("运行状态")) {
                 val failures = Store.siteFailures()
                 if (failures.isEmpty()) {
-                    Text("本次运行没有站点请求失败。", color = TextSub, fontSize = 12.sp)
+                    Text(tr("本次运行没有站点请求失败。"), color = TextSub, fontSize = 12.sp)
                 } else {
                     Text(
-                        "有 ${failures.size} 个站点请求失败，优先换源或稍后重试：",
+                        tr("有 %s 个站点请求失败，优先换源或稍后重试：", failures.size),
                         color = TextMain, fontSize = 12.sp
                     )
                     failures.entries.sortedByDescending { it.value }.take(6).forEach { (key, count) ->
                         Text(
-                            "$key · $count 次",
+                            tr("%s · %s 次", key, count),
                             color = TextSub, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp)
                         )
                     }
                 }
                 Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButtonSmall("清除失败记录") {
+                    TextButtonSmall(tr("清除失败记录")) {
                         Store.clearSiteFailures()
-                        say("已清除")
+                        say(tr("已清除"))
                     }
                     if (crashText != null) {
-                        TextButtonSmall("查看上次异常") { showCrash = true }
+                        TextButtonSmall(tr("查看上次异常")) { showCrash = true }
                     }
                 }
-                Hint("异常只存在本机 files/last_crash.txt，不会上传。")
+                Hint(tr("异常只存在本机 files/last_crash.txt，不会上传。"))
             }
 
-            Panel("存储") {
-                Text(cacheText, color = TextSub, fontSize = 12.sp)
+            Panel(tr("存储")) {
+                Text(
+                    cacheMb?.let { tr("占用 %s MB", "%.1f".format(it)) } ?: tr("占用计算中…"),
+                    color = TextSub, fontSize = 12.sp
+                )
                 Row(Modifier.padding(top = 12.dp)) {
-                    TextButtonSmall(if (clearing) "清理中…" else "清理图片缓存") {
+                    TextButtonSmall(if (clearing) tr("清理中…") else tr("清理图片缓存")) {
                         if (clearing) return@TextButtonSmall
                         clearing = true
                         // 缓存文件可能上万，清理和统计都放到 IO 线程，避免主线程 ANR
                         scope.launch {
                             val n = withContext(Dispatchers.IO) { Store.clearCache() }
                             val mb = withContext(Dispatchers.IO) { Store.cacheSize() / 1024f / 1024f }
-                            cacheText = "占用 ${"%.1f".format(mb)} MB"
+                            cacheMb = mb
                             clearing = false
-                            say("已清理 $n 个缓存文件，收藏、历史、设置都保留")
+                            say(tr("已清理 %s 个缓存文件，收藏、历史、设置都保留", n))
                         }
                     }
                 }
             }
 
-            Panel("关于") {
+            Panel(tr("关于")) {
                 Text(
-                    "TVbox OS ${BuildConfig.VERSION_NAME.removeSuffix("-tv")} · 开源（MIT）",
+                    tr("TVbox OS %s · 开源（MIT）", BuildConfig.VERSION_NAME.removeSuffix("-tv")),
                     color = TextMain, fontSize = 13.sp, fontWeight = FontWeight.SemiBold
                 )
                 Hint(
-                    "只提供播放能力，不含任何影视内容与直播源。\n" +
-                        "支持：TVBox 单仓 / 多仓 JSON 接口、XML / JSON CMS 站点、m3u / txt 直播源、XMLTV 时间轴、外挂字幕、手机画中画。\n" +
-                        "不支持：JS / JAR 爬虫站点、WebView 嗅探解析。\n" +
-                        "设备：${deviceName()}"
+                    tr("只提供播放能力，不含任何影视内容与直播源。\n") +
+                        tr("支持：TVBox 单仓 / 多仓 JSON 接口、XML / JSON CMS 站点、m3u / txt 直播源、XMLTV 时间轴、外挂字幕、手机画中画。\n") +
+                        tr("不支持：JS / JAR 爬虫站点、WebView 嗅探解析。\n") +
+                        tr("设备：%s", deviceName())
                 )
+                Spacer(Modifier.height(12.dp))
+                Text(tr("我的其他项目"), color = TextSub, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                LinkRow("GitHub · A-Legado Releases", "https://github.com/looomix/A-Legado/releases")
+                Text(tr("联系邮箱"), color = TextSub, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 12.dp))
+                LinkRow("wu011111@gmail.com", "mailto:wu011111@gmail.com")
             }
         }
 
@@ -646,16 +725,16 @@ fun SettingsScreen(config: AppConfig, onBack: () -> Unit, onReload: () -> Unit) 
         AlertDialog(
             onDismissRequest = { showCrash = false },
             confirmButton = {
-                TextButton(onClick = { showCrash = false }) { Text("关闭") }
+                TextButton(onClick = { showCrash = false }) { Text(tr("关闭")) }
             },
             dismissButton = {
                 TextButton(onClick = {
                     Crash.clear(ctx)
                     crashText = null
                     showCrash = false
-                }) { Text("清除记录") }
+                }) { Text(tr("清除记录")) }
             },
-            title = { Text("上次异常", color = TextMain) },
+            title = { Text(tr("上次异常"), color = TextMain) },
             text = {
                 Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
                     Text(crashText.orEmpty(), color = TextSub, fontSize = 11.sp, lineHeight = 16.sp)
@@ -676,7 +755,7 @@ fun SettingsScreen(config: AppConfig, onBack: () -> Unit, onReload: () -> Unit) 
                 Store.configUrl = newUrl
                 scope.launch {
                     val ok = Repo.reload()
-                    say(if (ok) "手机推送的接口已生效" else (Repo.error ?: "推送的接口加载失败"), ok)
+                    say(if (ok) tr("手机推送的接口已生效") else (Repo.error ?: tr("推送的接口加载失败")), ok)
                     if (ok) onReload()
                 }
             },
@@ -693,8 +772,8 @@ private fun SitesDialog(config: AppConfig, onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
     AlertDialog(
         onDismissRequest = onDismiss,
-        confirmButton = { TextButton(onClick = onDismiss) { Text("关闭") } },
-        title = { Text("站点管理", color = TextMain) },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(tr("关闭")) } },
+        title = { Text(tr("站点管理"), color = TextMain) },
         text = {
             Column(Modifier.heightIn(max = 430.dp).verticalScroll(rememberScrollState())) {
                 Row(
@@ -702,7 +781,7 @@ private fun SitesDialog(config: AppConfig, onDismiss: () -> Unit) {
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    TextButtonSmall(if (testing) "测速中…" else "测速全部站点") {
+                    TextButtonSmall(if (testing) tr("测速中…") else tr("测速全部站点")) {
                         if (testing) return@TextButtonSmall
                         testing = true
                         scope.launch {
@@ -725,7 +804,7 @@ private fun SitesDialog(config: AppConfig, onDismiss: () -> Unit) {
                             tick += 1
                         }
                     }
-                    if (testDone) Text("测速完成，按延迟排序", color = Accent, fontSize = 11.sp)
+                    if (testDone) Text(tr("测速完成，按延迟排序"), color = Accent, fontSize = 11.sp)
                 }
                 val latencies = remember(tick) { Store.siteLatency() }
                 val sorted = remember(tick) {
@@ -753,25 +832,25 @@ private fun SitesDialog(config: AppConfig, onDismiss: () -> Unit) {
                             )
                             if (latency != null) {
                                 Text(
-                                    if (latency < 0) "超时/失败" else "响应 $latency ms",
+                                    if (latency < 0) tr("超时/失败") else tr("响应 %s ms", latency),
                                     color = if (latency in 0..1500) Accent else TextSub,
                                     fontSize = 10.sp
                                 )
                             }
                         }
-                        TextButtonSmall(if (pinned) "取消置顶" else "置顶") {
+                        TextButtonSmall(if (pinned) tr("取消置顶") else tr("置顶")) {
                             Store.togglePinSite(site.key)
                             tick += 1
                         }
                         Spacer(Modifier.width(6.dp))
-                        TextButtonSmall(if (hidden) "显示" else "隐藏") {
+                        TextButtonSmall(if (hidden) tr("显示") else tr("隐藏")) {
                             Store.toggleHiddenSite(site.key)
                             tick += 1
                         }
                     }
                 }
                 if (config.playableSites.isEmpty()) {
-                    Text("接口里还没有可用站点", color = TextSub, fontSize = 12.sp)
+                    Text(tr("接口里还没有可用站点"), color = TextSub, fontSize = 12.sp)
                 }
             }
         },
@@ -809,23 +888,23 @@ private fun LanDialog(current: String, onSubmit: (String) -> Unit, onDismiss: ()
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        confirmButton = { TextButton(onClick = onDismiss) { Text("关闭") } },
-        title = { Text("手机扫码配置", color = TextMain) },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(tr("关闭")) } },
+        title = { Text(tr("手机扫码配置"), color = TextMain) },
         text = {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 if (qr != null) {
                     Image(
                         bitmap = qr.asImageBitmap(),
-                        contentDescription = "配置二维码",
+                        contentDescription = tr("配置二维码"),
                         modifier = Modifier.size(220.dp).background(Color.White, RoundedCornerShape(8.dp))
                     )
                     Text(url, color = TextMain, fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp))
                     Text(
-                        "手机和电视连同一个 WiFi，扫码后可当遥控器、远程输入搜索词、推送接口地址。会话 5 分钟有效。",
+                        tr("手机和电视连同一个 WiFi，扫码后可当遥控器、远程输入搜索词、推送接口地址。会话 5 分钟有效。"),
                         color = TextSub, fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp)
                     )
                 } else {
-                    Text("没拿到局域网 IP，请确认电视已连 WiFi / 网线", color = Danger, fontSize = 12.sp)
+                    Text(tr("没拿到局域网 IP，请确认电视已连 WiFi / 网线"), color = Danger, fontSize = 12.sp)
                 }
             }
         },
@@ -857,13 +936,13 @@ fun OnboardingScreen(tv: Boolean) {
             Spacer(Modifier.height(16.dp))
             Text("TVbox OS", color = TextMain, fontSize = 26.sp, fontWeight = FontWeight.Bold)
             Text(
-                "一个空壳，导入接口后才有内容。",
+                tr("一个空壳，导入接口后才有内容。"),
                 color = TextSub, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp)
             )
 
-            Field(url, { url = it.trim() }, "TVBox JSON 接口地址", Modifier.padding(top = 22.dp))
+            Field(url, { url = it.trim() }, tr("TVBox JSON 接口地址"), Modifier.padding(top = 22.dp))
             Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                TextButtonSmall(if (busy) "加载中…" else "加载接口") {
+                TextButtonSmall(if (busy) tr("加载中…") else tr("加载接口")) {
                     if (busy) return@TextButtonSmall
                     scope.launch {
                         busy = true
@@ -873,7 +952,7 @@ fun OnboardingScreen(tv: Boolean) {
                         if (!ok) msg = Repo.error
                     }
                 }
-                TextButtonSmall("粘贴 JSON") {
+                TextButtonSmall(tr("粘贴 JSON")) {
                     scope.launch {
                         busy = true
                         msg = Repo.loadFromText(clip.getText()?.text.orEmpty())
@@ -881,14 +960,14 @@ fun OnboardingScreen(tv: Boolean) {
                     }
                 }
             }
-            Text("或者先只放一个直播源", color = TextSub, fontSize = 12.sp, modifier = Modifier.padding(top = 26.dp))
-            Field(liveUrl, { liveUrl = it.trim() }, "m3u / txt 直播源地址", Modifier.padding(top = 8.dp))
+            Text(tr("或者先只放一个直播源"), color = TextSub, fontSize = 12.sp, modifier = Modifier.padding(top = 26.dp))
+            Field(liveUrl, { liveUrl = it.trim() }, tr("m3u / txt 直播源地址"), Modifier.padding(top = 8.dp))
             Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                TextButtonSmall("只看直播") {
+                TextButtonSmall(tr("只看直播")) {
                     if (liveUrl.startsWith("http")) {
                         val json = org.json.JSONObject()
                             .put("lives", org.json.JSONArray().put(
-                                org.json.JSONObject().put("name", "默认直播源").put("url", liveUrl)
+                                org.json.JSONObject().put("name", tr("默认直播源")).put("url", liveUrl)
                             ))
                         scope.launch {
                             val err = Repo.loadFromText(json.toString())
@@ -896,7 +975,7 @@ fun OnboardingScreen(tv: Boolean) {
                             // 记到 extraLive：以后换成普通接口时这条直播源不会被覆盖掉
                             if (err == null) runCatching { Store.extraLive = liveUrl }
                         }
-                    } else msg = "先填一个以 http 开头的直播源地址"
+                    } else msg = tr("先填一个以 http 开头的直播源地址")
                 }
             }
 
@@ -906,12 +985,12 @@ fun OnboardingScreen(tv: Boolean) {
                 Row(Modifier.padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                     CircularProgressIndicator(color = Brand, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("正在拉取接口…", color = TextSub, fontSize = 12.sp)
+                    Text(tr("正在拉取接口…"), color = TextSub, fontSize = 12.sp)
                 }
             }
 
             Text(
-                "本应用不提供任何影视资源，请使用你有权访问的源。",
+                tr("本应用不提供任何影视资源，请使用你有权访问的源。"),
                 color = TextSub.copy(alpha = 0.7f), fontSize = 11.sp,
                 modifier = Modifier.padding(top = 28.dp)
             )

@@ -87,7 +87,7 @@ class LanConfigServer(private val port: Int = 8899, host: String? = null) :
             return newFixedLengthResponse(Response.Status.FORBIDDEN, "text/plain", "lan only")
         }
         if (uri == "/ping") return newFixedLengthResponse(Response.Status.OK, "text/plain", "ok")
-        if (expired()) return page("<p class='err'>会话已过期，请在电视上重新打开二维码。</p>", "", "")
+        if (expired()) return page("<p class='err'>${tr("会话已过期，请在电视上重新打开二维码。")}</p>", "", "")
 
         when (uri) {
             "/save" -> {
@@ -95,9 +95,9 @@ class LanConfigServer(private val port: Int = 8899, host: String? = null) :
                 val url = session.parameters["url"]?.firstOrNull()?.trim().orEmpty()
                 if (url.startsWith("https://") || url.startsWith("http://")) {
                     onSubmit?.invoke(url)
-                    return page("<p class='ok'>已发送给电视，请回到电视查看。</p>", url, token)
+                    return page("<p class='ok'>${tr("已发送给电视，请回到电视查看。")}</p>", url, token)
                 }
-                return page("<p class='err'>地址要以 http(s) 开头。</p>", url, token)
+                return page("<p class='err'>${tr("地址要以 http(s) 开头。")}</p>", url, token)
             }
             "/cmd" -> {
                 if (!valid(session)) return forbidden()
@@ -110,7 +110,8 @@ class LanConfigServer(private val port: Int = 8899, host: String? = null) :
                 val kw = session.parameters["kw"]?.firstOrNull()?.trim().orEmpty()
                 if (kw.isNotBlank()) RemoteBus.send("search:$kw")
                 return page(
-                    if (kw.isBlank()) "<p class='err'>先输入片名。</p>" else "<p class='ok'>已发送「${escape(kw)}」到电视。</p>",
+                    if (kw.isBlank()) "<p class='err'>${tr("先输入片名。")}</p>"
+                    else "<p class='ok'>${tr("已发送「%s」到电视。", escape(kw))}</p>",
                     "", token
                 )
             }
@@ -125,10 +126,11 @@ class LanConfigServer(private val port: Int = 8899, host: String? = null) :
         val t = if (token.isBlank()) "" else "&t=$token"
         val digits = (1..9).joinToString("") { "<button onclick=\"cmd('$it')\">$it</button>" } +
             "<button onclick=\"cmd('0')\">0</button>"
+        val langTag = L10n.locale().toLanguageTag().ifBlank { "zh-CN" }
         val html = """
-<!doctype html><html lang="zh"><head><meta charset="utf-8">
+<!doctype html><html lang="$langTag"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
-<title>TVbox OS 遥控</title>
+<title>${tr("TVbox OS 遥控")}</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#0b0d12;color:#edeff5;font-family:-apple-system,system-ui,sans-serif;padding:20px;max-width:520px;margin:0 auto}
 h1{font-size:20px;margin:0 0 4px}h2{font-size:14px;margin:24px 0 8px;color:#9aa4b8;font-weight:600}
@@ -145,30 +147,30 @@ button:active{background:#2e7bff}
 .tip{color:#6c778c;font-size:12px;line-height:1.6;margin-top:22px}
 hr{border:0;border-top:1px solid #202736;margin:22px 0}
 </style></head><body>
-<h1>TVbox OS 遥控</h1><p class="sub">手机与电视同一 WiFi。会话 5 分钟后自动失效。</p>
+<h1>${tr("TVbox OS 遥控")}</h1><p class="sub">${tr("手机与电视同一 WiFi。会话 5 分钟后自动失效。")}</p>
 $extra
-<h2>搜索片名（发到电视搜索框）</h2>
+<h2>${tr("搜索片名（发到电视搜索框）")}</h2>
 <form method="get" action="/search" onsubmit="return kw.value.trim().length>0">
 <input type="hidden" name="t" value="$token">
-<input name="kw" placeholder="输入片名，点发送" autocomplete="off">
-<button class="primary" type="submit">发送到电视搜索</button>
+<input name="kw" placeholder="${tr("输入片名，点发送")}" autocomplete="off">
+<button class="primary" type="submit">${tr("发送到电视搜索")}</button>
 </form>
-<h2>遥控器</h2>
+<h2>${tr("遥控器")}</h2>
 <div class="pad">
-<button onclick="cmd('back')">返回</button><button onclick="cmd('up')">↑</button><button onclick="cmd('menu')">菜单</button>
+<button onclick="cmd('back')">${tr("返回")}</button><button onclick="cmd('up')">↑</button><button onclick="cmd('menu')">${tr("菜单")}</button>
 <button onclick="cmd('left')">←</button><button onclick="cmd('ok')">OK</button><button onclick="cmd('right')">→</button>
-<button onclick="cmd('prev')">上一个</button><button onclick="cmd('down')">↓</button><button onclick="cmd('next')">下一个</button>
+<button onclick="cmd('prev')">${tr("上一个")}</button><button onclick="cmd('down')">↓</button><button onclick="cmd('next')">${tr("下一个")}</button>
 </div>
-<h2>数字选台 / 集数</h2>
+<h2>${tr("数字选台 / 集数")}</h2>
 <div class="num">$digits</div>
 <hr>
-<h2>推送接口地址</h2>
+<h2>${tr("推送接口地址")}</h2>
 <form method="get" action="/save">
 <input type="hidden" name="t" value="$token">
 <input name="url" placeholder="https://example.com/tvbox.json" value="${escape(value)}">
-<button class="primary" type="submit">推送到电视</button>
+<button class="primary" type="submit">${tr("推送到电视")}</button>
 </form>
-<p class="tip">遥控器在播放器/搜索页生效；接口地址在任何页面都可推送。</p>
+<p class="tip">${tr("遥控器在播放器/搜索页生效；接口地址在任何页面都可推送。")}</p>
 <script>
 function cmd(k){fetch('/cmd?key='+encodeURIComponent(k)+'$t').catch(function(){})}
 </script>

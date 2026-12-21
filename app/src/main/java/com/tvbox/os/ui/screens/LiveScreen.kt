@@ -77,6 +77,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import com.tvbox.os.util.tr
 
 private const val MEASURE_CONCURRENCY = 32
 private const val MEASURE_TIMEOUT_MS = 3000
@@ -123,10 +124,10 @@ fun LiveScreen(config: AppConfig, tv: Boolean, onSettings: () -> Unit) {
         latency = emptyMap()
         channels = runCatching { LiveApi.load(s) }.getOrElse {
             // 底层异常原文（Failed to connect to …）对用户没有意义，翻译成人话
-            error = com.tvbox.os.util.friendlyError(it, "直播源加载失败")
+            error = com.tvbox.os.util.friendlyError(it, tr("直播源加载失败"))
             emptyList()
         }
-        if (channels.isEmpty() && error == null) error = "这个源没解析出频道"
+        if (channels.isEmpty() && error == null) error = tr("这个源没解析出频道")
         failedSources = if (channels.isEmpty()) failedSources + s.url else failedSources - s.url
         loading = false
         val epg = Store.epgUrl
@@ -147,7 +148,7 @@ fun LiveScreen(config: AppConfig, tv: Boolean, onSettings: () -> Unit) {
             LiveApi.fallbackUrls(ch.name, ch.url).firstOrNull() ?: ch.url
         } else ch.url
         if (knownBad && target == ch.url) {
-            android.widget.Toast.makeText(ctx, "这个源上次测速失败，仍尝试打开", android.widget.Toast.LENGTH_SHORT).show()
+            android.widget.Toast.makeText(ctx, tr("这个源上次测速失败，仍尝试打开"), android.widget.Toast.LENGTH_SHORT).show()
         }
         com.tvbox.os.util.PlayerLaunch.live(
             ctx, source?.url.orEmpty(), target, ch.name,
@@ -183,10 +184,10 @@ fun LiveScreen(config: AppConfig, tv: Boolean, onSettings: () -> Unit) {
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         PageTitle(
-            "电视直播",
-            "共 ${channels.size} 个频道 · ${sources.size} 个源" +
-                (if (failedSources.isNotEmpty()) " · ${failedSources.size} 个源没频道" else "") +
-                if (epgReady) " · 已加载节目单" else ""
+            tr("电视直播"),
+            tr("共 %s 个频道 · %s 个源", channels.size, sources.size) +
+                (if (failedSources.isNotEmpty()) tr(" · %s 个源没频道", failedSources.size) else "") +
+                if (epgReady) tr(" · 已加载节目单") else ""
         )
         // 操作按钮单独一行、可横向滚动：手机上 4 个按钮挤在标题右侧会溢出/压缩标题
         Row(
@@ -197,8 +198,8 @@ fun LiveScreen(config: AppConfig, tv: Boolean, onSettings: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            TextButtonSmall("节目单") { guideOpen = true }
-            TextButtonSmall(if (testing) "测速中…" else "测速") {
+            TextButtonSmall(tr("节目单")) { guideOpen = true }
+            TextButtonSmall(if (testing) tr("测速中…") else tr("测速")) {
                 if (testing) return@TextButtonSmall
                 testing = true
                 scope.launch {
@@ -217,11 +218,11 @@ fun LiveScreen(config: AppConfig, tv: Boolean, onSettings: () -> Unit) {
                     testing = false
                 }
             }
-            TextButtonSmall("多画面") {
+            TextButtonSmall(tr("多画面")) {
                 // 把当前筛选后的频道交给多画面页，最多 4 路（#20）
                 val picked = shown.take(Store.multiViewMax.coerceIn(2, 4))
                 if (picked.size < 2) {
-                    android.widget.Toast.makeText(ctx, "至少要有 2 个频道才能多画面", android.widget.Toast.LENGTH_SHORT).show()
+                    android.widget.Toast.makeText(ctx, tr("至少要有 2 个频道才能多画面"), android.widget.Toast.LENGTH_SHORT).show()
                 } else {
                     com.tvbox.os.util.PlayerLaunch.multiview(
                         ctx,
@@ -232,7 +233,7 @@ fun LiveScreen(config: AppConfig, tv: Boolean, onSettings: () -> Unit) {
                     )
                 }
             }
-            TextButtonSmall("设置", onSettings)
+            TextButtonSmall(tr("设置"), onSettings)
         }
 
         if (sources.size > 1) {
@@ -242,7 +243,7 @@ fun LiveScreen(config: AppConfig, tv: Boolean, onSettings: () -> Unit) {
             ) {
                 items(sources.indices.toList(), key = { "src:$it" }) { i ->
                     val broken = sources[i].url in failedSources
-                    Pill(sources[i].name + if (broken) " · 无频道" else "", selectedSource == i) { selectedSource = i }
+                    Pill(sources[i].name + if (broken) tr(" · 无频道") else "", selectedSource == i) { selectedSource = i }
                 }
             }
         }
@@ -252,20 +253,20 @@ fun LiveScreen(config: AppConfig, tv: Boolean, onSettings: () -> Unit) {
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                itemsIndexed(groups, key = { i, _ -> "g:$i" }) { _, g -> Pill(g, filter == g) { filter = g } }
+                itemsIndexed(groups, key = { i, _ -> "g:$i" }) { _, g -> Pill(groupLabel(g), filter == g) { filter = g } }
                 if (latency.isNotEmpty()) {
-                    item { Pill("仅看可用", onlyOk) { onlyOk = !onlyOk } }
-                    item { Pill("按延迟排序", sortByLatency) { sortByLatency = !sortByLatency } }
+                    item { Pill(tr("仅看可用"), onlyOk) { onlyOk = !onlyOk } }
+                    item { Pill(tr("按延迟排序"), sortByLatency) { sortByLatency = !sortByLatency } }
                 }
             }
         }
 
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when {
-                loading -> LoadingBox("正在解析直播源…")
-                sources.isEmpty() -> EmptyBox("还没有直播源", "去设置里填 m3u / txt 地址，或换一个带直播的接口")
-                channels.isEmpty() -> EmptyBox(error ?: "没有频道")
-                shown.isEmpty() -> EmptyBox("没有符合筛选的频道", "试试切换分组或关闭「仅看可用」")
+                loading -> LoadingBox(tr("正在解析直播源…"))
+                sources.isEmpty() -> EmptyBox(tr("还没有直播源"), tr("去设置里填 m3u / txt 地址，或换一个带直播的接口"))
+                channels.isEmpty() -> EmptyBox(error ?: tr("没有频道"))
+                shown.isEmpty() -> EmptyBox(tr("没有符合筛选的频道"), tr("试试切换分组或关闭「仅看可用」"))
                 else -> LazyVerticalGrid(
                     columns = GridCells.Fixed(if (tv) 4 else 2),
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 20.dp),
@@ -353,7 +354,7 @@ private fun ChannelCard(
                     when {
                         now.isNotBlank() -> now
                         ch.group.isNotBlank() -> ch.group
-                        else -> "长按收藏"
+                        else -> tr("长按收藏")
                     },
                     color = TextSub, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
                 )
@@ -368,4 +369,10 @@ private fun ChannelCard(
             }
         }
     }
+}
+
+/** 分组标签：内置分组按当前语言显示，站点自带分组名原样展示；筛选值仍存中文 key，切语言不失效 */
+private fun groupLabel(g: String): String = when (g) {
+    "全部", "★ 收藏", "未分组" -> tr(g)
+    else -> g
 }

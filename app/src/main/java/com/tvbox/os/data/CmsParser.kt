@@ -2,6 +2,7 @@ package com.tvbox.os.data
 
 import org.json.JSONArray
 import org.json.JSONObject
+import com.tvbox.os.util.tr
 
 /**
  * 纯解析层：不依赖 Android API，也不发网络请求。
@@ -145,7 +146,7 @@ object CmsParser {
 
         val pairs = if (ddFlags.isNotEmpty()) ddFlags else puFlags
         val lines = if (pairs.isNotEmpty()) {
-            pairs.map { (flag, urlStr) -> PlayLine(flag.ifBlank { "线路" }, parseEpisodes(urlStr)) }
+            pairs.map { (flag, urlStr) -> PlayLine(flag.ifBlank { tr("线路") }, parseEpisodes(urlStr)) }
                 .filter { it.episodes.isNotEmpty() }
         } else {
             buildLines(
@@ -184,7 +185,7 @@ object CmsParser {
         playUrl.forEachIndexed { index, block ->
             val eps = parseEpisodes(block)
             if (eps.isNotEmpty()) {
-                val name = from.getOrNull(index)?.ifBlank { null } ?: "线路${index + 1}"
+                val name = from.getOrNull(index)?.ifBlank { null } ?: tr("线路%s", index + 1)
                 lines += PlayLine(name.trim(), eps)
             }
         }
@@ -200,9 +201,9 @@ object CmsParser {
                 if (piece.isBlank()) return@mapNotNull null
                 val idx = piece.indexOf('$')
                 when {
-                    idx < 0 -> if (piece.startsWith("http")) Episode("正片", piece) else null
+                    idx < 0 -> if (piece.startsWith("http")) Episode(tr("正片"), piece) else null
                     else -> {
-                        val name = piece.substring(0, idx).trim().ifBlank { "正片" }
+                        val name = piece.substring(0, idx).trim().ifBlank { tr("正片") }
                         val url = piece.substring(idx + 1).trim()
                         if (url.startsWith("http") || url.startsWith("magnet") || url.startsWith("ftp")) {
                             Episode(name, url)

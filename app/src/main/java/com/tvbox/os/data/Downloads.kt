@@ -20,6 +20,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import com.tvbox.os.util.tr
 
 /**
  * 离线下载管理器（#13）。
@@ -184,7 +185,7 @@ object Downloads {
     }
 
     private fun ensureReady() {
-        check(ready) { "Downloads 未在 App.onCreate 初始化" }
+        check(ready) { tr("Downloads 未在 App.onCreate 初始化") }
     }
 
     private fun existingBytes(fileName: String): Long =
@@ -209,19 +210,19 @@ object Downloads {
      */
     internal fun mediaRejectReason(file: File, contentType: String?): String? {
         val len = runCatching { file.length() }.getOrDefault(0L)
-        if (len <= 0L) return "下到的文件是空的"
+        if (len <= 0L) return tr("下到的文件是空的")
         val ct = contentType.orEmpty().lowercase()
         if (ct.contains("text/html") || ct.contains("application/xhtml") ||
             ct.contains("application/json") || ct.contains("text/plain")
-        ) return "源返回的是网页/文本，不是视频（这条线路可能在站点内解析）"
+        ) return tr("源返回的是网页/文本，不是视频（这条线路可能在站点内解析）")
         val head = ByteArray(512)
         val n = runCatching { file.inputStream().use { it.read(head) } }.getOrDefault(-1)
         if (n > 0) {
             val text = String(head, 0, n, Charsets.UTF_8).trimStart('\uFEFF', ' ', '\r', '\n', '\t')
             if (text.startsWith("<") || text.startsWith("{") || text.startsWith("#EXTM3U"))
-                return "源返回的是网页或播放列表，不是视频（这条线路可能在站点内解析）"
+                return tr("源返回的是网页或播放列表，不是视频（这条线路可能在站点内解析）")
         }
-        if (len < 1024L) return "下到的文件只有 $len 字节，不是有效视频"
+        if (len < 1024L) return tr("下到的文件只有 %s 字节，不是有效视频", len)
         return null
     }
 
@@ -283,13 +284,13 @@ object Downloads {
             Resolve.playable(snapshot.rawUrl)
         } catch (e: Resolve.NotAStreamException) {
             // 这条线路本身就是网页：再下下去只会得到一份 HTML，绝不能当「已完成」
-            markFailed(id, e.message ?: "这条线路是站点网页，无法离线缓存")
+            markFailed(id, e.message ?: tr("这条线路是站点网页，无法离线缓存"))
             return
         } catch (_: Throwable) {
             snapshot.rawUrl
         }
         if (real.isBlank()) {
-            markFailed(id, "没有可用的下载地址")
+            markFailed(id, tr("没有可用的下载地址"))
             return
         }
 
@@ -326,7 +327,7 @@ object Downloads {
             }
             return
         } catch (e: Throwable) {
-            markFailed(id, e.message?.take(60) ?: "HLS 下载失败")
+            markFailed(id, e.message?.take(60) ?: tr("HLS 下载失败"))
             return
         }
 
@@ -340,7 +341,7 @@ object Downloads {
                 if (!resp.isSuccessful && resp.code != 206) {
                     throw java.io.IOException("HTTP ${resp.code}")
                 }
-                val body = resp.body ?: throw java.io.IOException("空响应")
+                val body = resp.body ?: throw java.io.IOException(tr("空响应"))
                 val append = resp.code == 206 && done > 0
                 if (!append) { done = 0; runCatching { file.delete() } }
                 val contentLen = body.contentLength()
@@ -396,7 +397,7 @@ object Downloads {
                         status = FAILED,
                         bytes = runCatching { file.length() }.getOrDefault(0L),
                         total = total,
-                        error = e.message?.take(60) ?: "下载失败"
+                        error = e.message?.take(60) ?: tr("下载失败")
                     )
                 }
                 persistLocked()

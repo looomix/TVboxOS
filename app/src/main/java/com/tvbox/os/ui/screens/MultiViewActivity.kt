@@ -62,6 +62,7 @@ import com.tvbox.os.ui.theme.TVBoxTheme
 import com.tvbox.os.data.Store
 import org.json.JSONArray
 import org.json.JSONObject
+import com.tvbox.os.util.tr
 
 /**
  * 多画面（#20）：同屏最多 4 路直播，点击某路切换声音来源。
@@ -167,7 +168,7 @@ private fun MultiViewScreen(channels: List<MultiViewActivity.Channel>, sourceNam
                 .apply {
                     addListener(object : Player.Listener {
                         override fun onPlayerError(error: PlaybackException) {
-                            errors = errors + (idx to (error.errorCodeName.ifBlank { "播放失败" }))
+                            errors = errors + (idx to (error.errorCodeName.ifBlank { tr("播放失败") }))
                         }
                         override fun onPlaybackStateChanged(playbackState: Int) {
                             if (playbackState == Player.STATE_READY) errors = errors - idx
@@ -196,17 +197,17 @@ private fun MultiViewScreen(channels: List<MultiViewActivity.Channel>, sourceNam
             Box(
                 Modifier.size(36.dp).clip(RoundedCornerShape(9.dp)).clickable { onFinish() },
                 contentAlignment = Alignment.Center
-            ) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回", tint = TextMain) }
+            ) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("返回"), tint = TextMain) }
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
-                Text("多画面 · ${sourceName.ifBlank { "直播" }}", color = TextMain, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                Text("${slots.size} 路同屏 · 点击画面切换声音 · 弱网可能卡顿", color = TextSub, fontSize = 10.sp)
+                Text(tr("多画面 · %s", sourceName.ifBlank { tr("直播") }), color = TextMain, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                Text(tr("%s 路同屏 · 点击画面切换声音 · 弱网可能卡顿", slots.size), color = TextSub, fontSize = 10.sp)
             }
         }
 
         if (slots.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("没有可播放的频道", color = TextSub, fontSize = 13.sp)
+                Text(tr("没有可播放的频道"), color = TextSub, fontSize = 13.sp)
             }
         } else {
             // 奇数路用 2 列网格，补空格；用全局序号映射播放器，避免同名频道共用同一路
@@ -271,7 +272,7 @@ private fun MultiViewTile(
                 contentAlignment = Alignment.Center
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("这一路没播出来", color = Color(0xFFFF8A80), fontSize = 12.sp)
+                    Text(tr("这一路没播出来"), color = Color(0xFFFF8A80), fontSize = 12.sp)
                     Text(error, color = TextSub, fontSize = 10.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }

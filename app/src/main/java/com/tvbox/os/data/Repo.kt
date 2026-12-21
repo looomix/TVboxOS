@@ -6,6 +6,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
+import com.tvbox.os.util.tr
 
 object Repo {
     lateinit var net: Net
@@ -25,7 +26,7 @@ object Repo {
 
     private suspend fun reload(url: String): Boolean = withContext(Dispatchers.IO) {
         if (url.isBlank()) {
-            _error.value = "还没有配置接口地址"
+            _error.value = tr("还没有配置接口地址")
             return@withContext false
         }
         _error.value = null
@@ -33,8 +34,8 @@ object Repo {
         // 给到 45 秒，仍保留超时回落缓存，避免死链时无限转圈。
         val done = withTimeoutOrNull(45_000L) { loadAndApply(url) }
         if (done == null) {
-            val ok = useCache("接口响应超时")
-            if (!ok) _error.value = "接口响应超时，检查网络或换个地址"
+            val ok = useCache(tr("接口响应超时"))
+            if (!ok) _error.value = tr("接口响应超时，检查网络或换个地址")
             return@withContext ok
         }
         done
@@ -45,8 +46,8 @@ object Repo {
             // 首屏最多等 12 秒，超时就回落到上次缓存
             val cfg = ConfigRepo.load(url, timeoutSec = 12)
             if (cfg.playableSites.isEmpty() && cfg.lives.isEmpty()) {
-                val ok = useCache("接口里没有可用的站点或直播源")
-                if (!ok) _error.value = "接口里没有可用的站点或直播源"
+                val ok = useCache(tr("接口里没有可用的站点或直播源"))
+                if (!ok) _error.value = tr("接口里没有可用的站点或直播源")
                 return _config.value != null
             }
             _config.value = cfg
@@ -54,7 +55,7 @@ object Repo {
             Store.configAt = System.currentTimeMillis()
             true
         } catch (e: Exception) {
-            val reason = friendlyError(e, "配置加载失败")
+            val reason = friendlyError(e, tr("配置加载失败"))
             val ok = useCache(reason)
             if (!ok) _error.value = reason
             ok
@@ -68,7 +69,7 @@ object Repo {
         val cfg = runCatching { ConfigRepo.parse(JSONObject(cache)) }.getOrNull() ?: return false
         if (cfg.playableSites.isEmpty() && cfg.lives.isEmpty()) return false
         _config.value = cfg
-        _error.value = "$reason（已使用上次缓存）"
+        _error.value = tr("%s（已使用上次缓存）", reason)
         return true
     }
 
@@ -79,7 +80,7 @@ object Repo {
     suspend fun loadFromUrl(url: String): Boolean {
         val target = url.trim()
         if (target.isBlank()) {
-            _error.value = "接口地址不能为空"
+            _error.value = tr("接口地址不能为空")
             return false
         }
         val ok = reload(target)
@@ -91,14 +92,14 @@ object Repo {
     suspend fun loadFromText(text: String): String? {
         return try {
             val cfg = ConfigRepo.loadFromText(text)
-            if (cfg.playableSites.isEmpty() && cfg.lives.isEmpty()) return "配置里没有可用的站点或直播源"
+            if (cfg.playableSites.isEmpty() && cfg.lives.isEmpty()) return tr("配置里没有可用的站点或直播源")
             _config.value = cfg
             Store.configCache = ConfigRepo.toJson(cfg)
             Store.configAt = System.currentTimeMillis()
             _error.value = null
             null
         } catch (e: Exception) {
-            e.message ?: "解析失败"
+            e.message ?: tr("解析失败")
         }
     }
 
@@ -163,7 +164,7 @@ object Resolve {
         }
         // 解析接口没结果，再确认一下这个地址是不是网页（分享页/详情页），是就明确告诉用户
         if (looksLikeHtml(raw)) {
-            throw NotAStreamException("这条线路是站点网页，需要站点自带的解析，本应用暂不支持；换一条线路或换个站点试试")
+            throw NotAStreamException(tr("这条线路是站点网页，需要站点自带的解析，本应用暂不支持；换一条线路或换个站点试试"))
         }
         raw
     }

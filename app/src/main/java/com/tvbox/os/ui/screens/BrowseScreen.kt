@@ -49,6 +49,7 @@ import com.tvbox.os.ui.theme.Surface1
 import com.tvbox.os.ui.theme.TextMain
 import com.tvbox.os.ui.theme.TextSub
 import kotlinx.coroutines.launch
+import com.tvbox.os.util.tr
 
 @Composable
 fun BrowseScreen(
@@ -59,14 +60,14 @@ fun BrowseScreen(
 ) {
     if (site == null) {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
-            TopBar("站点不存在", onBack)
-            EmptyBox("这个站点已被接口移除，返回重新选择")
+            TopBar(tr("站点不存在"), onBack)
+            EmptyBox(tr("这个站点已被接口移除，返回重新选择"))
         }
         return
     }
 
     var categories by remember(site.key) { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
-    var selected by remember(site.key) { mutableStateOf("" to "全部") }
+    var selected by remember(site.key) { mutableStateOf("" to "") }
     var list by remember(site.key) { mutableStateOf<List<Vod>>(emptyList()) }
     var page by remember(site.key) { mutableStateOf(1) }
     var pageCount by remember(site.key) { mutableStateOf(1) }
@@ -88,9 +89,9 @@ fun BrowseScreen(
                 list = it.items
                 page = 1
                 pageCount = it.pageCount
-                if (it.items.isEmpty()) error = "这个分类下没有内容"
+                if (it.items.isEmpty()) error = tr("这个分类下没有内容")
             }
-            .onFailure { error = it.message ?: "站点请求失败" }
+            .onFailure { error = it.message ?: tr("站点请求失败") }
         loading = false
     }
 
@@ -106,7 +107,7 @@ fun BrowseScreen(
                     list = it.items
                     page = 1
                     pageCount = it.pageCount
-                    if (it.items.isEmpty()) error = "这个分类下没有内容"
+                    if (it.items.isEmpty()) error = tr("这个分类下没有内容")
                 }
                 .onFailure { error = it.message }
             loading = false
@@ -117,8 +118,8 @@ fun BrowseScreen(
         TopBar(site.name, onBack) {
             Text(
                 // 之前只显示已加载条数，容易被当成站点总片量
-                if (page >= pageCount) "共 ${list.size} 部"
-                else "已加载 ${list.size} 部 · ${page}/${pageCount} 页",
+                if (page >= pageCount) tr("共 %s 部", list.size)
+                else tr("已加载 %s 部 · %s/%s 页", list.size, page, pageCount),
                 color = TextSub,
                 fontSize = 12.sp,
                 modifier = Modifier.padding(end = 12.dp)
@@ -131,7 +132,7 @@ fun BrowseScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 item {
-                    Pill("全部", selected.first.isEmpty()) { switchType("", "全部") }
+                    Pill(tr("全部"), selected.first.isEmpty()) { switchType("", "") }
                 }
                 itemsIndexed(categories, key = { i, _ -> "c$i" }) { _, (id, name) ->
                     Pill(name, selected.first == id) { switchType(id, name) }
@@ -143,9 +144,9 @@ fun BrowseScreen(
             when {
                 loading -> LoadingBox()
                 list.isEmpty() -> EmptyBox(
-                    text = error ?: "没有内容，换个分类试试",
-                    hint = if (error != null) "站点临时不可用时可重试，长期失效请换站点" else "",
-                    action = if (error != null) "重试" else "",
+                    text = error ?: tr("没有内容，换个分类试试"),
+                    hint = if (error != null) tr("站点临时不可用时可重试，长期失效请换站点") else "",
+                    action = if (error != null) tr("重试") else "",
                     onAction = if (error != null) ({ reloadKey++ }) else null
                 )
                 else -> LazyVerticalGrid(
@@ -180,9 +181,9 @@ fun BrowseScreen(
                                                 }
                                                 .onFailure { e ->
                                                     // 之前静默失败，用户只会觉得按钮没反应
-                                                    moreError = e.message ?: "加载失败"
+                                                    moreError = e.message ?: tr("加载失败")
                                                     android.widget.Toast.makeText(
-                                                        ctx, "加载更多失败：${e.message ?: "网络错误"}",
+                                                        ctx, tr("加载更多失败：%s", e.message ?: tr("网络错误")),
                                                         android.widget.Toast.LENGTH_SHORT
                                                     ).show()
                                                 }
@@ -193,10 +194,10 @@ fun BrowseScreen(
                             ) {
                                 Text(
                                     when {
-                                        more -> "加载中…"
-                                        moreError != null -> "加载失败，点这里重试"
-                                        canMore -> "加载更多（$page / $pageCount）"
-                                        else -> "已经到底了 · 共 $pageCount 页"
+                                        more -> tr("加载中…")
+                                        moreError != null -> tr("加载失败，点这里重试")
+                                        canMore -> tr("加载更多（%s / %s）", page, pageCount)
+                                        else -> tr("已经到底了 · 共 %s 页", pageCount)
                                     },
                                     color = TextMain, fontSize = 13.sp, fontWeight = FontWeight.Medium
                                 )

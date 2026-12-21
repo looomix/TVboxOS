@@ -10,6 +10,7 @@ import java.io.FileOutputStream
 import javax.crypto.Cipher
 import javax.crypto.spec.IvParameterSpec
 import javax.crypto.spec.SecretKeySpec
+import com.tvbox.os.util.tr
 
 /**
  * HLS(m3u8) 离线下载器（#13 的延伸）。
@@ -77,7 +78,7 @@ object HlsDownloader {
         val mediaText = if (mediaUrl == url) master else fetchText(client, mediaUrl, userAgent)
         val playlist = parseMedia(mediaText, mediaUrl)
 
-        if (playlist.segments.isEmpty()) throw IllegalStateException("HLS 播放列表里没有分片")
+        if (playlist.segments.isEmpty()) throw IllegalStateException(tr("HLS 播放列表里没有分片"))
 
         val total = playlist.segments.size.toLong()
         android.util.Log.i("HlsDownloader", "playlist mediaUrl=$mediaUrl segments=$total init=${playlist.initSegment != null}")
@@ -159,7 +160,7 @@ object HlsDownloader {
                 i++
             }
         }
-        return bestUrl ?: throw IllegalStateException("主播放列表里没有找到子流")
+        return bestUrl ?: throw IllegalStateException(tr("主播放列表里没有找到子流"))
     }
 
     private fun parseMedia(text: String, baseUrl: String): MediaPlaylist {
@@ -244,18 +245,18 @@ object HlsDownloader {
         // SAMPLE-AES / AES-256 等目前没有实现，必须明确失败：
         // 之前直接 return bytes 会把密文写入文件，用户看到「已完成」却播不了。
         if (key.method != "AES-128") {
-            throw IllegalStateException("HLS 加密方式 ${key.method} 暂不支持，无法离线缓存")
+            throw IllegalStateException(tr("HLS 加密方式 %s 暂不支持，无法离线缓存", key.method))
         }
-        val realIv = iv ?: throw IllegalStateException("AES-128 分片缺少 IV，无法解密")
+        val realIv = iv ?: throw IllegalStateException(tr("AES-128 分片缺少 IV，无法解密"))
         // KEY 的 URI 可能是相对路径，必须以媒体播放列表地址为 base 解析，
         // 否则会向一个无效地址取密钥；取不到密钥/解密失败时必须抛错，
         // 绝不能把密文当明文写入，否则文件不可播却被标记完成。
         val keyUri = resolveUrl(baseUrl, key.uri)
         val keyBytes = keyCache[keyUri] ?: fetchBytes(client, keyUri, userAgent).also {
-            require(it.size >= 16) { "AES 密钥长度不足" }
+            require(it.size >= 16) { tr("AES 密钥长度不足") }
             if (keyCache.size < KEY_CACHE_MAX) keyCache[keyUri] = it
         }
-        require(keyBytes.size >= 16) { "AES 密钥长度不足" }
+        require(keyBytes.size >= 16) { tr("AES 密钥长度不足") }
         val cipher = Cipher.getInstance("AES/CBC/PKCS5Padding")
         cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(keyBytes.copyOf(16), "AES"), IvParameterSpec(realIv))
         return cipher.doFinal(bytes)
@@ -273,7 +274,7 @@ object HlsDownloader {
         val req = builder.build()
         client.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) throw java.io.IOException("HTTP ${resp.code} @ $url")
-            return resp.body?.bytes() ?: throw java.io.IOException("空响应 @ $url")
+            return resp.body?.bytes() ?: throw java.io.IOException(tr("空响应 @ %s", url))
         }
     }
 
@@ -281,7 +282,7 @@ object HlsDownloader {
         val req = Request.Builder().url(url).header("User-Agent", userAgent).build()
         client.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) throw java.io.IOException("HTTP ${resp.code} @ $url")
-            return resp.body?.string() ?: throw java.io.IOException("空播放列表 @ $url")
+            return resp.body?.string() ?: throw java.io.IOException(tr("空播放列表 @ %s", url))
         }
     }
 

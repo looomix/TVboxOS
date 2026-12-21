@@ -89,7 +89,7 @@ object Tmdb {
             withTimeoutOrNull(TIMEOUT_MS) {
                 runCatching {
                     val q = java.net.URLEncoder.encode(title.trim(), "UTF-8")
-                    val url = "$BASE/search/multi?${keyPrefix()}language=zh-CN" +
+                    val url = "$BASE/search/multi?${keyPrefix()}language=${com.tvbox.os.util.L10n.tmdbLanguage()}" +
                             "&query=$q&include_adult=false&page=1"
                     val text = net.get(url, headers = authHeaders(), timeoutSec = 8)
                     parseSearch(text, title, year)
@@ -102,7 +102,7 @@ object Tmdb {
             withTimeoutOrNull(TIMEOUT_MS) {
                 runCatching {
                     val type = if (mediaType == "tv") "tv" else "movie"
-                    val url = "$BASE/$type/$id?${keyPrefix()}language=zh-CN" +
+                    val url = "$BASE/$type/$id?${keyPrefix()}language=${com.tvbox.os.util.L10n.tmdbLanguage()}" +
                             "&append_to_response=external_ids"
                     val text = net.get(url, headers = authHeaders(), timeoutSec = 8)
                     parseDetail(text, Tmdb.Meta(id = id, mediaType = type))
@@ -114,7 +114,7 @@ object Tmdb {
         withContext(Dispatchers.IO) {
             withTimeoutOrNull(TIMEOUT_MS) {
                 runCatching {
-                    val url = "$BASE/tv/$id/season/$n?${keyPrefix()}language=zh-CN"
+                    val url = "$BASE/tv/$id/season/$n?${keyPrefix()}language=${com.tvbox.os.util.L10n.tmdbLanguage()}"
                     parseEpisodes(net.get(url, headers = authHeaders(), timeoutSec = 8))
                 }.getOrDefault(emptyList())
             } ?: emptyList()

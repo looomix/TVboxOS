@@ -2,6 +2,7 @@ package com.tvbox.os.data
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import com.tvbox.os.util.tr
 
 object LiveApi {
 
@@ -146,14 +147,14 @@ object LiveApi {
             val idx = line.indexOf(',')
             if (idx <= 0) {
                 if (isStreamUrl(line)) {
-                    out += LiveChannel(name = "频道 ${out.size + 1}", url = line, group = group)
+                    out += LiveChannel(name = tr("频道 %s", out.size + 1), url = line, group = group)
                 }
                 return@forEach
             }
             val name = line.substring(0, idx).trim()
             val url = line.substring(idx + 1).trim()
             if (isStreamUrl(url)) {
-                out += LiveChannel(name = name.ifBlank { "频道 ${out.size + 1}" }, url = url, group = group)
+                out += LiveChannel(name = name.ifBlank { tr("频道 %s", out.size + 1) }, url = url, group = group)
             }
         }
         return out

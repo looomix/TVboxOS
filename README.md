@@ -1,4 +1,48 @@
-# TVbox OS
+<p align="center">
+  <img src="app/src/main/res/mipmap-xxxhdpi/ic_launcher.png" width="112" alt="TVbox OS">
+</p>
+
+<h1 align="center">TVbox OS</h1>
+
+<p align="center"><b>Android 影视播放壳 · 自备源 · 电视与手机双端</b></p>
+
+<p align="center">TVBox 接口 · 直播 / 节目单 · 离线下载 · 字幕 / 图形字幕 · mpv 内核 · 局域网遥控</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="license">
+  <img src="https://img.shields.io/badge/platform-Android%208.0%2B-green.svg" alt="platform">
+  <img src="https://img.shields.io/badge/version-1.7.4-orange.svg" alt="version">
+  <img src="https://img.shields.io/badge/build-GitHub%20Actions-4c4c4c.svg" alt="build">
+</p>
+
+<p align="center">
+  <b>简体中文</b> | <a href="README.en.md">English</a> | <a href="README.zh-Hant.md">繁體中文</a> | <a href="README.fr.md">Français</a> | <a href="README.de.md">Deutsch</a> | <a href="README.es.md">Español</a> | <a href="README.pt.md">Português</a> | <a href="README.ja.md">日本語</a> | <a href="README.ko.md">한국어</a> | <a href="README.ru.md">Русский</a> | <a href="README.hi.md">हिन्दी</a>
+</p>
+
+---
+
+<p align="center">
+  <img src="app/src/main/res/mipmap-xxxhdpi/ic_launcher.png" width="112" alt="TVbox OS">
+</p>
+
+<h1 align="center">TVbox OS</h1>
+
+<p align="center"><b>Android 影视播放壳 · 自备源 · 电视与手机双端</b></p>
+
+<p align="center">TVBox 接口 · 直播 / 节目单 · 离线下载 · 字幕 / 图形字幕 · mpv 内核 · 局域网遥控</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="license">
+  <img src="https://img.shields.io/badge/platform-Android%208.0%2B-green.svg" alt="platform">
+  <img src="https://img.shields.io/badge/version-1.7.4-orange.svg" alt="version">
+  <img src="https://img.shields.io/badge/build-GitHub%20Actions-4c4c4c.svg" alt="build">
+</p>
+
+<p align="center">
+  <b>简体中文</b> | <a href="README.en.md">English</a> | <a href="README.zh-Hant.md">繁體中文</a> | <a href="README.fr.md">Français</a> | <a href="README.de.md">Deutsch</a> | <a href="README.es.md">Español</a> | <a href="README.pt.md">Português</a> | <a href="README.ja.md">日本語</a> | <a href="README.ko.md">한국어</a> | <a href="README.ru.md">Русский</a> | <a href="README.hi.md">हिन्दी</a>
+</p>
+
+---
 
 Android 影视播放壳，Kotlin + Jetpack Compose 一套代码，同时产出**电视端**与**手机端**。
 
@@ -92,6 +136,8 @@ Android 影视播放壳，Kotlin + Jetpack Compose 一套代码，同时产出**
 - 直播源：补充 m3u / txt 地址（每行一个）。本应用不内置任何源，需自行填入。
 - 节目单（EPG）：填 XMLTV 地址并拉取；拉取失败不影响直播本身。
 - 网络：自定义请求 User-Agent，可恢复默认。
+- 外观主题：深色 / 浅色 / 跟随系统，切换即生效。
+- 语言：跟随系统 + 11 种界面语言（English、简体中文、繁體中文、Français、Deutsch、Español、Português、日本語、한국어、Русский、हिन्दी），设置页下拉选择，切换后立即刷新并记住选择。
 - 播放与首页：直播缓冲两档、首页「继续观看 / 站点列表」开关、接口每日自动更新开关。
 - 站点管理：逐站点置顶或隐藏，隐藏只影响首页展示。
 - 手机配置电视：开启 8899 局域网页面并显示二维码。

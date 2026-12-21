@@ -1,6 +1,7 @@
 package com.tvbox.os.data
 
 import androidx.media3.common.PlaybackException
+import com.tvbox.os.util.tr
 
 /**
  * 播放失败的分层策略（纯逻辑，方便 JVM 单测）。
@@ -74,14 +75,14 @@ object PlaybackRecovery {
     fun canRetrySameSource(kind: Kind): Boolean = kind == Kind.NETWORK || kind == Kind.UNKNOWN
 
     fun textFor(kind: Kind): String = when (kind) {
-        Kind.LOCAL -> "源返回了错误状态码或文件不存在（多半是线路失效）"
-        Kind.NETWORK -> "网络连不上这个源，可以重试或换条线路"
-        Kind.PARSING -> "源返回的不是可播放媒体，可能需要站点内解析"
-        Kind.DECODER -> "本机解码失败，已尝试换内核；可换低码率源"
-        Kind.OUTPUT -> "音频/画面输出被系统占用，请回桌面再进来"
-        Kind.DRM -> "这个源有版权保护（DRM），本机无法解密"
-        Kind.UNKNOWN -> "播放中断，可以重试或换条线路"
+        Kind.LOCAL -> tr("源返回了错误状态码或文件不存在（多半是线路失效）")
+        Kind.NETWORK -> tr("网络连不上这个源，可以重试或换条线路")
+        Kind.PARSING -> tr("源返回的不是可播放媒体，可能需要站点内解析")
+        Kind.DECODER -> tr("本机解码失败，已尝试换内核；可换低码率源")
+        Kind.OUTPUT -> tr("音频/画面输出被系统占用，请回桌面再进来")
+        Kind.DRM -> tr("这个源有版权保护（DRM），本机无法解密")
+        Kind.UNKNOWN -> tr("播放中断，可以重试或换条线路")
     }
 
-    fun textFor(error: PlaybackException): String = "播放失败：" + textFor(kindOf(error.errorCode))
+    fun textFor(error: PlaybackException): String = tr("播放失败：") + textFor(kindOf(error.errorCode))
 }

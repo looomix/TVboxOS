@@ -74,6 +74,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import java.util.Locale
+import com.tvbox.os.util.tr
 
 /** mpv 单次起播等待上限：超时就重载一次，再超时直接切回 Exo 内核 */
 private const val MPV_STARTUP_TIMEOUT_MS = 8_000L
@@ -94,8 +95,8 @@ private data class MpvTrack(
             return c.contains("pgs") || c.contains("dvd") || c.contains("vob") ||
                 c.contains("hdmv") || c.contains("subpic")
         }
-    val label: String get() = (if (title.isNotBlank()) title else if (lang.isNotBlank()) lang else "轨道 $id") +
-        " · $codec" + (if (isGraphic) "（图形）" else "")
+    val label: String get() = (if (title.isNotBlank()) title else if (lang.isNotBlank()) lang else tr("轨道 %s", id)) +
+        " · $codec" + (if (isGraphic) tr("（图形）") else "")
 }
 
 /**
@@ -319,7 +320,7 @@ private fun MpvScreen(
             } else {
                 val site = Repo.siteByKey(siteKey)
                 if (site == null) {
-                    err = "站点信息丢失，返回重新打开"; loading = false
+                    err = tr("站点信息丢失，返回重新打开"); loading = false
                 } else {
                     val detail = runCatching { CmsApi.detail(site, vodId) }.getOrNull()
                     val playable = detail?.lines
@@ -327,7 +328,7 @@ private fun MpvScreen(
                         ?.filter { it.episodes.isNotEmpty() }.orEmpty()
                     lines = playable
                     if (playable.isEmpty()) {
-                        err = "没有取到播放线路"; loading = false
+                        err = tr("没有取到播放线路"); loading = false
                     } else {
                         lineIndex = lineIndex.coerceIn(0, playable.size - 1)
                         epIndex = epIndex.coerceIn(0, playable[lineIndex].episodes.size - 1)
@@ -345,7 +346,7 @@ private fun MpvScreen(
             channels = all
             channelIndex = all.indexOfFirst { it.url == channelUrl }.coerceAtLeast(0)
             rawUrl = all.getOrNull(channelIndex)?.url
-            if (rawUrl == null) { err = "这个频道没取到地址"; loading = false }
+            if (rawUrl == null) { err = tr("这个频道没取到地址"); loading = false }
         }
     }
 
@@ -360,7 +361,7 @@ private fun MpvScreen(
         }
         activeHeaders = parsed.headers
         val real = runCatching { Resolve.playable(parsed.url) }.getOrElse { e ->
-            err = e.message ?: "地址解析失败"; loading = false; return@LaunchedEffect
+            err = e.message ?: tr("地址解析失败"); loading = false; return@LaunchedEffect
         }
         val realParsed = PlaybackHeaders.parse(real)
         if (realParsed.headers.isNotEmpty()) activeHeaders = activeHeaders + realParsed.headers
@@ -397,10 +398,10 @@ private fun MpvScreen(
     fun nextEpisode() {
         if (mode == "live") {
             if (channelIndex + 1 < channels.size) { channelIndex++; rawUrl = channels[channelIndex].url; title = channels[channelIndex].name }
-            else err = "已经是最后一个频道"
+            else err = tr("已经是最后一个频道")
         } else {
             val line = lines.getOrNull(lineIndex) ?: return
-            if (epIndex + 1 < line.episodes.size) loadEpisode(lineIndex, epIndex + 1) else err = "已经是最后一集"
+            if (epIndex + 1 < line.episodes.size) loadEpisode(lineIndex, epIndex + 1) else err = tr("已经是最后一集")
         }
     }
 
@@ -600,7 +601,7 @@ private fun MpvScreen(
             PlaybackLog.log("mpv", "起播连续超时，自动切回 Exo 内核 ${PlaybackLog.hostOf(url)}")
             runCatching {
                 android.widget.Toast.makeText(
-                    appCtx, "mpv 起播超时，已切回 Exo 内核", android.widget.Toast.LENGTH_SHORT
+                    appCtx, tr("mpv 起播超时，已切回 Exo 内核"), android.widget.Toast.LENGTH_SHORT
                 ).show()
             }
             fallbackToExo(position, speed, PlaybackHeaders.toJson(activeHeaders), playUrl, autoFallback = true)
@@ -681,7 +682,7 @@ private fun MpvScreen(
                         PlaybackLog.log("mpv", "多次卡顿，自动切回 Exo 内核")
                         runCatching {
                             android.widget.Toast.makeText(
-                                appCtx, "mpv 播放卡顿，已切回 Exo 内核", android.widget.Toast.LENGTH_SHORT
+                                appCtx, tr("mpv 播放卡顿，已切回 Exo 内核"), android.widget.Toast.LENGTH_SHORT
                             ).show()
                         }
                         fallbackToExo(position, speed, PlaybackHeaders.toJson(activeHeaders), playUrl, autoFallback = true)
@@ -723,7 +724,7 @@ private fun MpvScreen(
 
         if (loading && err == null) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("正在起播…（mpv 软解）", color = TextSub, fontSize = 13.sp)
+                Text(tr("正在起播…（mpv 软解）"), color = TextSub, fontSize = 13.sp)
             }
         }
 
@@ -731,10 +732,10 @@ private fun MpvScreen(
             Box(Modifier.fillMaxSize().background(Color(0xCC000000)), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(err!!, color = Color(0xFFFF8A80), fontSize = 13.sp)
-                    MpvChip("用 Exo 内核重试") {
+                    MpvChip(tr("用 Exo 内核重试")) {
                         fallbackToExo(position, speed, PlaybackHeaders.toJson(activeHeaders), playUrl)
                     }
-                    MpvChip("返回") { onFinish() }
+                    MpvChip(tr("返回")) { onFinish() }
                 }
             }
         }
@@ -755,15 +756,15 @@ private fun MpvScreen(
                     Modifier.size(38.dp).clip(RoundedCornerShape(10.dp))
                         .background(Color(0x66000000)).clickable { onFinish() },
                     contentAlignment = Alignment.Center
-                ) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回", tint = TextMain) }
+                ) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("返回"), tint = TextMain) }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(title.ifBlank { "正在播放" }, color = TextMain, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    val sub = if (mode == "live") "直播 · mpv · ${if (softDecode) "软解" else "硬解"}"
-                    else "第 ${epIndex + 1} 集 · mpv · ${if (softDecode) "软解" else "硬解"}"
+                    Text(title.ifBlank { tr("正在播放") }, color = TextMain, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    val sub = if (mode == "live") tr("直播 · mpv · %s", if (softDecode) tr("软解") else tr("硬解"))
+                    else tr("第 %s 集 · mpv · %s", epIndex + 1, if (softDecode) tr("软解") else tr("硬解"))
                     Text(sub, color = TextSub, fontSize = 11.sp)
                 }
-                MpvChip("Exo 内核") { fallbackToExo(position, speed, PlaybackHeaders.toJson(activeHeaders), playUrl) }
+                MpvChip(tr("Exo 内核")) { fallbackToExo(position, speed, PlaybackHeaders.toJson(activeHeaders), playUrl) }
             }
 
             // 底栏
@@ -796,7 +797,7 @@ private fun MpvScreen(
                     horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    MpvChip("字幕") { subPanel = !subPanel; refreshSubTracks() }
+                    MpvChip(tr("字幕")) { subPanel = !subPanel; refreshSubTracks() }
                     MpvChip("◀◀") { MPVLib.command(arrayOf("seek", "-10", "relative")) }
                     MpvChip(if (isPlaying) "❚❚" else "▶") {
                         MPVLib.setPropertyBoolean("pause", isPlaying)
@@ -811,7 +812,7 @@ private fun MpvScreen(
                         if (mode == "vod" && siteKey.isNotBlank()) Store.setSpeedFor(siteKey, next)
                         else Store.speed = next
                     }
-                    MpvChip(if (softDecode) "软解" else "硬解") {
+                    MpvChip(if (softDecode) tr("软解") else tr("硬解")) {
                         softDecode = !softDecode
                         Store.mpvHwDec = !softDecode
                         // hwdec 属文件级选项，运行中改不会影响当前文件：记录位置后重载，
@@ -827,10 +828,10 @@ private fun MpvScreen(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    MpvChip("上一个") { prevEpisode() }
-                    MpvChip("下一个") { nextEpisode() }
+                    MpvChip(tr("上一个")) { prevEpisode() }
+                    MpvChip(tr("下一个")) { nextEpisode() }
                     if (mode == "vod" && lines.size > 1) {
-                        MpvChip("换线路") {
+                        MpvChip(tr("换线路")) {
                             val at = position
                             val next = lines.indices
                                 .filter { it != lineIndex && lines[it].episodes.isNotEmpty() }
@@ -843,13 +844,13 @@ private fun MpvScreen(
                         }
                     }
                     Spacer(Modifier.weight(1f))
-                    MpvChip("退出") { onFinish() }
+                    MpvChip(tr("退出")) { onFinish() }
                 }
                 // 字幕轨面板：mpv 原生渲染内封 PGS / VobSub / 文本字幕
                 if (subPanel) {
                     Spacer(Modifier.height(10.dp))
                     Text(
-                        "字幕轨道 · PGS / VobSub 等图形字幕由 mpv 软解渲染",
+                        tr("字幕轨道 · PGS / VobSub 等图形字幕由 mpv 软解渲染"),
                         color = TextSub, fontSize = 11.sp,
                         modifier = Modifier.padding(bottom = 6.dp)
                     )
@@ -858,19 +859,19 @@ private fun MpvScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        MpvChip(if (graphicsSubs) "图形字幕：开" else "图形字幕：关") {
+                        MpvChip(if (graphicsSubs) tr("图形字幕：开") else tr("图形字幕：关")) {
                             graphicsSubs = !graphicsSubs
                             Store.graphicSubs = graphicsSubs
                             MPVLib.setPropertyString("sub-auto", if (graphicsSubs) "all" else "fuzzy")
                         }
-                        MpvChip("关闭字幕") { selectSub(-1) }
+                        MpvChip(tr("关闭字幕")) { selectSub(-1) }
                         // 字幕字号 / 延迟：与 ExoPlayer 版共享同一组 Store 设置
-                        MpvChip("字号 ${subSize}") {
+                        MpvChip(tr("字号 %s", subSize)) {
                             subSize = if (subSize >= 40) 14 else subSize + 2
                             Store.subSize = subSize
                             MPVLib.setPropertyInt("sub-font-size", subSize)
                         }
-                        MpvChip("延迟 ${String.format(Locale.US, "%+.1f", subDelaySec.toDouble())}s") {
+                        MpvChip(tr("延迟 %ss", String.format(Locale.US, "%+.1f", subDelaySec.toDouble()))) {
                             subDelaySec = if (subDelaySec >= 5) -5 else subDelaySec + 1
                             Store.subDelayMs = subDelaySec * 1000L
                             MPVLib.setPropertyDouble("sub-delay", subDelaySec.toDouble())
@@ -879,7 +880,7 @@ private fun MpvScreen(
                             MpvChip((if (t.selected) "✓ " else "") + t.label) { selectSub(t.id) }
                         }
                         if (subTracks.none { it.type == "sub" }) {
-                            Text("没检测到字幕轨（外挂/内封都没有）", color = TextSub, fontSize = 11.sp)
+                            Text(tr("没检测到字幕轨（外挂/内封都没有）"), color = TextSub, fontSize = 11.sp)
                         }
                     }
                 }
