@@ -46,7 +46,13 @@ android {
     // 这样带日志的下载逻辑也能被真实覆盖到。
     testOptions {
         unitTests.returnDefaultValues = true
-        unitTests.all { t -> t.testLogging { events "passed", "failed", "skipped" } }
+        unitTests.all { t ->
+            // 固定测试 JVM 为 en-US（与 GitHub Actions runner 一致），
+            // 防止断言依赖开发机系统语言；未 init() 的 L10n 会回退简体中文原文。
+            t.systemProperty "user.language", "en"
+            t.systemProperty "user.country", "US"
+            t.testLogging { events "passed", "failed", "skipped" }
+        }
     }
 
     // 正式签名：密钥与密码只从环境变量/CI Secrets 读取，绝不写入仓库

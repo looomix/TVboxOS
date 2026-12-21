@@ -40,8 +40,12 @@ enum class AppLanguage(val key: String, val endonym: String, val englishName: St
  * - 简体中文直接返回 key；其它语言查表，缺失时回退英文，再回退中文原文。
  */
 object L10n {
-    /** App.onCreate 时缓存真实系统 Locale；后续 wrap() 会改 Locale.getDefault，不能再用它判断"跟随系统" */
-    private var systemLocale: Locale = Locale.getDefault()
+    /**
+     * App.onCreate 时缓存真实系统 Locale；后续 wrap() 会改 Locale.getDefault，不能再用它判断"跟随系统"。
+     * 未调用 init() 的纯 JVM 单元测试（CI 机器通常是 en_US）默认按简体中文处理，
+     * 这样源码里的中文 key 与断言保持稳定，不受测试机系统语言影响。
+     */
+    private var systemLocale: Locale = Locale.SIMPLIFIED_CHINESE
 
     /** 语言版本号：切换语言后自增，触发所有读取 tr() / isRtl 的 Composable 立即重组 */
     private val revision = mutableStateOf(0)
