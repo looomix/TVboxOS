@@ -3,7 +3,6 @@ package com.tvbox.os.util
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Bitmap
-import android.os.Build
 import java.net.Inet4Address
 import java.net.NetworkInterface
 import com.google.zxing.BarcodeFormat
@@ -39,8 +38,6 @@ fun localIpAddress(): String? {
         null
     }
 }
-
-fun deviceName(): String = "${Build.MANUFACTURER} ${Build.MODEL}"
 
 /**
  * 把底层异常翻译成人话。

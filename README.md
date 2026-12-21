@@ -1,28 +1,5 @@
 <p align="center">
-  <img src="app/src/main/res/mipmap-xxxhdpi/ic_launcher.png" width="112" alt="TVbox OS">
-</p>
-
-<h1 align="center">TVbox OS</h1>
-
-<p align="center"><b>Android 影视播放壳 · 自备源 · 电视与手机双端</b></p>
-
-<p align="center">TVBox 接口 · 直播 / 节目单 · 离线下载 · 字幕 / 图形字幕 · mpv 内核 · 局域网遥控</p>
-
-<p align="center">
-  <img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="license">
-  <img src="https://img.shields.io/badge/platform-Android%208.0%2B-green.svg" alt="platform">
-  <img src="https://img.shields.io/badge/version-1.7.4-orange.svg" alt="version">
-  <img src="https://img.shields.io/badge/build-GitHub%20Actions-4c4c4c.svg" alt="build">
-</p>
-
-<p align="center">
-  <b>简体中文</b> | <a href="README.en.md">English</a> | <a href="README.zh-Hant.md">繁體中文</a> | <a href="README.fr.md">Français</a> | <a href="README.de.md">Deutsch</a> | <a href="README.es.md">Español</a> | <a href="README.pt.md">Português</a> | <a href="README.ja.md">日本語</a> | <a href="README.ko.md">한국어</a> | <a href="README.ru.md">Русский</a> | <a href="README.hi.md">हिन्दी</a>
-</p>
-
----
-
-<p align="center">
-  <img src="app/src/main/res/mipmap-xxxhdpi/ic_launcher.png" width="112" alt="TVbox OS">
+  <img src="docs/logo.png" width="520" alt="TVbox OS">
 </p>
 
 <h1 align="center">TVbox OS</h1>
@@ -252,7 +229,6 @@ docs/index.html  官网（GitHub Pages）
 - 联网解析器测试改为通过 `TVBOX_TEST_*` 环境变量注入地址，未提供则跳过；源码与仓库中不再出现任何第三方源地址。
 - 配置接口加载超时从 12 秒放宽到 30 秒、整体兜底从 18 秒放宽到 45 秒：大型配置（数百 KB、上百站点）在慢网下单是下载加解析就会超过旧的 18 秒上限，导致明明可用却被判「接口响应超时」。现在慢网也能正常载入，死链场景仍保留超时回落缓存。
 - 全项目代码审查修复：HLS 加密分片的相对密钥 URI 现在按播放列表目录解析、解密失败改为报错而非写出密文；修复暂停/恢复时旧任务误删新任务引用与状态覆盖的竞态；切播放内核时结束旧 Activity，避免返回键回到仍在播放的实例；局域网遥控监听由单槽改为按页面区分，退出播放器后手机遥控不再失效；EPG 兼容 `+08:00` 时区写法、XMLTV gzip 解压加大小上限防 OOM；"跟随系统"语言不再被切换记录污染；DoH 解析失败回退系统 DNS。
-
 
 ### v1.7.1（下载不再假成功 + EPG 解析增强）
 

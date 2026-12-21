@@ -1,28 +1,5 @@
 <p align="center">
-  <img src="app/src/main/res/mipmap-xxxhdpi/ic_launcher.png" width="112" alt="TVbox OS">
-</p>
-
-<h1 align="center">TVbox OS</h1>
-
-<p align="center"><b>Carcasa de reproductor Android · tus propias fuentes · TV y móvil</b></p>
-
-<p align="center">API TVBox · Directo / EPG · Descargas sin conexión · Subtítulos · motor mpv · mando por LAN</p>
-
-<p align="center">
-  <img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="license">
-  <img src="https://img.shields.io/badge/platform-Android%208.0%2B-green.svg" alt="platform">
-  <img src="https://img.shields.io/badge/version-1.7.4-orange.svg" alt="version">
-  <img src="https://img.shields.io/badge/build-GitHub%20Actions-4c4c4c.svg" alt="build">
-</p>
-
-<p align="center">
-  <a href="README.md">简体中文</a> | <a href="README.en.md">English</a> | <a href="README.zh-Hant.md">繁體中文</a> | <a href="README.fr.md">Français</a> | <a href="README.de.md">Deutsch</a> | <b>Español</b> | <a href="README.pt.md">Português</a> | <a href="README.ja.md">日本語</a> | <a href="README.ko.md">한국어</a> | <a href="README.ru.md">Русский</a> | <a href="README.hi.md">हिन्दी</a>
-</p>
-
----
-
-<p align="center">
-  <img src="app/src/main/res/mipmap-xxxhdpi/ic_launcher.png" width="112" alt="TVbox OS">
+  <img src="docs/logo.png" width="520" alt="TVbox OS">
 </p>
 
 <h1 align="center">TVbox OS</h1>

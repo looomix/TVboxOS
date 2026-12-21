@@ -26,6 +26,8 @@ class App : Application(), ImageLoaderFactory {
         runCatching { Store.clearSiteFailures() }
         Downloads.init(this)
         Repo.init()
+        // 冷启动先用上次缓存，首页立刻有内容；接口刷新放到后台做
+        runCatching { Repo.primeFromCache() }
         Palette.initFromStore()
         com.tvbox.os.util.L10n.init()
     }

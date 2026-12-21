@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -37,12 +38,15 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.tvbox.os.data.AppConfig
+import com.tvbox.os.data.ConfigRepo
 import com.tvbox.os.data.HistoryItem
 import com.tvbox.os.data.Site
 import com.tvbox.os.data.Store
@@ -54,6 +58,7 @@ import com.tvbox.os.ui.TextButtonSmall
 import com.tvbox.os.ui.theme.Accent
 import com.tvbox.os.ui.theme.Brand
 import com.tvbox.os.ui.theme.Line
+import com.tvbox.os.ui.theme.Palette
 import com.tvbox.os.ui.theme.Surface1
 import com.tvbox.os.ui.theme.Surface2
 import com.tvbox.os.ui.theme.TextMain
@@ -80,14 +85,19 @@ private fun StatPill(value: String, label: String) {
 
 @Composable
 private fun Hero(config: AppConfig, tv: Boolean, onOpenSearch: () -> Unit, onOpenSettings: () -> Unit) {
+    val hasWallpaper = config.wallpaper.isNotBlank()
+    // 有壁纸或深色主题时才用白色文字/深色遮罩；浅色主题无壁纸时用随主题变化的浅色卡片，避免出现大黑块
+    val onDark = hasWallpaper || Palette.dark
+    val shape = RoundedCornerShape(22.dp)
     Box(
         Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 10.dp)
-            .height(if (tv) 200.dp else 184.dp)
-            .clip(RoundedCornerShape(18.dp))
+            .heightIn(min = if (tv) 206.dp else 198.dp)
+            .clip(shape)
+            .border(1.dp, if (onDark) Color.White.copy(alpha = 0.08f) else Line, shape)
     ) {
-        if (config.wallpaper.isNotBlank()) {
+        if (hasWallpaper) {
             AsyncImage(
                 model = config.wallpaper,
                 contentDescription = null,
@@ -97,7 +107,11 @@ private fun Hero(config: AppConfig, tv: Boolean, onOpenSearch: () -> Unit, onOpe
         } else {
             Box(
                 Modifier.fillMaxSize().background(
-                    Brush.linearGradient(listOf(Color(0xFF16233D), Color(0xFF0B1220), Color(0xFF07090D)))
+                    if (Palette.dark) {
+                        Brush.linearGradient(listOf(Color(0xFF16233D), Color(0xFF0B1220), Color(0xFF07090D)))
+                    } else {
+                        Brush.linearGradient(listOf(Surface1, Surface2, Surface1))
+                    }
                 )
             )
         }
@@ -106,7 +120,7 @@ private fun Hero(config: AppConfig, tv: Boolean, onOpenSearch: () -> Unit, onOpe
                 .size(240.dp)
                 .align(Alignment.TopEnd)
                 .background(
-                    Brush.radialGradient(listOf(Brand.copy(alpha = 0.35f), Color.Transparent)),
+                    Brush.radialGradient(listOf(Brand.copy(alpha = if (Palette.dark) 0.35f else 0.22f), Color.Transparent)),
                     RoundedCornerShape(50)
                 )
         )
@@ -115,35 +129,84 @@ private fun Hero(config: AppConfig, tv: Boolean, onOpenSearch: () -> Unit, onOpe
                 .size(200.dp)
                 .align(Alignment.BottomStart)
                 .background(
-                    Brush.radialGradient(listOf(com.tvbox.os.ui.theme.Accent.copy(alpha = 0.18f), Color.Transparent)),
+                    Brush.radialGradient(listOf(Accent.copy(alpha = if (Palette.dark) 0.18f else 0.16f), Color.Transparent)),
                     RoundedCornerShape(50)
                 )
         )
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0x1A000000), Color(0xF0070A14)))))
+        if (onDark) {
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0x1A000000), Color(0xF0070A14)))))
+        }
+        // 居中英雄区：品牌名 + 标语 + 数据胶囊 + 操作按钮
         Column(
             Modifier
-                .align(Alignment.BottomStart)
-                .padding(horizontal = 18.dp, vertical = 15.dp)
+                .align(Alignment.Center)
                 .fillMaxWidth()
+                .padding(horizontal = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Text("TVbox OS", color = TextMain, fontSize = 27.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(3.dp))
-            Text(tr("自备源 · 一套代码 · 手机与电视"), color = TextSub, fontSize = 12.sp)
-            Spacer(Modifier.height(10.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "TVbox OS",
+                style = TextStyle(
+                    brush = Brush.horizontalGradient(
+                        listOf(if (onDark) Color(0xFFF8FAFF) else TextMain, Brand)
+                    ),
+                    fontSize = 28.sp,
+                    fontWeight = FontWeight.Bold
+                ),
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(5.dp))
+            Text(
+                tr("自备源 · 一套代码 · 手机与电视"),
+                color = if (onDark) Color(0xFFC3CDE0) else TextSub,
+                fontSize = 13.sp,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(14.dp))
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 StatPill("${config.playableSites.size}", tr("站点"))
-                Spacer(Modifier.width(7.dp))
-                StatPill("${config.lives.size}", tr("直播"))
-                Spacer(Modifier.width(7.dp))
+                StatPill("${ConfigRepo.liveSourcesFromConfig(config).size}", tr("直播"))
                 StatPill("${config.parses.count { it.usable }}", tr("解析"))
-                Spacer(Modifier.weight(1f))
-                TextButtonSmall(tr("搜索"), onOpenSearch)
-                if (!tv) {
-                    Spacer(Modifier.width(8.dp))
-                    TextButtonSmall(tr("设置"), onOpenSettings)
-                }
+            }
+            Spacer(Modifier.height(14.dp))
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                HeroButton(tr("搜索"), primary = true, onClick = onOpenSearch)
+                if (!tv) HeroButton(tr("设置"), primary = false, onClick = onOpenSettings)
             }
         }
+    }
+}
+
+/** 首页英雄区/空态卡片使用的胶囊按钮：主按钮品牌填充，次按钮主题表面色 */
+@Composable
+private fun HeroButton(text: String, primary: Boolean, onClick: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(12.dp)
+    Box(
+        Modifier
+            .height(40.dp)
+            .onFocusChanged { focused = it.isFocused }
+            .clip(shape)
+            .background(if (primary) Brand else Surface2)
+            .border(if (focused) 2.dp else 1.dp, if (focused) Brand else Line, shape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 24.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text,
+            color = if (primary) Color.White else TextMain,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold
+        )
     }
 }
 
@@ -158,19 +221,20 @@ private fun QuickCard(
 ) {
     MediaCard(modifier, onClick = onClick) {
         Row(
-            Modifier.fillMaxSize().padding(horizontal = 14.dp),
+            Modifier.fillMaxSize().padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
                 Modifier.size(40.dp).background(accent.copy(alpha = 0.16f), RoundedCornerShape(12.dp)),
                 contentAlignment = Alignment.Center
             ) { Text(glyph, color = accent, fontSize = 15.sp, fontWeight = FontWeight.Bold) }
-            Spacer(Modifier.width(12.dp))
+            Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
-                Text(title, color = TextMain, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                Text(subtitle, color = TextSub, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(title, color = TextMain, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Spacer(Modifier.height(2.dp))
+                Text(subtitle, color = TextSub, fontSize = 11.sp, lineHeight = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
-            Text("›", color = TextSub, fontSize = 16.sp)
+            Text("›", color = TextSub, fontSize = 17.sp)
         }
     }
 }
@@ -215,6 +279,7 @@ fun HomeScreen(
     }
     val failures = remember(tick) { Store.siteFailures() }
     val columns = if (tv) 4 else 2
+    val liveCount = remember(config, tick) { ConfigRepo.liveSourcesFromConfig(config).size }
 
     LazyColumn(
         Modifier.fillMaxSize().statusBarsPadding(),
@@ -225,18 +290,18 @@ fun HomeScreen(
 
         item {
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 QuickCard(
                     tr("电视直播"),
-                    if (config.lives.isEmpty()) tr("还没有直播源") else tr("%s 个源 · m3u / txt", config.lives.size),
-                    "TV", Brand, Modifier.weight(1f).height(72.dp), onOpenLive
+                    if (liveCount == 0) tr("还没有直播源") else tr("%s 个源 · m3u / txt", liveCount),
+                    "TV", Brand, Modifier.weight(1f).height(82.dp), onOpenLive
                 )
                 QuickCard(
                     tr("我的收藏"),
                     tr("%s 部影片", favCount), "★",
-                    Accent, Modifier.weight(1f).height(72.dp), onOpenFav
+                    Accent, Modifier.weight(1f).height(82.dp), onOpenFav
                 )
             }
         }
@@ -282,19 +347,40 @@ fun HomeScreen(
 
         if (sites.isEmpty()) {
             // 公开接口里很常见「一整份都是 JS 爬虫站」的情况，必须说清楚是没站点还是不支持，
-            // 否则用户会以为软件坏了
+            // 否则用户会以为软件坏了。居中空态卡片 + 直达设置按钮
             item {
-                Text(
-                    if (config.unsupportedCount > 0) {
-                        tr("当前配置没有可直接播放的站点：其中 %s 个是 JS/JAR 爬虫站，", config.unsupportedCount) +
-                            tr("本版本不执行第三方脚本，建议导入含 CMS 接口（type 0/1）的配置")
-                    } else {
-                        tr("当前配置没有站点，去设置里换一个接口地址试试")
-                    },
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
-                    color = if (config.unsupportedCount > 0) com.tvbox.os.ui.theme.Warning else TextSub,
-                    fontSize = 12.sp
-                )
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                        .background(Surface1, RoundedCornerShape(18.dp))
+                        .border(1.dp, Line, RoundedCornerShape(18.dp))
+                        .padding(horizontal = 20.dp, vertical = 24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Box(
+                        Modifier.size(54.dp).background(Brand.copy(alpha = 0.14f), RoundedCornerShape(16.dp)),
+                        contentAlignment = Alignment.Center
+                    ) { Text("⊕", color = Brand, fontSize = 24.sp, fontWeight = FontWeight.Bold) }
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        if (config.unsupportedCount > 0) {
+                            tr("当前配置没有可直接播放的站点：其中 %s 个是 JS/JAR 爬虫站，", config.unsupportedCount) +
+                                tr("本版本不执行第三方脚本，建议导入含 CMS 接口（type 0/1）的配置")
+                        } else if (Store.configUrl.isBlank()) {
+                            tr("还没有配置接口地址")
+                        } else {
+                            tr("当前配置没有站点，去设置里换一个接口地址试试")
+                        },
+                        color = if (config.unsupportedCount > 0) com.tvbox.os.ui.theme.Warning else TextSub,
+                        fontSize = 13.sp,
+                        lineHeight = 20.sp,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(16.dp))
+                    HeroButton(tr("设置"), primary = true, onClick = onOpenSettings)
+                }
             }
         } else if (config.unsupportedCount > 0) {
             item {
@@ -337,7 +423,7 @@ private fun SiteCard(site: Site, modifier: Modifier, warning: Int, onClick: () -
             Column(Modifier.weight(1f)) {
                 Text(
                     site.name,
-                    color = TextMain, fontSize = 13.sp, fontWeight = FontWeight.Medium,
+                    color = TextMain, fontSize = 14.sp, fontWeight = FontWeight.Medium,
                     maxLines = 1, overflow = TextOverflow.Ellipsis
                 )
                 Text(
@@ -346,7 +432,7 @@ private fun SiteCard(site: Site, modifier: Modifier, warning: Int, onClick: () -
                         if (warning > 0) append(tr(" · 请求失败 %s 次", warning))
                     },
                     color = if (warning > 0) com.tvbox.os.ui.theme.Warning else TextSub,
-                    fontSize = 10.sp
+                    fontSize = 11.sp
                 )
             }
         }

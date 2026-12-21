@@ -23,6 +23,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+          cache: gradle
 
       - name: Install Android SDK packages
         run: |
@@ -45,14 +46,33 @@ jobs:
             echo "No keystore secret, release falls back to debug signing."
           fi
 
+      # 依赖下载偶发被 Maven Central 429 限流，每个 Gradle 步骤失败后自动重试，最多 3 次
       - name: Android lint
-        run: ./gradlew :app:lintTvDebug --no-daemon
+        run: |
+          for i in 1 2 3; do
+            ./gradlew :app:lintTvDebug --no-daemon && exit 0
+            echo "::warning::lint attempt $i failed, retrying..."
+            sleep $((i * 20))
+          done
+          exit 1
 
       - name: Unit tests
-        run: ./gradlew :app:testTvDebugUnitTest --no-daemon
+        run: |
+          for i in 1 2 3; do
+            ./gradlew :app:testTvDebugUnitTest --no-daemon && exit 0
+            echo "::warning::unit test attempt $i failed, retrying..."
+            sleep $((i * 20))
+          done
+          exit 1
 
       - name: Build TV + Mobile APK
-        run: ./gradlew :app:assembleTvRelease :app:assembleMobileRelease --no-daemon
+        run: |
+          for i in 1 2 3; do
+            ./gradlew :app:assembleTvRelease :app:assembleMobileRelease --no-daemon && exit 0
+            echo "::warning::build attempt $i failed, retrying..."
+            sleep $((i * 20))
+          done
+          exit 1
 
       - name: Collect APKs and checksums
         run: |

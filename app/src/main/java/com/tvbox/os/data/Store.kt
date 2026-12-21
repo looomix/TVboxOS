@@ -99,10 +99,10 @@ object Store {
         get() = sp.getBoolean("auto_update", true)
         set(v) = sp.edit().putBoolean("auto_update", v).apply()
 
-    // ---------- 主题（0 深色 / 1 浅色 / 2 跟随系统） ----------
+    // ---------- 主题（0 深色 / 1 浅色 / 2 跟随系统（默认）/ 3 极夜黑 / 4 墨绿 / 5 琥珀 / 6 紫罗兰 / 7 晨雾白 / 8 暖阳米） ----------
     var theme: Int
-        get() = sp.getInt("theme", 0)
-        set(v) = sp.edit().putInt("theme", v.coerceIn(0, 2)).apply()
+        get() = sp.getInt("theme", 2)
+        set(v) = sp.edit().putInt("theme", v.coerceIn(0, 8)).apply()
 
     // ---------- DNS 预设（0 系统 / 1 Google / 2 Cloudflare / 3 Quad9） ----------
     var dnsMode: Int
@@ -222,7 +222,7 @@ object Store {
     /** 实际生效内核：老设备强制回落 ExoPlayer */
     val effectiveKernel: Int get() = if (mpvAvailable) playerKernel else 0
 
-    // ---------- 对标 FongMi 的能力开关：默认 opt-in，避免影响轻量空壳定位 ----------
+    // ---------- 增强能力开关：默认 opt-in，避免影响轻量空壳定位 ----------
     /** 片头片尾自动跳过（需先标记） */
     var autoSkipIntro: Boolean
         get() = sp.getBoolean("auto_skip_intro", false)
@@ -243,7 +243,7 @@ object Store {
         get() = sp.getBoolean("live_auto_switch", true)
         set(v) = sp.edit().putBoolean("live_auto_switch", v).apply()
 
-    // ---------- 播放稳定性（对标 webtv 的自愈能力） ----------
+    // ---------- 播放稳定性（弱网自愈与缓冲策略） ----------
     /** 点播磁盘缓存上限（MB），0 表示关闭；默认 512MB */
     var exoCacheMb: Int
         get() = sp.getInt("exo_cache_mb", 512)

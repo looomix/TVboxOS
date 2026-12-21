@@ -22,6 +22,20 @@ object Repo {
         net = Net()
     }
 
+    /**
+     * 冷启动先把上次缓存同步读出来，首页可以立刻显示内容，不必等网络刷新。
+     * 没有缓存（或缓存里既没站点也没直播源）时返回 false，界面按空配置直接进首页，由用户去设置里导入源。
+     */
+    fun primeFromCache(): Boolean {
+        if (_config.value != null) return true
+        val cache = Store.configCache
+        if (cache.isBlank()) return false
+        val cfg = runCatching { ConfigRepo.parse(JSONObject(cache)) }.getOrNull() ?: return false
+        if (cfg.playableSites.isEmpty() && cfg.lives.isEmpty()) return false
+        _config.value = cfg
+        return true
+    }
+
     suspend fun reload(): Boolean = reload(Store.configUrl)
 
     private suspend fun reload(url: String): Boolean = withContext(Dispatchers.IO) {

@@ -43,7 +43,8 @@ object PlaybackLog {
         File(dir, "playback-log.txt").apply {
             writeText(
                 "TVboxOS 播放日志\n" +
-                    "设备：${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL} / API ${android.os.Build.VERSION.SDK_INT}\n" +
+                    // 不写厂商/机型等设备标识，只保留系统 API 级别用于排查兼容性
+                    "系统：Android API ${android.os.Build.VERSION.SDK_INT}\n" +
                     "内核：${if (Store.effectiveKernel == 1) "mpv" else "ExoPlayer"}\n\n" +
                     dump()
             )

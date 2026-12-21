@@ -91,39 +91,99 @@ fun MediaCard(
     )
 }
 
-/** 与桌面图标同源的品牌标记：圆角徽章 + 青蓝渐变播放三角 */
+/** 与桌面图标同源的新品牌标记：深空渐变徽章 + 霓虹玻璃屏 + 渐变播放三角 + 底部光条 */
 @Composable
 fun BrandMark(size: Dp = 32.dp) {
     Box(
         Modifier
             .size(size)
+            .clip(RoundedCornerShape(size * 0.26f))
             .background(
-                Brush.linearGradient(listOf(Brand, Color(0xFF2F5FE0))),
-                RoundedCornerShape(size * 0.28f)
+                Brush.linearGradient(
+                    listOf(Color(0xFF060B1C), Color(0xFF0B1636), Color(0xFF1B1045))
+                )
             ),
         contentAlignment = Alignment.Center
     ) {
         Canvas(Modifier.fillMaxSize()) {
             val w = this.size.width
-            // 玻璃卡片
-            drawRoundRect(
-                color = Color(0xFF10182B),
-                topLeft = Offset(w * 0.18f, w * 0.20f),
-                size = Size(w * 0.64f, w * 0.60f),
-                cornerRadius = CornerRadius(w * 0.14f, w * 0.14f)
+            // 背景双色光晕
+            drawCircle(
+                brush = Brush.radialGradient(
+                    listOf(Color(0x5522D3EE), Color.Transparent),
+                    center = Offset(w * 0.28f, w * 0.26f),
+                    radius = w * 0.62f
+                ),
+                radius = w * 0.62f,
+                center = Offset(w * 0.28f, w * 0.26f)
             )
-            // 播放三角（青绿到蓝）
-            val cx = w * 0.50f
-            val cy = w * 0.49f
+            drawCircle(
+                brush = Brush.radialGradient(
+                    listOf(Color(0x668B5CF6), Color.Transparent),
+                    center = Offset(w * 0.80f, w * 0.74f),
+                    radius = w * 0.62f
+                ),
+                radius = w * 0.62f,
+                center = Offset(w * 0.80f, w * 0.74f)
+            )
+            // 玻璃电视屏
+            val sx = w * 0.17f
+            val sy = w * 0.18f
+            val sw = w * 0.66f
+            val sh = w * 0.50f
+            val cr = CornerRadius(w * 0.11f, w * 0.11f)
+            drawRoundRect(
+                brush = Brush.linearGradient(
+                    listOf(Color(0xF215295A), Color(0xF60B1736), Color(0xF01A1140)),
+                    start = Offset(sx, sy),
+                    end = Offset(sx + sw, sy + sh)
+                ),
+                topLeft = Offset(sx, sy),
+                size = Size(sw, sh),
+                cornerRadius = cr
+            )
+            // 霓虹描边（青 → 蓝 → 紫 → 粉）
+            drawRoundRect(
+                brush = Brush.linearGradient(
+                    listOf(Color(0xFF67F5FF), Color(0xFF3B82F6), Color(0xFFA855F7), Color(0xFFF472B6)),
+                    start = Offset(sx, sy),
+                    end = Offset(sx + sw, sy + sh)
+                ),
+                topLeft = Offset(sx, sy),
+                size = Size(sw, sh),
+                cornerRadius = cr,
+                style = androidx.compose.ui.graphics.drawscope.Stroke(width = (w * 0.036f).coerceAtLeast(1f))
+            )
+            // 渐变播放三角
+            val cx = w * 0.53f
+            val cy = sy + sh * 0.50f
             val tw = w * 0.22f
-            val th = w * 0.26f
+            val th = w * 0.24f
             val path = Path().apply {
-                moveTo(cx - tw * 0.42f, cy - th / 2)
-                lineTo(cx - tw * 0.42f, cy + th / 2)
-                lineTo(cx + tw * 0.58f, cy)
+                moveTo(cx - tw * 0.45f, cy - th / 2)
+                lineTo(cx - tw * 0.45f, cy + th / 2)
+                lineTo(cx + tw * 0.55f, cy)
                 close()
             }
-            drawPath(path, color = Accent)
+            drawPath(
+                path = path,
+                brush = Brush.linearGradient(
+                    listOf(Color(0xFF9AFBFF), Color(0xFF38BDF8), Color(0xFFA855F7)),
+                    start = Offset(cx - tw * 0.5f, cy - th / 2),
+                    end = Offset(cx + tw * 0.5f, cy + th / 2)
+                )
+            )
+            // 底部光条
+            drawRoundRect(
+                brush = Brush.linearGradient(
+                    listOf(Color(0xFF67F5FF), Color(0xFF3B82F6), Color(0xFFA855F7), Color(0xFFF472B6)),
+                    start = Offset(w * 0.34f, 0f),
+                    end = Offset(w * 0.66f, 0f)
+                ),
+                topLeft = Offset(w * 0.36f, w * 0.77f),
+                size = Size(w * 0.28f, w * 0.035f),
+                cornerRadius = CornerRadius(w * 0.02f, w * 0.02f)
+            )
         }
     }
 }

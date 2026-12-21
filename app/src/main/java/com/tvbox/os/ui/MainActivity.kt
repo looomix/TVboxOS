@@ -9,6 +9,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -21,7 +22,9 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -38,6 +41,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
@@ -56,11 +60,11 @@ import com.tvbox.os.ui.screens.DownloadScreen
 import com.tvbox.os.ui.screens.HomeScreen
 import com.tvbox.os.ui.screens.LiveScreen
 import com.tvbox.os.ui.screens.MineScreen
-import com.tvbox.os.ui.screens.OnboardingScreen
 import com.tvbox.os.ui.screens.PlayerActivity
 import com.tvbox.os.util.PlayerLaunch
 import com.tvbox.os.ui.screens.SearchScreen
 import com.tvbox.os.ui.screens.SettingsScreen
+import com.tvbox.os.ui.theme.Accent
 import com.tvbox.os.ui.theme.Bg
 import com.tvbox.os.ui.theme.Brand
 import com.tvbox.os.ui.theme.Line
@@ -103,14 +107,10 @@ fun AppRoot() {
     val ctx = LocalContext.current
     val tv = remember { ctx.isTvUi() }
 
-    // 只在冷启动时显示加载态，手动导入接口时界面不被顶掉
-    var booting by remember {
-        mutableStateOf(Repo.config == null && (Store.configUrl.isNotBlank() || Store.configCache.isNotBlank()))
-    }
+    // 开机直接进首页：上次缓存已在 App.onCreate 里同步填好，这里后台静默刷新接口，不阻塞首页
     LaunchedEffect(Unit) {
-        if (Repo.config == null && booting) {
-            Repo.boot()
-            booting = false
+        if (Store.configUrl.isNotBlank() || Store.configCache.isNotBlank()) {
+            runCatching { Repo.boot() }
         }
     }
 
@@ -126,52 +126,89 @@ fun AppRoot() {
     // 首次启动隐私说明：确认后才进入应用，仅本机记录一次
     var showPrivacy by remember { mutableStateOf(!Store.privacyAccepted) }
 
-    val config = Repo.config
-    when {
-        showPrivacy -> PrivacyNotice(onAccept = {
+    if (showPrivacy) {
+        PrivacyNotice(onAccept = {
             Store.privacyAccepted = true
             showPrivacy = false
         })
-        config != null -> MainShell(ctx, tv, config)
-        booting -> Box(Modifier.fillMaxSize().background(Bg)) { LoadingBox(tr("正在加载接口…")) }
-        else -> OnboardingScreen(tv = tv)
+    } else {
+        // 不要求先有源：没有配置时用空配置直接进首页，页面里会提示去设置导入接口
+        val emptyConfig = remember { AppConfig() }
+        MainShell(ctx, tv, Repo.config ?: emptyConfig)
     }
 }
 
 @Composable
 private fun PrivacyNotice(onAccept: () -> Unit) {
-    Box(Modifier.fillMaxSize().background(Bg), contentAlignment = Alignment.Center) {
+    val tv = LocalContext.current.isTvUi()
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Bg)
+            .navigationBarsPadding()
+            .padding(horizontal = if (tv) 48.dp else 24.dp),
+        contentAlignment = Alignment.Center
+    ) {
         Column(
-            if (LocalContext.current.isTvUi()) Modifier.fillMaxWidth(0.62f) else Modifier.fillMaxWidth(0.92f),
-            horizontalAlignment = Alignment.Start
+            Modifier.widthIn(max = 480.dp).fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            androidx.compose.material3.Text(
-                tr("隐私与使用说明"), color = TextMain, fontSize = 22.sp, fontWeight = FontWeight.Bold
-            )
+            BrandMark(60.dp)
             Spacer(Modifier.height(16.dp))
-            androidx.compose.material3.Text(
-                tr("· 本应用只提供播放能力，不内置任何影视内容与直播源。\n") +
-                    tr("· 观看历史、收藏、设置仅保存在本机，不会上传。\n") +
-                    tr("· 请在设置中填入你有权访问的接口地址。\n") +
-                    tr("· 局域网配置页仅在本地WiFi开启，会话5分钟后失效。\n") +
-                    tr("· 使用第三方源产生的内容与版权责任由源提供方与使用方承担。"),
-                color = TextSub, fontSize = 13.sp, lineHeight = 22.sp
+            Text(
+                tr("隐私与使用说明"),
+                color = TextMain, fontSize = 22.sp, fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center
             )
+            Spacer(Modifier.height(20.dp))
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .background(Surface1, RoundedCornerShape(20.dp))
+                    .border(1.dp, Line, RoundedCornerShape(20.dp))
+                    .padding(horizontal = 18.dp, vertical = 18.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                PrivacyLine(tr("本应用只提供播放能力，不内置任何影视内容与直播源。"))
+                PrivacyLine(tr("观看历史、收藏、设置仅保存在本机，不会上传。"))
+                PrivacyLine(tr("请在设置中填入你有权访问的接口地址。"))
+                PrivacyLine(tr("局域网配置页仅在本地WiFi开启，会话5分钟后失效。"))
+                PrivacyLine(tr("使用第三方源产生的内容与版权责任由源提供方与使用方承担。"))
+            }
             Spacer(Modifier.height(24.dp))
             Box(
                 Modifier
-                    .background(Brand, RoundedCornerShape(10.dp))
-                    .clickable { onAccept() }
-                    .padding(horizontal = 28.dp, vertical = 13.dp),
+                    .fillMaxWidth()
+                    .height(52.dp)
+                    .background(Brand, RoundedCornerShape(16.dp))
+                    .clickable { onAccept() },
                 contentAlignment = Alignment.Center
             ) {
-                androidx.compose.material3.Text(
+                Text(
                     tr("我已了解并继续"),
-                    color = androidx.compose.ui.graphics.Color.White,
-                    fontSize = 14.sp
+                    color = Color.White,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold
                 )
             }
+            Spacer(Modifier.height(14.dp))
+            Text("TVbox OS", color = TextSub, fontSize = 12.sp)
         }
+    }
+}
+
+/** 隐私说明的一条：左边强调色圆点，右边正文，顶部对齐 */
+@Composable
+private fun PrivacyLine(text: String) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+        Box(
+            Modifier
+                .padding(top = 8.dp)
+                .size(6.dp)
+                .background(Accent, CircleShape)
+        )
+        Spacer(Modifier.width(10.dp))
+        Text(text, color = TextSub, fontSize = 13.sp, lineHeight = 21.sp, modifier = Modifier.weight(1f))
     }
 }
 
@@ -358,7 +395,7 @@ private fun BottomBar(selected: Int, onSelect: (Int) -> Unit) {
             .border(1.dp, Line.copy(alpha = 0.6f))
             // 全面屏/手势导航时底栏原来会压到系统手势条上，点按容易误触返回
             .navigationBarsPadding()
-            .height(60.dp)
+            .height(66.dp)
     ) {
         listOf(
             Triple("⌂", tr("首页"), 0),
@@ -376,13 +413,14 @@ private fun BottomBar(selected: Int, onSelect: (Int) -> Unit) {
                     Text(
                         glyph,
                         color = if (selected == index) Brand else TextSub,
-                        fontSize = 17.sp
+                        fontSize = 21.sp
                     )
+                    Spacer(Modifier.height(1.dp))
                     Text(
                         label,
-                        color = if (selected == index) TextMain else TextSub,
-                        fontSize = 11.sp,
-                        fontWeight = if (selected == index) FontWeight.Medium else FontWeight.Normal
+                        color = if (selected == index) Brand else TextSub,
+                        fontSize = 14.sp,
+                        fontWeight = if (selected == index) FontWeight.SemiBold else FontWeight.Medium
                     )
                 }
             }

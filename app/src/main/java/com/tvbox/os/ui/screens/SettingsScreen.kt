@@ -5,10 +5,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -54,6 +55,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.tvbox.os.BuildConfig
 import com.tvbox.os.data.AppConfig
+import com.tvbox.os.data.ConfigRepo
 import com.tvbox.os.data.Epg
 import com.tvbox.os.data.PlaybackCache
 import com.tvbox.os.data.PlaybackLog
@@ -79,7 +81,6 @@ import com.tvbox.os.util.Crash
 import com.tvbox.os.util.L10n
 import com.tvbox.os.util.LanConfigServer
 import com.tvbox.os.util.Qr
-import com.tvbox.os.util.deviceName
 import com.tvbox.os.util.localIpAddress
 import com.tvbox.os.util.tr
 
@@ -149,6 +150,7 @@ private fun LinkRow(text: String, url: String) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(config: AppConfig, onBack: () -> Unit, onReload: () -> Unit) {
     val clip = LocalClipboardManager.current
@@ -213,7 +215,17 @@ fun SettingsScreen(config: AppConfig, onBack: () -> Unit, onReload: () -> Unit) 
 
     // 下拉选项：显示文案跟随当前语言实时生成
     val bufferOptions = listOf("0" to tr("稳定"), "1" to tr("低延迟"))
-    val themeOptions = listOf("0" to tr("深色"), "1" to tr("浅色"), "2" to tr("跟随系统"))
+    val themeOptions = listOf(
+        Palette.FOLLOW_SYSTEM.toString() to tr("跟随系统"),
+        "0" to tr("深色"),
+        "1" to tr("浅色"),
+        "3" to tr("极夜黑"),
+        "4" to tr("墨绿"),
+        "5" to tr("琥珀"),
+        "6" to tr("紫罗兰"),
+        "7" to tr("晨雾白"),
+        "8" to tr("暖阳米")
+    )
     val languageOptions = AppLanguage.entries.map { l ->
         l.key to if (l == AppLanguage.SYSTEM) tr("跟随系统") else l.endonym
     }
@@ -263,7 +275,7 @@ fun SettingsScreen(config: AppConfig, onBack: () -> Unit, onReload: () -> Unit) 
                     }
                 }
                 Hint(
-                    tr("当前：%s 个站点 · %s 个直播源", config.playableSites.size, config.lives.size) +
+                    tr("当前：%s 个站点 · %s 个直播源", config.playableSites.size, ConfigRepo.liveSourcesFromConfig(config).size) +
                         (if (config.unsupportedCount > 0) tr(" · %s 个 JS 站点不支持", config.unsupportedCount) else "")
                 )
             }
@@ -340,7 +352,7 @@ fun SettingsScreen(config: AppConfig, onBack: () -> Unit, onReload: () -> Unit) 
                 else tr("从未"))
             }
 
-            Panel(tr("增强功能（对标 FongMi，按需开启）")) {
+            Panel(tr("增强功能（按需开启）")) {
                 ToggleRow(tr("自动跳过片头片尾"), autoSkipIntro) {
                     autoSkipIntro = it; Store.autoSkipIntro = it
                 }
@@ -359,7 +371,7 @@ fun SettingsScreen(config: AppConfig, onBack: () -> Unit, onReload: () -> Unit) 
                     selectedKey = themeMode.toString(),
                     options = themeOptions,
                     onSelect = { v ->
-                        val m = v.toIntOrNull() ?: 0
+                        val m = v.toIntOrNull() ?: Palette.FOLLOW_SYSTEM
                         themeMode = m; Store.theme = m; Palette.applyTheme(m)
                     }
                 )
@@ -608,9 +620,10 @@ fun SettingsScreen(config: AppConfig, onBack: () -> Unit, onReload: () -> Unit) 
                     tr("把设置、收藏、观看记录打包成一段 JSON，换机或重装后可原样恢复。"),
                     color = TextSub, fontSize = 12.sp, lineHeight = 18.sp
                 )
-                Row(
-                    Modifier.padding(top = 12.dp).horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                FlowRow(
+                    Modifier.padding(top = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     TextButtonSmall(tr("备份到剪贴板")) {
                         clip.setText(androidx.compose.ui.text.AnnotatedString(Store.exportBackup()))
@@ -631,6 +644,9 @@ fun SettingsScreen(config: AppConfig, onBack: () -> Unit, onReload: () -> Unit) 
                             .onSuccess { n ->
                                 say(tr("已恢复 %s 条数据", n))
                                 L10n.reevaluate()
+                                // 备份里可能带了另一套主题，恢复后立即生效
+                                Palette.initFromStore()
+                                themeMode = Store.theme
                                 onReload()
                             }
                             .onFailure { say(it.message ?: tr("备份格式不对"), false) }
@@ -695,8 +711,7 @@ fun SettingsScreen(config: AppConfig, onBack: () -> Unit, onReload: () -> Unit) 
                 Hint(
                     tr("只提供播放能力，不含任何影视内容与直播源。\n") +
                         tr("支持：TVBox 单仓 / 多仓 JSON 接口、XML / JSON CMS 站点、m3u / txt 直播源、XMLTV 时间轴、外挂字幕、手机画中画。\n") +
-                        tr("不支持：JS / JAR 爬虫站点、WebView 嗅探解析。\n") +
-                        tr("设备：%s", deviceName())
+                        tr("不支持：JS / JAR 爬虫站点、WebView 嗅探解析。\n")
                 )
                 Spacer(Modifier.height(12.dp))
                 Text(tr("我的其他项目"), color = TextSub, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
