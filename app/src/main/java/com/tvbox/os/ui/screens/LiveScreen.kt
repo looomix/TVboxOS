@@ -1,8 +1,8 @@
 package com.tvbox.os.ui.screens
 
-import android.content.Intent
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
@@ -23,11 +23,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -40,7 +43,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -62,6 +64,7 @@ import com.tvbox.os.ui.PageTitle
 import com.tvbox.os.ui.Pill
 import com.tvbox.os.ui.TextButtonSmall
 import com.tvbox.os.ui.theme.Accent
+import com.tvbox.os.ui.theme.AppType
 import com.tvbox.os.ui.theme.Brand
 import com.tvbox.os.ui.theme.Danger
 import com.tvbox.os.ui.theme.Line
@@ -69,6 +72,8 @@ import com.tvbox.os.ui.theme.Surface1
 import com.tvbox.os.ui.theme.Surface2
 import com.tvbox.os.ui.theme.TextMain
 import com.tvbox.os.ui.theme.TextSub
+import com.tvbox.os.ui.theme.Radius
+import com.tvbox.os.ui.theme.softShadow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -241,7 +246,7 @@ fun LiveScreen(config: AppConfig, tv: Boolean, onSettings: () -> Unit) {
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                items(sources.indices.toList(), key = { "src:$it" }) { i ->
+                items(sources.indices.toList(), key = { "src:${sources[it].url}" }) { i ->
                     val broken = sources[i].url in failedSources
                     Pill(sources[i].name + if (broken) tr(" · 无频道") else "", selectedSource == i) { selectedSource = i }
                 }
@@ -253,7 +258,7 @@ fun LiveScreen(config: AppConfig, tv: Boolean, onSettings: () -> Unit) {
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                itemsIndexed(groups, key = { i, _ -> "g:$i" }) { _, g -> Pill(groupLabel(g), filter == g) { filter = g } }
+                itemsIndexed(groups, key = { _, g -> "g:$g" }) { _, g -> Pill(groupLabel(g), filter == g) { filter = g } }
                 if (latency.isNotEmpty()) {
                     item { Pill(tr("仅看可用"), onlyOk) { onlyOk = !onlyOk } }
                     item { Pill(tr("按延迟排序"), sortByLatency) { sortByLatency = !sortByLatency } }
@@ -264,9 +269,17 @@ fun LiveScreen(config: AppConfig, tv: Boolean, onSettings: () -> Unit) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when {
                 loading -> LoadingBox(tr("正在解析直播源…"))
-                sources.isEmpty() -> EmptyBox(tr("还没有直播源"), tr("去设置里填 m3u / txt 地址，或换一个带直播的接口"))
-                channels.isEmpty() -> EmptyBox(error ?: tr("没有频道"))
-                shown.isEmpty() -> EmptyBox(tr("没有符合筛选的频道"), tr("试试切换分组或关闭「仅看可用」"))
+                sources.isEmpty() -> EmptyBox(
+                    tr("还没有直播源"), tr("去设置里填 m3u / txt 地址，或换一个带直播的接口"),
+                    action = tr("设置"), onAction = onSettings, icon = Icons.Filled.PlayArrow
+                )
+                channels.isEmpty() -> EmptyBox(error ?: tr("没有频道"), icon = Icons.Filled.PlayArrow)
+                shown.isEmpty() -> EmptyBox(
+                    tr("没有符合筛选的频道"), tr("试试切换分组或关闭「仅看可用」"),
+                    action = tr("重置筛选"), onAction = {
+                        filter = "全部"; onlyOk = false; sortByLatency = false
+                    }
+                )
                 else -> LazyVerticalGrid(
                     columns = GridCells.Fixed(if (tv) 4 else 2),
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 20.dp),
@@ -274,7 +287,7 @@ fun LiveScreen(config: AppConfig, tv: Boolean, onSettings: () -> Unit) {
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
-                    gridItemsIndexed(shown, key = { i, _ -> "ch:$i" }) { _, ch ->
+                    gridItemsIndexed(shown, key = { _, ch -> "ch:${ch.url}" }) { _, ch ->
                         ChannelCard(
                             ch = ch,
                             tick = nowTick,
@@ -312,19 +325,21 @@ private fun ChannelCard(
         latencyMs < 1200 -> Warn
         else -> Danger
     }
+    val shape = RoundedCornerShape(Radius.md)
     Box(
         Modifier
-            .height(62.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(if (focused) Surface2 else Surface1)
-            .border(if (focused) 2.dp else 1.dp, if (focused) Brand else Line, RoundedCornerShape(12.dp))
+            .height(68.dp)
             .onFocusChanged { focused = it.isFocused }
+            .softShadow(shape, 4.dp)
+            .clip(shape)
+            .background(if (focused) Surface2 else Surface1)
+            .border(if (focused) 2.dp else 1.dp, if (focused) Brand else Line, shape)
             .combinedClickable(onClick = onPlay, onLongClick = onToggleFav)
-            .padding(horizontal = 11.dp)
+            .padding(start = 10.dp, end = 4.dp)
     ) {
         Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
             Box(
-                Modifier.size(34.dp).clip(RoundedCornerShape(9.dp)).background(Surface2),
+                Modifier.size(40.dp).clip(RoundedCornerShape(Radius.sm)).background(Surface2),
                 contentAlignment = Alignment.Center
             ) {
                 if (ch.logo.isNotBlank()) {
@@ -333,39 +348,45 @@ private fun ChannelCard(
                         modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Fit
                     )
                 } else {
-                    Text(ch.name.take(1), color = Brand, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Text(ch.name.take(1), color = Brand, fontSize = AppType.section, fontWeight = FontWeight.Bold)
                 }
             }
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        ch.name,
-                        color = TextMain, fontSize = 13.sp, fontWeight = FontWeight.Medium,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
-                    )
-                    if (isFav) {
-                        Spacer(Modifier.width(4.dp))
-                        Text("★", color = Brand, fontSize = 11.sp)
-                    }
-                }
                 Text(
-                    when {
-                        now.isNotBlank() -> now
-                        ch.group.isNotBlank() -> ch.group
-                        else -> tr("长按收藏")
-                    },
-                    color = TextSub, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
+                    ch.name,
+                    color = TextMain, fontSize = AppType.section, fontWeight = FontWeight.SemiBold,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis
                 )
-            }
-            Spacer(Modifier.width(6.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(5.dp).background(dotColor, RoundedCornerShape(50)))
-                if (latencyMs != null && latencyMs > 0) {
-                    Spacer(Modifier.width(4.dp))
-                    Text("${latencyMs}ms", color = TextSub, fontSize = 9.sp)
+                Spacer(Modifier.height(1.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (latencyMs != null) {
+                        Box(Modifier.size(5.dp).background(dotColor, RoundedCornerShape(50)))
+                        Spacer(Modifier.width(4.dp))
+                        if (latencyMs > 0) {
+                            Text("${latencyMs}ms · ", color = TextSub, fontSize = 10.sp, maxLines = 1)
+                        }
+                    }
+                    Text(
+                        when {
+                            now.isNotBlank() -> now
+                            ch.group.isNotBlank() -> ch.group
+                            else -> tr("点按播放")
+                        },
+                        color = TextSub, fontSize = AppType.caption, maxLines = 1, overflow = TextOverflow.Ellipsis
+                    )
                 }
+            }
+            // 收藏星标直接可点（保留长按整卡收藏），触摸区放大到 36dp 更好按
+            Box(
+                Modifier.size(36.dp).clip(RoundedCornerShape(50)).clickable(onClick = onToggleFav),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    Icons.Filled.Star, contentDescription = tr("收藏"),
+                    tint = if (isFav) Brand else TextSub.copy(alpha = 0.55f),
+                    modifier = Modifier.size(19.dp)
+                )
             }
         }
     }

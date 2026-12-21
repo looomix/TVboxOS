@@ -1,7 +1,6 @@
 package com.tvbox.os.ui.screens
 
 import android.content.Context
-import android.content.Intent
 import android.os.Bundle
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -18,7 +17,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -132,6 +130,7 @@ class MultiViewActivity : ComponentActivity() {
     )
 }
 
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
 private fun MultiViewScreen(channels: List<MultiViewActivity.Channel>, sourceName: String, onFinish: () -> Unit) {
     val ctx = LocalContext.current

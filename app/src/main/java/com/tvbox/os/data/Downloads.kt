@@ -70,6 +70,10 @@ object Downloads {
     private var persistJob: Job? = null
     @Volatile private var persistVersion = 0
     private val maxConcurrent = 2
+    /** HLS 总大小事先未知，启动前至少要求这么多剩余空间，避免下到一半把存储写满 */
+    private const val HLS_MIN_FREE_BYTES = 64L * 1024 * 1024
+    /** HTTP 下载除文件本身外额外预留的缓冲空间 */
+    private const val MIN_FREE_RESERVE_BYTES = 16L * 1024 * 1024
     private val scope = CoroutineScope(
         SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler { _, _ -> }
     )
@@ -300,6 +304,11 @@ object Downloads {
         // 走专用下载器：解析分片、AES 解密、合并成可播放文件。
         try {
             if (HlsDownloader.looksLikeHls(client, real, Store.userAgent)) {
+                val free = runCatching { dir.usableSpace }.getOrDefault(0L)
+                if (free in 1 until HLS_MIN_FREE_BYTES) {
+                    markFailed(id, tr("存储空间不足，无法下载"))
+                    return
+                }
                 android.util.Log.i("Downloads", "HLS start id=${snapshot.id} url=$real")
                 HlsDownloader.download(client, real, file, Store.userAgent) { done, total ->
                     synchronized(lock) {
@@ -346,6 +355,14 @@ object Downloads {
                 if (!append) { done = 0; runCatching { file.delete() } }
                 val contentLen = body.contentLength()
                 total = if (append && contentLen > 0) done + contentLen else contentLen.coerceAtLeast(0)
+                // 写入前检查剩余空间：空间不足立即失败，避免写到一半把手机存储塞满
+                if (contentLen > 0) {
+                    val need = contentLen - if (append) done else 0L
+                    val free = runCatching { dir.usableSpace }.getOrDefault(0L)
+                    if (need > 0 && free in 1 until (need + MIN_FREE_RESERVE_BYTES)) {
+                        throw java.io.IOException(tr("存储空间不足，无法下载"))
+                    }
+                }
 
                 val out = FileOutputStream(file, append)
                 out.use { fos ->
@@ -393,11 +410,14 @@ object Downloads {
         } catch (e: Throwable) {
             synchronized(lock) {
                 updateLocked(id) {
+                    val msg = e.message.orEmpty()
+                    val reason = if (msg.contains("ENOSPC", true) || msg.contains("No space left", true))
+                        tr("存储空间不足，无法下载") else (e.message?.take(60) ?: tr("下载失败"))
                     it.copy(
                         status = FAILED,
                         bytes = runCatching { file.length() }.getOrDefault(0L),
                         total = total,
-                        error = e.message?.take(60) ?: tr("下载失败")
+                        error = reason
                     )
                 }
                 persistLocked()
@@ -416,7 +436,7 @@ object Downloads {
                 var status = o.optInt("status", PAUSED)
                 // 进程重启后不可能还在下载，一律回到暂停，用户可续传
                 if (status == DOWNLOADING || status == QUEUED) status = PAUSED
-                internal += Task(
+                var task = Task(
                     id = o.optString("id"),
                     title = o.optString("title"),
                     epName = o.optString("epName"),
@@ -427,6 +447,20 @@ object Downloads {
                     total = o.optLong("total"),
                     error = o.optString("error")
                 )
+                if (task.fileName.isBlank() || task.id.isBlank()) continue
+                val len = runCatching { localFile(task).length() }.getOrDefault(0L)
+                // 重启后核对磁盘：已完成文件被清理/写坏就标失败让用户重试，未完成但残片丢失则清零续传
+                if (task.status == DONE) {
+                    val expected = if (task.total > 0) task.total else task.bytes
+                    if (len <= 0 || (expected > 0 && len != expected)) {
+                        task = task.copy(status = FAILED, bytes = len, error = tr("文件校验失败，已损坏或被清理，请重试"))
+                    } else {
+                        task = task.copy(bytes = len, total = len)
+                    }
+                } else if (len <= 0 && task.bytes > 0) {
+                    task = task.copy(bytes = 0)
+                }
+                internal += task
             }
             emitLocked()
         }
@@ -464,16 +498,7 @@ object Downloads {
         runCatching {
             val tmp = File(indexFile.parentFile, "downloads.json.tmp")
             tmp.writeText(text)
-            val moved = runCatching {
-                java.nio.file.Files.move(
-                    tmp.toPath(), indexFile.toPath(),
-                    java.nio.file.StandardCopyOption.REPLACE_EXISTING,
-                    java.nio.file.StandardCopyOption.ATOMIC_MOVE
-                )
-            }.isSuccess
-            if (!moved) runCatching {
-                java.nio.file.Files.move(tmp.toPath(), indexFile.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
-            }
+            if (!com.tvbox.os.util.AtomicFiles.replace(tmp, indexFile)) tmp.delete()
         }
     }
 

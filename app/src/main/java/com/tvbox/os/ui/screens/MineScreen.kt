@@ -5,7 +5,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -16,14 +15,19 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItems
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -34,31 +38,36 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.tvbox.os.data.Store
+import coil.compose.AsyncImage
 import com.tvbox.os.data.HistoryItem
+import com.tvbox.os.data.Store
 import com.tvbox.os.data.Vod
-import com.tvbox.os.data.Downloads
 import com.tvbox.os.ui.EmptyBox
 import com.tvbox.os.ui.PageTitle
 import com.tvbox.os.ui.Pill
 import com.tvbox.os.ui.PosterCard
 import com.tvbox.os.ui.TextButtonSmall
+import com.tvbox.os.ui.theme.AppType
 import com.tvbox.os.ui.theme.Brand
+import com.tvbox.os.ui.theme.BrandSoft
 import com.tvbox.os.ui.theme.Line
+import com.tvbox.os.ui.theme.Radius
 import com.tvbox.os.ui.theme.Surface1
 import com.tvbox.os.ui.theme.Surface2
 import com.tvbox.os.ui.theme.TextMain
 import com.tvbox.os.ui.theme.TextSub
+import com.tvbox.os.ui.theme.softShadow
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import com.tvbox.os.util.tr
 
@@ -72,6 +81,7 @@ fun MineScreen(
     var tab by remember { mutableStateOf(0) }
     var favFilter by remember { mutableStateOf("全部") }
     var refresh by remember { mutableStateOf(0) }
+    var pendingUndo by remember { mutableStateOf<HistoryItem?>(null) }
     val ctx = LocalContext.current
 
     // 从播放器返回时重新读一遍收藏/历史，避免停留在旧列表
@@ -82,6 +92,14 @@ fun MineScreen(
         }
         owner.lifecycle.addObserver(obs)
         onDispose { owner.lifecycle.removeObserver(obs) }
+    }
+
+    // 删除后 4 秒内可撤销；超时自动收起
+    LaunchedEffect(pendingUndo) {
+        if (pendingUndo != null) {
+            delay(4000)
+            pendingUndo = null
+        }
     }
 
     // 收藏/历史量大了以后主线程读 JSON 会掉帧：改到 IO 读取后再切回主线程
@@ -136,7 +154,8 @@ fun MineScreen(
                     EmptyBox(
                         if (favorites.isEmpty()) tr("还没有收藏") else tr("这个分组是空的"),
                         if (favorites.isEmpty()) tr("在详情页点一下「☆ 收藏」就会出现在这里")
-                        else tr("在详情页选「追剧分组」，或者切回全部")
+                        else tr("在详情页选「追剧分组」，或者切回全部"),
+                        icon = Icons.Filled.Star
                     )
                 tab == 0 -> LazyVerticalGrid(
                     columns = GridCells.Fixed(if (tv) 6 else 3),
@@ -147,8 +166,7 @@ fun MineScreen(
                 ) {
                     gridItems(shownFavs, key = { _, vod -> "fav:${vod.siteKey}|${vod.id}" }) { _, vod ->
                         PosterCard(
-                            vod,
-                            width = if (tv) 140.dp else 104.dp,
+                            vod = vod,
                             focusKey = "fav:${vod.id}",
                             onLongClick = {
                                 val stillFav = Store.toggleFavorite(vod)
@@ -164,12 +182,10 @@ fun MineScreen(
                 tab == 2 -> {
                     val follow = remember(refresh, favorites) {
                         val days = Store.followDays()
-                        val today = java.util.Calendar.getInstance().get(java.util.Calendar.DAY_OF_WEEK)
-                            .let { if (it == java.util.Calendar.SUNDAY) 7 else it - 1 }
                         favorites.mapNotNull { vod ->
                             val d = days["${vod.siteKey}|${vod.id}"]?.toIntOrNull() ?: return@mapNotNull null
                             d to vod
-                        }.sortedWith(compareBy({ if (it.first == today) 0 else 1 }, { it.first }))
+                        }.sortedWith(compareBy({ if (it.first == todayWeekday()) 0 else 1 }, { it.first }))
                     }
                     if (follow.isEmpty()) {
                         EmptyBox(
@@ -178,35 +194,44 @@ fun MineScreen(
                         )
                     } else {
                         val weekNames = listOf("", tr("周一"), tr("周二"), tr("周三"), tr("周四"), tr("周五"), tr("周六"), tr("周日"))
-                        val todayIdx = java.util.Calendar.getInstance().get(java.util.Calendar.DAY_OF_WEEK)
-                            .let { if (it == java.util.Calendar.SUNDAY) 7 else it - 1 }
+                        val todayIdx = todayWeekday()
                         LazyColumn(
                             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 24.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = Modifier.fillMaxSize()
                         ) {
                             items(follow, key = { (_, vod) -> "follow:${vod.siteKey}|${vod.id}" }) { (day, vod) ->
+                                val shape = RoundedCornerShape(Radius.md)
                                 Row(
                                     Modifier
                                         .fillMaxWidth()
-                                        .clip(RoundedCornerShape(12.dp))
+                                        .softShadow(shape, 4.dp)
+                                        .clip(shape)
                                         .background(if (day == todayIdx) Surface2 else Surface1)
-                                        .border(1.dp, Line, RoundedCornerShape(12.dp))
+                                        .border(1.dp, if (day == todayIdx) Brand.copy(alpha = 0.45f) else Line, shape)
                                         .clickable { onOpenDetail(vod) }
                                         .padding(12.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Box(
-                                        Modifier.size(38.dp).background(Brand.copy(alpha = 0.16f), RoundedCornerShape(9.dp)),
+                                        Modifier.size(42.dp).background(BrandSoft, RoundedCornerShape(Radius.sm)),
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        Text(weekNames.getOrNull(day) ?: "", color = Brand, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                        Text(weekNames.getOrNull(day) ?: "", color = Brand, fontSize = AppType.sub, fontWeight = FontWeight.Bold)
                                     }
-                                    Spacer(Modifier.width(10.dp))
-                                    Text(vod.name, color = TextMain, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Spacer(Modifier.width(12.dp))
+                                    Text(
+                                        vod.name, color = TextMain, fontSize = AppType.section, fontWeight = FontWeight.Medium,
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)
+                                    )
                                     if (day == todayIdx) {
                                         Spacer(Modifier.width(8.dp))
-                                        Text(tr("今天"), color = Brand, fontSize = 10.sp)
+                                        Text(
+                                            tr("今天"), color = Brand, fontSize = AppType.caption, fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier
+                                                .background(BrandSoft, RoundedCornerShape(6.dp))
+                                                .padding(horizontal = 7.dp, vertical = 3.dp)
+                                        )
                                     }
                                 }
                             }
@@ -220,47 +245,58 @@ fun MineScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
-                            items(history, key = { "h:${it.siteKey}|${it.vodId}" }) { h ->
+                    items(history, key = { "h:${it.siteKey}|${it.vodId}" }) { h ->
+                        val shape = RoundedCornerShape(Radius.md)
                         Row(
                             Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
+                                .softShadow(shape, 4.dp)
+                                .clip(shape)
                                 .background(Surface1)
-                                .border(1.dp, Line, RoundedCornerShape(12.dp))
+                                .border(1.dp, Line, shape)
                                 .clickable { onOpenDetail(Vod(h.siteKey, h.vodId, h.name, h.pic)) }
-                                .padding(12.dp),
+                                .padding(10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            // 44dp 海报缩略图替代纯字母块，有封面时一眼能认出片子
                             Box(
-                                Modifier.size(30.dp)
-                                    .background(Brand.copy(alpha = 0.14f), RoundedCornerShape(8.dp)),
+                                Modifier.size(44.dp).clip(RoundedCornerShape(Radius.sm)).background(Surface2),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text(h.name.take(1), color = Brand, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                if (h.pic.isNotBlank()) {
+                                    AsyncImage(
+                                        model = h.pic, contentDescription = h.name,
+                                        modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop
+                                    )
+                                } else {
+                                    Text(h.name.take(1), color = Brand, fontSize = AppType.section, fontWeight = FontWeight.Bold)
+                                }
                             }
-                            Spacer(Modifier.width(10.dp))
+                            Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(
-                                    h.name, color = TextMain, fontSize = 13.sp,
+                                    h.name, color = TextMain, fontSize = AppType.section, fontWeight = FontWeight.Medium,
                                     maxLines = 1, overflow = TextOverflow.Ellipsis
                                 )
+                                Spacer(Modifier.height(2.dp))
                                 Text(
                                     tr("第 %s 集 · 看到 %s", h.epIndex + 1, com.tvbox.os.util.formatDuration(h.position)),
-                                    color = TextSub, fontSize = 10.sp
+                                    color = TextSub, fontSize = AppType.sub, maxLines = 1
                                 )
                             }
+                            // 删除按钮触摸区从 26dp 放大到 36dp，误触和点不中都会少很多
                             Box(
                                 Modifier
-                                    .size(26.dp)
-                                    .clip(RoundedCornerShape(8.dp))
+                                    .size(36.dp)
+                                    .clip(RoundedCornerShape(Radius.sm))
                                     .background(Surface2)
                                     .clickable {
                                         Store.removeHistory(h.siteKey, h.vodId)
-                                        Toast.makeText(ctx, tr("已删除这条记录"), Toast.LENGTH_SHORT).show()
+                                        pendingUndo = h
                                         refresh += 1
                                     },
                                 contentAlignment = Alignment.Center
-                            ) { Text("✕", color = TextSub, fontSize = 13.sp) }
+                            ) { Icon(Icons.Filled.Close, contentDescription = tr("删除"), tint = TextSub, modifier = Modifier.size(17.dp)) }
                         }
                     }
                     item {
@@ -273,6 +309,46 @@ fun MineScreen(
                     }
                 }
             }
+
+            // 删除后的撤销条：4 秒内可恢复，避免手滑丢记录
+            pendingUndo?.let { removed ->
+                Row(
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                        .fillMaxWidth()
+                        .softShadow(RoundedCornerShape(Radius.md), 6.dp)
+                        .clip(RoundedCornerShape(Radius.md))
+                        .background(TextMain)
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        tr("已删除「%s」", removed.name.ifBlank { tr("记录") }),
+                        color = Surface1, fontSize = AppType.sub, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        tr("撤销"),
+                        color = Brand,
+                        fontSize = AppType.body,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(Radius.sm))
+                            .clickable {
+                                Store.saveHistory(removed)
+                                pendingUndo = null
+                                refresh += 1
+                            }
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                    )
+                }
+            }
         }
     }
 }
+
+/** 周一=1 … 周日=7 */
+private fun todayWeekday(): Int =
+    java.util.Calendar.getInstance().get(java.util.Calendar.DAY_OF_WEEK)
+        .let { if (it == java.util.Calendar.SUNDAY) 7 else it - 1 }

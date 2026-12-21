@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -20,11 +21,16 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
@@ -36,9 +42,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -67,15 +75,17 @@ import com.tvbox.os.ui.TextButtonSmall
 import com.tvbox.os.ui.ToggleRow
 import com.tvbox.os.ui.TopBar
 import com.tvbox.os.ui.theme.Accent
-import com.tvbox.os.ui.theme.Bg
+import com.tvbox.os.ui.theme.AppType
 import com.tvbox.os.ui.theme.Brand
 import com.tvbox.os.ui.theme.Danger
 import com.tvbox.os.ui.theme.Line
+import com.tvbox.os.ui.theme.Radius
 import com.tvbox.os.ui.theme.Palette
 import com.tvbox.os.ui.theme.Surface1
 import com.tvbox.os.ui.theme.Surface2
 import com.tvbox.os.ui.theme.TextMain
 import com.tvbox.os.ui.theme.TextSub
+import com.tvbox.os.ui.theme.softShadow
 import com.tvbox.os.util.AppLanguage
 import com.tvbox.os.util.Crash
 import com.tvbox.os.util.L10n
@@ -98,8 +108,8 @@ private fun Field(
         onValueChange = onValueChange,
         modifier = modifier.fillMaxWidth(),
         singleLine = singleLine,
-        label = { Text(label, fontSize = 11.sp) },
-        shape = RoundedCornerShape(10.dp),
+        label = { Text(label, fontSize = AppType.caption) },
+        shape = RoundedCornerShape(Radius.sm),
         textStyle = TextStyle(color = TextMain, fontSize = textSize.sp),
         colors = OutlinedTextFieldDefaults.colors(
             focusedBorderColor = Brand,
@@ -115,7 +125,7 @@ private fun Field(
 
 @Composable
 private fun Hint(text: String, color: Color = TextSub) {
-    Text(text, color = color, fontSize = 11.sp, lineHeight = 17.sp, modifier = Modifier.padding(top = 8.dp))
+    Text(text, color = color, fontSize = AppType.sub, lineHeight = 19.sp, modifier = Modifier.padding(top = 8.dp))
 }
 
 /** 关于页的可点击链接行：整行可点，点开用系统浏览器 / 邮件处理 */
@@ -127,8 +137,8 @@ private fun LinkRow(text: String, url: String) {
         Modifier
             .fillMaxWidth()
             .padding(top = 8.dp)
-            .background(Surface2, RoundedCornerShape(10.dp))
-            .border(1.dp, Line, RoundedCornerShape(10.dp))
+            .background(Surface2, RoundedCornerShape(Radius.sm))
+            .border(1.dp, Line, RoundedCornerShape(Radius.sm))
             .clickable {
                 runCatching { uriHandler.openUri(url) }.onFailure {
                     android.widget.Toast.makeText(ctx, tr("无法打开链接"), android.widget.Toast.LENGTH_SHORT).show()
@@ -140,13 +150,13 @@ private fun LinkRow(text: String, url: String) {
         Text(
             text,
             color = Accent,
-            fontSize = 12.sp,
+            fontSize = AppType.body,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
         )
         Spacer(Modifier.width(8.dp))
-        Text("↗", color = TextSub, fontSize = 12.sp)
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = TextSub, modifier = Modifier.size(18.dp))
     }
 }
 
@@ -199,6 +209,12 @@ fun SettingsScreen(config: AppConfig, onBack: () -> Unit, onReload: () -> Unit) 
     var crashText by remember { mutableStateOf(Crash.read(ctx)) }
     var showCrash by remember { mutableStateOf(false) }
     var clearing by remember { mutableStateOf(false) }
+    // 设置项分组折叠：默认只展开最常用的基础项与运行/关于，其余点开再看
+    var gLive by rememberSaveable { mutableStateOf(false) }
+    var gPlay by rememberSaveable { mutableStateOf(false) }
+    var gData by rememberSaveable { mutableStateOf(false) }
+    var gAbout by rememberSaveable { mutableStateOf(true) }
+    val safeAt = remember { Crash.safeNoticeAt(ctx) }
 
     LaunchedEffect(Unit) {
         cacheMb = withContext(Dispatchers.IO) { Store.cacheSize() / 1024f / 1024f }
@@ -242,14 +258,16 @@ fun SettingsScreen(config: AppConfig, onBack: () -> Unit, onReload: () -> Unit) 
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         TopBar(tr("设置"), onBack)
-        Column(
+        LazyColumn(
             Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .imePadding()
-                .verticalScroll(rememberScrollState())
-                .padding(bottom = 30.dp)
+                .imePadding(),
+            contentPadding = PaddingValues(bottom = 30.dp)
         ) {
+            // 核心项常驻顶部：接口、主题、语言、播放与首页
+            item(key = "grp:core") {
+                Column {
             Panel(tr("配置接口")) {
                 Field(url, { url = it.trim() }, tr("TVBox JSON 接口地址"))
                 Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -280,6 +298,71 @@ fun SettingsScreen(config: AppConfig, onBack: () -> Unit, onReload: () -> Unit) 
                 )
             }
 
+            Panel(tr("外观主题")) {
+                SelectRow(
+                    label = tr("界面配色"),
+                    selectedKey = themeMode.toString(),
+                    options = themeOptions,
+                    onSelect = { v ->
+                        val m = v.toIntOrNull() ?: Palette.FOLLOW_SYSTEM
+                        themeMode = m; Store.theme = m; Palette.applyTheme(m)
+                    }
+                )
+                Hint(tr("切换后立即生效，重启后保留你的选择。"))
+            }
+
+            Panel(tr("语言")) {
+                SelectRow(
+                    label = tr("界面语言"),
+                    selectedKey = lang,
+                    options = languageOptions,
+                    onSelect = { key ->
+                        lang = key
+                        L10n.setLanguage(key)
+                        say(tr("已切换语言"))
+                    }
+                )
+                Hint(tr("切换后界面立即刷新，并记住你的选择。"))
+            }
+
+            Panel(tr("播放与首页")) {
+                SelectRow(
+                    label = tr("直播缓冲"),
+                    selectedKey = bufferMode.toString(),
+                    options = bufferOptions,
+                    onSelect = { v ->
+                        val m = v.toIntOrNull() ?: 0
+                        bufferMode = m; Store.liveBuffer = m
+                    }
+                )
+                Hint(tr("低延迟更跟手，弱网更容易卡；下次打开播放器生效。"))
+
+                Text(tr("首页模块"), color = TextSub, fontSize = AppType.caption, modifier = Modifier.padding(top = 14.dp))
+                ToggleRow(tr("继续观看"), showHistory) {
+                    showHistory = it; Store.homeHistory = it
+                }
+                ToggleRow(tr("站点列表"), showSitesHome) {
+                    showSitesHome = it; Store.homeSites = it
+                }
+                Hint(tr("关掉后首页更短，数据仍在「我的」里。"))
+
+                Text(tr("接口自动更新"), color = TextSub, fontSize = AppType.caption, modifier = Modifier.padding(top = 14.dp))
+                ToggleRow(tr("每天首次启动自动更新"), autoUpdate) {
+                    autoUpdate = it; Store.autoUpdate = it
+                }
+                Hint(tr("上次成功更新：") + if (Store.configAt > 0)
+                    java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.US).format(java.util.Date(Store.configAt))
+                else tr("从未"))
+            }
+
+                }
+            }
+            item(key = "hdr:live") {
+                GroupHeader(tr("直播与网络"), tr("直播源、节目单、代理与 DNS"), gLive) { gLive = !gLive }
+            }
+            if (gLive) {
+                item(key = "grp:live") {
+                    Column {
             Panel(tr("直播源")) {
                 Field(
                     extraLive, { extraLive = it },
@@ -308,6 +391,25 @@ fun SettingsScreen(config: AppConfig, onBack: () -> Unit, onReload: () -> Unit) 
                 Hint(tr("直播页「节目单」按今明两天、频道 × 时间轴展示，带当前时间线。支持 .xml 与 .gz 压缩包。"))
             }
 
+            Panel(tr("节目单（EPG）高级")) {
+                SelectRow(
+                    label = tr("时区偏移（分钟）"),
+                    selectedKey = epgOffset.toString(),
+                    options = epgOffsetOptions,
+                    onSelect = { v ->
+                        val m = v.toIntOrNull() ?: 0
+                        epgOffset = m; Store.epgOffsetMin = m
+                    }
+                )
+                ToggleRow(tr("自动刷新节目单"), epgAuto) {
+                    epgAuto = it; Store.epgAutoRefresh = it
+                }
+                Hint(Store.epgFetchedAt.let { t ->
+                    if (t > 0) tr("上次拉取：") + java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.US).format(java.util.Date(t))
+                    else tr("尚未拉取节目单")
+                } + tr("。XMLTV 时间通常按 UTC 标注，选 +480 可对齐北京时间。"))
+            }
+
             Panel(tr("网络")) {
                 Field(ua, { ua = it }, tr("请求 User-Agent"), singleLine = false, textSize = 11)
                 Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -320,96 +422,6 @@ fun SettingsScreen(config: AppConfig, onBack: () -> Unit, onReload: () -> Unit) 
                         Store.userAgent = ua
                     }
                 }
-            }
-
-            Panel(tr("播放与首页")) {
-                SelectRow(
-                    label = tr("直播缓冲"),
-                    selectedKey = bufferMode.toString(),
-                    options = bufferOptions,
-                    onSelect = { v ->
-                        val m = v.toIntOrNull() ?: 0
-                        bufferMode = m; Store.liveBuffer = m
-                    }
-                )
-                Hint(tr("低延迟更跟手，弱网更容易卡；下次打开播放器生效。"))
-
-                Text(tr("首页模块"), color = TextSub, fontSize = 11.sp, modifier = Modifier.padding(top = 14.dp))
-                ToggleRow(tr("继续观看"), showHistory) {
-                    showHistory = it; Store.homeHistory = it
-                }
-                ToggleRow(tr("站点列表"), showSitesHome) {
-                    showSitesHome = it; Store.homeSites = it
-                }
-                Hint(tr("关掉后首页更短，数据仍在「我的」里。"))
-
-                Text(tr("接口自动更新"), color = TextSub, fontSize = 11.sp, modifier = Modifier.padding(top = 14.dp))
-                ToggleRow(tr("每天首次启动自动更新"), autoUpdate) {
-                    autoUpdate = it; Store.autoUpdate = it
-                }
-                Hint(tr("上次成功更新：") + if (Store.configAt > 0)
-                    java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.US).format(java.util.Date(Store.configAt))
-                else tr("从未"))
-            }
-
-            Panel(tr("增强功能（按需开启）")) {
-                ToggleRow(tr("自动跳过片头片尾"), autoSkipIntro) {
-                    autoSkipIntro = it; Store.autoSkipIntro = it
-                }
-                ToggleRow(tr("硬解失败转软解"), hwDecFallback) {
-                    hwDecFallback = it; Store.hwDecFallback = it
-                }
-                ToggleRow(tr("直播失效自动换线"), liveAutoSwitch) {
-                    liveAutoSwitch = it; Store.liveAutoSwitch = it
-                }
-                Hint(tr("自动跳过需先在播放器「更多 → 片头片尾」标记；其余开关下次打开播放器生效。"))
-            }
-
-            Panel(tr("外观主题")) {
-                SelectRow(
-                    label = tr("界面配色"),
-                    selectedKey = themeMode.toString(),
-                    options = themeOptions,
-                    onSelect = { v ->
-                        val m = v.toIntOrNull() ?: Palette.FOLLOW_SYSTEM
-                        themeMode = m; Store.theme = m; Palette.applyTheme(m)
-                    }
-                )
-                Hint(tr("切换后立即生效，重启后保留你的选择。"))
-            }
-
-            Panel(tr("语言")) {
-                SelectRow(
-                    label = tr("界面语言"),
-                    selectedKey = lang,
-                    options = languageOptions,
-                    onSelect = { key ->
-                        lang = key
-                        L10n.setLanguage(key)
-                        say(tr("已切换语言"))
-                    }
-                )
-                Hint(tr("切换后界面立即刷新，并记住你的选择。"))
-            }
-
-            Panel(tr("字幕与图形字幕")) {
-                ToggleRow(tr("图形字幕优先（PGS / VobSub）"), graphicSubs) {
-                    graphicSubs = it; Store.graphicSubs = it
-                }
-                Hint(tr("开启后 mpv 内核自动加载内封 PGS / VobSub / DVD 图形字幕；播放页「字幕」按钮可手动切换轨道。需先用 mpv 内核。"))
-            }
-
-            Panel(tr("多画面")) {
-                SelectRow(
-                    label = tr("同时播放的路数"),
-                    selectedKey = multiMax.toString(),
-                    options = multiOptions,
-                    onSelect = { v ->
-                        val m = v.toIntOrNull() ?: 2
-                        multiMax = m; Store.multiViewMax = m
-                    }
-                )
-                Hint(tr("直播页点「多画面」同屏看多个频道、点击某路切换声音。路数越多越吃带宽与解码，弱网可调低。"))
             }
 
             Panel(tr("DNS / DoH")) {
@@ -436,25 +448,15 @@ fun SettingsScreen(config: AppConfig, onBack: () -> Unit, onReload: () -> Unit) 
                 Hint(tr("部分运营商会劫持 DNS 导致接口/直播源解析失败；DoH 走 HTTPS 查询可绕过劫持。"))
             }
 
-            Panel(tr("节目单（EPG）高级")) {
-                SelectRow(
-                    label = tr("时区偏移（分钟）"),
-                    selectedKey = epgOffset.toString(),
-                    options = epgOffsetOptions,
-                    onSelect = { v ->
-                        val m = v.toIntOrNull() ?: 0
-                        epgOffset = m; Store.epgOffsetMin = m
                     }
-                )
-                ToggleRow(tr("自动刷新节目单"), epgAuto) {
-                    epgAuto = it; Store.epgAutoRefresh = it
                 }
-                Hint(Store.epgFetchedAt.let { t ->
-                    if (t > 0) tr("上次拉取：") + java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.US).format(java.util.Date(t))
-                    else tr("尚未拉取节目单")
-                } + tr("。XMLTV 时间通常按 UTC 标注，选 +480 可对齐北京时间。"))
             }
-
+            item(key = "hdr:play") {
+                GroupHeader(tr("播放与字幕"), tr("内核、缓冲、增强开关、多画面、TMDB"), gPlay) { gPlay = !gPlay }
+            }
+            if (gPlay) {
+                item(key = "grp:play") {
+                    Column {
             Panel(tr("播放体验")) {
                 SelectRow(
                     label = tr("播放器内核"),
@@ -572,6 +574,39 @@ fun SettingsScreen(config: AppConfig, onBack: () -> Unit, onReload: () -> Unit) 
                 Hint(tr("日志只记 host + path，不含 URL 参数，可安全发给开发者排查。"))
             }
 
+            Panel(tr("增强功能（按需开启）")) {
+                ToggleRow(tr("自动跳过片头片尾"), autoSkipIntro) {
+                    autoSkipIntro = it; Store.autoSkipIntro = it
+                }
+                ToggleRow(tr("硬解失败转软解"), hwDecFallback) {
+                    hwDecFallback = it; Store.hwDecFallback = it
+                }
+                ToggleRow(tr("直播失效自动换线"), liveAutoSwitch) {
+                    liveAutoSwitch = it; Store.liveAutoSwitch = it
+                }
+                Hint(tr("自动跳过需先在播放器「更多 → 片头片尾」标记；其余开关下次打开播放器生效。"))
+            }
+
+            Panel(tr("字幕与图形字幕")) {
+                ToggleRow(tr("图形字幕优先（PGS / VobSub）"), graphicSubs) {
+                    graphicSubs = it; Store.graphicSubs = it
+                }
+                Hint(tr("开启后 mpv 内核自动加载内封 PGS / VobSub / DVD 图形字幕；播放页「字幕」按钮可手动切换轨道。需先用 mpv 内核。"))
+            }
+
+            Panel(tr("多画面")) {
+                SelectRow(
+                    label = tr("同时播放的路数"),
+                    selectedKey = multiMax.toString(),
+                    options = multiOptions,
+                    onSelect = { v ->
+                        val m = v.toIntOrNull() ?: 2
+                        multiMax = m; Store.multiViewMax = m
+                    }
+                )
+                Hint(tr("直播页点「多画面」同屏看多个频道、点击某路切换声音。路数越多越吃带宽与解码，弱网可调低。"))
+            }
+
             Panel(tr("TMDB 元数据")) {
                 ToggleRow(tr("详情页展示影片资料"), tmdbEnabled) {
                     tmdbEnabled = it; Store.tmdbEnabled = it
@@ -587,6 +622,15 @@ fun SettingsScreen(config: AppConfig, onBack: () -> Unit, onReload: () -> Unit) 
                 Hint(tr("令牌仅保存在本设备，不会上传；源码提交到 GitHub 时不包含任何密钥。"))
             }
 
+                    }
+                }
+            }
+            item(key = "hdr:data") {
+                GroupHeader(tr("隐私与数据"), tr("无痕、站点管理、手机配置、备份迁移"), gData) { gData = !gData }
+            }
+            if (gData) {
+                item(key = "grp:data") {
+                    Column {
             Panel(tr("隐私")) {
                 ToggleRow(tr("无痕模式"), incognito) {
                     incognito = it; Store.incognito = it
@@ -597,7 +641,7 @@ fun SettingsScreen(config: AppConfig, onBack: () -> Unit, onReload: () -> Unit) 
             Panel(tr("站点管理")) {
                 Text(
                     tr("置顶站点排在首页最前；隐藏后首页不再展示，但接口里的配置不会被删除。"),
-                    color = TextSub, fontSize = 12.sp, lineHeight = 18.sp
+                    color = TextSub, fontSize = AppType.sub, lineHeight = 19.sp
                 )
                 Row(Modifier.padding(top = 12.dp)) {
                     TextButtonSmall(tr("打开站点清单")) { showSites = true }
@@ -608,7 +652,7 @@ fun SettingsScreen(config: AppConfig, onBack: () -> Unit, onReload: () -> Unit) 
             Panel(tr("手机配置电视")) {
                 Text(
                     tr("电视上打开二维码，手机扫码后在网页里填接口地址，电视立刻生效——不用拿遥控器敲字母。"),
-                    color = TextSub, fontSize = 12.sp, lineHeight = 18.sp
+                    color = TextSub, fontSize = AppType.sub, lineHeight = 19.sp
                 )
                 Row(Modifier.padding(top = 12.dp)) {
                     TextButtonSmall(tr("打开手机配置页")) { showLan = true }
@@ -618,7 +662,7 @@ fun SettingsScreen(config: AppConfig, onBack: () -> Unit, onReload: () -> Unit) 
             Panel(tr("备份与迁移")) {
                 Text(
                     tr("把设置、收藏、观看记录打包成一段 JSON，换机或重装后可原样恢复。"),
-                    color = TextSub, fontSize = 12.sp, lineHeight = 18.sp
+                    color = TextSub, fontSize = AppType.sub, lineHeight = 19.sp
                 )
                 FlowRow(
                     Modifier.padding(top = 12.dp),
@@ -654,19 +698,52 @@ fun SettingsScreen(config: AppConfig, onBack: () -> Unit, onReload: () -> Unit) 
                 }
             }
 
+                    }
+                }
+            }
+            item(key = "hdr:about") {
+                GroupHeader(tr("运行与关于"), tr("运行状态、存储清理、关于与联系"), gAbout) { gAbout = !gAbout }
+            }
+            if (gAbout) {
+                item(key = "grp:about") {
+                    Column {
             Panel(tr("运行状态")) {
+                if (Crash.safeMode || safeAt > 0) {
+                    val safeShape = RoundedCornerShape(Radius.sm)
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 10.dp)
+                            .background(Danger.copy(alpha = 0.10f), safeShape)
+                            .border(1.dp, Danger.copy(alpha = 0.35f), safeShape)
+                            .padding(10.dp)
+                    ) {
+                        Text(
+                            if (Crash.safeMode) tr("本次已进入安全模式")
+                            else tr("上次检测到连续崩溃，本次启动已恢复正常"),
+                            color = Danger, fontSize = AppType.body, fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            if (Crash.safeMode)
+                                tr("安全模式只跳过了壁纸等非必需加载，播放、搜索等核心功能不受影响；清除异常记录后，下次启动恢复正常。")
+                            else tr("可在下方查看上次异常并清除记录。"),
+                            color = TextSub, fontSize = AppType.sub, lineHeight = 18.sp,
+                            modifier = Modifier.padding(top = 3.dp)
+                        )
+                    }
+                }
                 val failures = Store.siteFailures()
                 if (failures.isEmpty()) {
-                    Text(tr("本次运行没有站点请求失败。"), color = TextSub, fontSize = 12.sp)
+                    Text(tr("本次运行没有站点请求失败。"), color = TextSub, fontSize = AppType.sub)
                 } else {
                     Text(
                         tr("有 %s 个站点请求失败，优先换源或稍后重试：", failures.size),
-                        color = TextMain, fontSize = 12.sp
+                        color = TextMain, fontSize = AppType.sub
                     )
                     failures.entries.sortedByDescending { it.value }.take(6).forEach { (key, count) ->
                         Text(
                             tr("%s · %s 次", key, count),
-                            color = TextSub, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp)
+                            color = TextSub, fontSize = AppType.caption, modifier = Modifier.padding(top = 4.dp)
                         )
                     }
                 }
@@ -685,7 +762,7 @@ fun SettingsScreen(config: AppConfig, onBack: () -> Unit, onReload: () -> Unit) 
             Panel(tr("存储")) {
                 Text(
                     cacheMb?.let { tr("占用 %s MB", "%.1f".format(it)) } ?: tr("占用计算中…"),
-                    color = TextSub, fontSize = 12.sp
+                    color = TextSub, fontSize = AppType.sub
                 )
                 Row(Modifier.padding(top = 12.dp)) {
                     TextButtonSmall(if (clearing) tr("清理中…") else tr("清理图片缓存")) {
@@ -706,7 +783,7 @@ fun SettingsScreen(config: AppConfig, onBack: () -> Unit, onReload: () -> Unit) 
             Panel(tr("关于")) {
                 Text(
                     tr("TVbox OS %s · 开源（MIT）", BuildConfig.VERSION_NAME.removeSuffix("-tv")),
-                    color = TextMain, fontSize = 13.sp, fontWeight = FontWeight.SemiBold
+                    color = TextMain, fontSize = AppType.section, fontWeight = FontWeight.SemiBold
                 )
                 Hint(
                     tr("只提供播放能力，不含任何影视内容与直播源。\n") +
@@ -714,10 +791,14 @@ fun SettingsScreen(config: AppConfig, onBack: () -> Unit, onReload: () -> Unit) 
                         tr("不支持：JS / JAR 爬虫站点、WebView 嗅探解析。\n")
                 )
                 Spacer(Modifier.height(12.dp))
-                Text(tr("我的其他项目"), color = TextSub, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                Text(tr("我的其他项目"), color = TextSub, fontSize = AppType.caption, fontWeight = FontWeight.SemiBold)
                 LinkRow("GitHub · A-Legado Releases", "https://github.com/looomix/A-Legado/releases")
-                Text(tr("联系邮箱"), color = TextSub, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 12.dp))
+                Text(tr("联系邮箱"), color = TextSub, fontSize = AppType.caption, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 12.dp))
                 LinkRow("wu011111@gmail.com", "mailto:wu011111@gmail.com")
+            }
+
+                    }
+                }
             }
         }
 
@@ -731,7 +812,7 @@ fun SettingsScreen(config: AppConfig, onBack: () -> Unit, onReload: () -> Unit) 
             ) {
                 Box(Modifier.size(6.dp).background(if (msgOk) Accent else Danger, RoundedCornerShape(50)))
                 Spacer(Modifier.width(8.dp))
-                Text(it, color = if (msgOk) TextMain else Danger, fontSize = 12.sp)
+                Text(it, color = if (msgOk) TextMain else Danger, fontSize = AppType.sub, modifier = Modifier.weight(1f))
             }
         }
     }
@@ -752,7 +833,7 @@ fun SettingsScreen(config: AppConfig, onBack: () -> Unit, onReload: () -> Unit) 
             title = { Text(tr("上次异常"), color = TextMain) },
             text = {
                 Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
-                    Text(crashText.orEmpty(), color = TextSub, fontSize = 11.sp, lineHeight = 16.sp)
+                    Text(crashText.orEmpty(), color = TextSub, fontSize = AppType.sub, lineHeight = 18.sp)
                 }
             },
             containerColor = Surface1
@@ -775,6 +856,36 @@ fun SettingsScreen(config: AppConfig, onBack: () -> Unit, onReload: () -> Unit) 
                 }
             },
             onDismiss = { showLan = false }
+        )
+    }
+}
+
+/** 设置分组标题：点击展开/收起该组面板，收起时组内内容完全不参与组合，省内存也缩短首屏 */
+@Composable
+private fun GroupHeader(title: String, subtitle: String, expanded: Boolean, onToggle: () -> Unit) {
+    val shape = RoundedCornerShape(Radius.md)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(start = 16.dp, end = 16.dp, top = 14.dp)
+            .softShadow(shape, 4.dp)
+            .clip(shape)
+            .background(Surface2)
+            .border(1.dp, Line, shape)
+            .clickable(onClick = onToggle)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, color = TextMain, fontSize = AppType.section, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(2.dp))
+            Text(subtitle, color = TextSub, fontSize = AppType.caption, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        Spacer(Modifier.width(8.dp))
+        Icon(
+            if (expanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+            contentDescription = if (expanded) tr("收起") else tr("展开"),
+            tint = TextSub, modifier = Modifier.size(22.dp)
         )
     }
 }
@@ -806,7 +917,7 @@ private fun SitesDialog(config: AppConfig, onDismiss: () -> Unit) {
                                 async(Dispatchers.IO) {
                                     val t0 = System.currentTimeMillis()
                                     val ok = kotlinx.coroutines.withTimeoutOrNull(6000) {
-                                        runCatching { com.tvbox.os.data.CmsApi.categories(s) }.isSuccess
+                                        runCatching { com.tvbox.os.data.CmsApi.categories(s, force = true) }.isSuccess
                                     } ?: false
                                     val ms = System.currentTimeMillis() - t0
                                     if (ok) Store.setSiteLatency(s.key, ms)
@@ -819,7 +930,7 @@ private fun SitesDialog(config: AppConfig, onDismiss: () -> Unit) {
                             tick += 1
                         }
                     }
-                    if (testDone) Text(tr("测速完成，按延迟排序"), color = Accent, fontSize = 11.sp)
+                    if (testDone) Text(tr("测速完成，按延迟排序"), color = Accent, fontSize = AppType.caption)
                 }
                 val latencies = remember(tick) { Store.siteLatency() }
                 val sorted = remember(tick) {
@@ -842,14 +953,14 @@ private fun SitesDialog(config: AppConfig, onDismiss: () -> Unit) {
                             Text(
                                 site.name,
                                 color = if (hidden) TextSub else TextMain,
-                                fontSize = 12.sp,
-                                maxLines = 1
+                                fontSize = AppType.body,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis
                             )
                             if (latency != null) {
                                 Text(
                                     if (latency < 0) tr("超时/失败") else tr("响应 %s ms", latency),
                                     color = if (latency in 0..1500) Accent else TextSub,
-                                    fontSize = 10.sp
+                                    fontSize = AppType.caption
                                 )
                             }
                         }
@@ -865,7 +976,7 @@ private fun SitesDialog(config: AppConfig, onDismiss: () -> Unit) {
                     }
                 }
                 if (config.playableSites.isEmpty()) {
-                    Text(tr("接口里还没有可用站点"), color = TextSub, fontSize = 12.sp)
+                    Text(tr("接口里还没有可用站点"), color = TextSub, fontSize = AppType.sub)
                 }
             }
         },
@@ -877,28 +988,33 @@ private fun SitesDialog(config: AppConfig, onDismiss: () -> Unit) {
 private fun LanDialog(current: String, onSubmit: (String) -> Unit, onDismiss: () -> Unit) {
     val ip = remember { localIpAddress() }
     val scope = rememberCoroutineScope()
-    // 让 NanoHTTPD 自己挑空闲端口，先 freePort() 再 bind 中间会有被抢占的窗口
-    val server = remember { LanConfigServer(port = 0) }
+    // 没拿到局域网 IP 就不启动服务；启动时只绑定这个局域网 IP，不监听蜂窝/外网网卡
+    val server = remember(ip) { ip?.let { LanConfigServer(port = 0, host = it) } }
     var port by remember { mutableStateOf(0) }
     // 端口要等服务真正起来才知道：NanoHTTPD.start() 在后台线程 bind，listeningPort 此刻还不可靠
-    val url = if (ip != null && port > 0) server.urlFor(ip, port) else ""
-    val qr = remember(url) { if (url.isBlank()) null else Qr.bitmap(url, 480) }
+    val url = if (ip != null && port > 0 && server != null) server.urlFor(ip, port) else ""
+    val qr = remember(url) { if (url.isBlank()) null else Qr.bitmap(url, 400) }
 
-    DisposableEffect(Unit) {
-        server.onSubmit = { onSubmit(it) }
-        server.current = { current }
-        val started = runCatching { server.start() }.isSuccess
-        if (started) {
-            // 用协程轮询，不能 Thread.sleep 阻塞主线程（原先会让对话框卡 2 秒）
-            scope.launch {
-                val deadline = System.currentTimeMillis() + 2000
-                while (server.listeningPort <= 0 && System.currentTimeMillis() < deadline) {
-                    kotlinx.coroutines.delay(50)
+    DisposableEffect(server) {
+        val srv = server
+        if (srv == null) {
+            onDispose { }
+        } else {
+            srv.onSubmit = { onSubmit(it) }
+            srv.current = { current }
+            val started = runCatching { srv.start() }.isSuccess
+            if (started) {
+                // 用协程轮询，不能 Thread.sleep 阻塞主线程（原先会让对话框卡 2 秒）
+                scope.launch {
+                    val deadline = System.currentTimeMillis() + 2000
+                    while (srv.listeningPort <= 0 && System.currentTimeMillis() < deadline) {
+                        kotlinx.coroutines.delay(50)
+                    }
+                    port = srv.listeningPort
                 }
-                port = server.listeningPort
             }
+            onDispose { runCatching { srv.stop() } }
         }
-        onDispose { runCatching { server.stop() } }
     }
 
     AlertDialog(
@@ -911,104 +1027,24 @@ private fun LanDialog(current: String, onSubmit: (String) -> Unit, onDismiss: ()
                     Image(
                         bitmap = qr.asImageBitmap(),
                         contentDescription = tr("配置二维码"),
-                        modifier = Modifier.size(220.dp).background(Color.White, RoundedCornerShape(8.dp))
+                        modifier = Modifier.size(220.dp).clip(RoundedCornerShape(Radius.sm)).background(Color.White)
                     )
-                    Text(url, color = TextMain, fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp))
+                    Text(
+                        url, color = TextMain, fontSize = AppType.body,
+                        modifier = Modifier.padding(top = 10.dp),
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                    )
                     Text(
                         tr("手机和电视连同一个 WiFi，扫码后可当遥控器、远程输入搜索词、推送接口地址。会话 5 分钟有效。"),
-                        color = TextSub, fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp)
+                        color = TextSub, fontSize = AppType.sub, lineHeight = 18.sp,
+                        modifier = Modifier.padding(top = 8.dp),
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
                     )
                 } else {
-                    Text(tr("没拿到局域网 IP，请确认电视已连 WiFi / 网线"), color = Danger, fontSize = 12.sp)
+                    Text(tr("没拿到局域网 IP，请确认电视已连 WiFi / 网线"), color = Danger, fontSize = AppType.sub)
                 }
             }
         },
         containerColor = Surface1
     )
-}
-
-@Composable
-fun OnboardingScreen(tv: Boolean) {
-    val clip = LocalClipboardManager.current
-    val scope = rememberCoroutineScope()
-    var url by remember { mutableStateOf(Store.configUrl) }
-    var liveUrl by remember { mutableStateOf("") }
-    var busy by remember { mutableStateOf(false) }
-    var msg by remember { mutableStateOf<String?>(null) }
-
-    Box(
-        Modifier
-            .fillMaxSize()
-            .background(Bg)
-            .imePadding(),
-        contentAlignment = Alignment.Center
-    ) {
-        Column(
-            if (tv) Modifier.width(680.dp)
-            else Modifier.fillMaxWidth().padding(22.dp)
-        ) {
-            com.tvbox.os.ui.BrandMark(46.dp)
-            Spacer(Modifier.height(16.dp))
-            Text("TVbox OS", color = TextMain, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-            Text(
-                tr("一个空壳，导入接口后才有内容。"),
-                color = TextSub, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp)
-            )
-
-            Field(url, { url = it.trim() }, tr("TVBox JSON 接口地址"), Modifier.padding(top = 22.dp))
-            Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                TextButtonSmall(if (busy) tr("加载中…") else tr("加载接口")) {
-                    if (busy) return@TextButtonSmall
-                    scope.launch {
-                        busy = true
-                        msg = null
-                        val ok = Repo.loadFromUrl(url)
-                        busy = false
-                        if (!ok) msg = Repo.error
-                    }
-                }
-                TextButtonSmall(tr("粘贴 JSON")) {
-                    scope.launch {
-                        busy = true
-                        msg = Repo.loadFromText(clip.getText()?.text.orEmpty())
-                        busy = false
-                    }
-                }
-            }
-            Text(tr("或者先只放一个直播源"), color = TextSub, fontSize = 12.sp, modifier = Modifier.padding(top = 26.dp))
-            Field(liveUrl, { liveUrl = it.trim() }, tr("m3u / txt 直播源地址"), Modifier.padding(top = 8.dp))
-            Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                TextButtonSmall(tr("只看直播")) {
-                    if (liveUrl.startsWith("http")) {
-                        val json = org.json.JSONObject()
-                            .put("lives", org.json.JSONArray().put(
-                                org.json.JSONObject().put("name", tr("默认直播源")).put("url", liveUrl)
-                            ))
-                        scope.launch {
-                            val err = Repo.loadFromText(json.toString())
-                            msg = err
-                            // 记到 extraLive：以后换成普通接口时这条直播源不会被覆盖掉
-                            if (err == null) runCatching { Store.extraLive = liveUrl }
-                        }
-                    } else msg = tr("先填一个以 http 开头的直播源地址")
-                }
-            }
-
-            msg?.let { Text(it, color = Danger, fontSize = 12.sp, modifier = Modifier.padding(top = 10.dp)) }
-
-            if (busy) {
-                Row(Modifier.padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(color = Brand, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(tr("正在拉取接口…"), color = TextSub, fontSize = 12.sp)
-                }
-            }
-
-            Text(
-                tr("本应用不提供任何影视资源，请使用你有权访问的源。"),
-                color = TextSub.copy(alpha = 0.7f), fontSize = 11.sp,
-                modifier = Modifier.padding(top = 28.dp)
-            )
-        }
-    }
 }

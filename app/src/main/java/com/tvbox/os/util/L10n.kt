@@ -52,8 +52,14 @@ object L10n {
 
     fun init() {
         systemLocale = runCatching {
-            val loc = Resources.getSystem().configuration.locales
-            if (loc.isEmpty) Locale.getDefault() else loc[0]
+            val cfg = Resources.getSystem().configuration
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.N) {
+                val loc = cfg.locales
+                if (loc.isEmpty) Locale.getDefault() else loc[0]
+            } else {
+                @Suppress("DEPRECATION")
+                cfg.locale ?: Locale.getDefault()
+            }
         }.getOrDefault(Locale.getDefault())
     }
 

@@ -6,6 +6,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -23,6 +25,11 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -37,6 +44,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -51,18 +59,25 @@ import com.tvbox.os.data.HistoryItem
 import com.tvbox.os.data.Site
 import com.tvbox.os.data.Store
 import com.tvbox.os.data.Vod
+import com.tvbox.os.ui.BrandMark
 import com.tvbox.os.ui.MediaCard
 import com.tvbox.os.ui.PosterCard
 import com.tvbox.os.ui.SectionHeader
-import com.tvbox.os.ui.TextButtonSmall
 import com.tvbox.os.ui.theme.Accent
+import com.tvbox.os.ui.theme.AppType
+import com.tvbox.os.ui.theme.HeroShape
+import com.tvbox.os.ui.theme.Radius
+import com.tvbox.os.ui.theme.Space
 import com.tvbox.os.ui.theme.Brand
+import com.tvbox.os.ui.theme.BrandSoft
 import com.tvbox.os.ui.theme.Line
 import com.tvbox.os.ui.theme.Palette
 import com.tvbox.os.ui.theme.Surface1
 import com.tvbox.os.ui.theme.Surface2
 import com.tvbox.os.ui.theme.TextMain
 import com.tvbox.os.ui.theme.TextSub
+import com.tvbox.os.ui.theme.softShadow
+import com.tvbox.os.util.Crash
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.tvbox.os.util.tr
@@ -77,23 +92,26 @@ private fun StatPill(value: String, label: String) {
             .padding(horizontal = 9.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(value, color = TextMain, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-        Spacer(Modifier.width(4.dp))
-        Text(label, color = TextSub, fontSize = 10.sp)
+        Text(value, color = TextMain, fontSize = AppType.body, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.width(5.dp))
+        Text(label, color = TextSub, fontSize = AppType.caption)
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Hero(config: AppConfig, tv: Boolean, onOpenSearch: () -> Unit, onOpenSettings: () -> Unit) {
-    val hasWallpaper = config.wallpaper.isNotBlank()
+    // 连续崩溃后的安全模式：本次启动不加载在线壁纸，其他功能不受影响
+    val hasWallpaper = config.wallpaper.isNotBlank() && !Crash.safeMode
     // 有壁纸或深色主题时才用白色文字/深色遮罩；浅色主题无壁纸时用随主题变化的浅色卡片，避免出现大黑块
     val onDark = hasWallpaper || Palette.dark
-    val shape = RoundedCornerShape(22.dp)
+    val shape = HeroShape
     Box(
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 10.dp)
+            .padding(horizontal = Space.lg, vertical = 10.dp)
             .heightIn(min = if (tv) 206.dp else 198.dp)
+            .softShadow(shape, 8.dp)
             .clip(shape)
             .border(1.dp, if (onDark) Color.White.copy(alpha = 0.08f) else Line, shape)
     ) {
@@ -165,18 +183,20 @@ private fun Hero(config: AppConfig, tv: Boolean, onOpenSearch: () -> Unit, onOpe
                 modifier = Modifier.fillMaxWidth()
             )
             Spacer(Modifier.height(14.dp))
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
+            // FlowRow：德语/俄语等长译文 + 系统大字号时自动换行，不挤出卡片边缘
+            FlowRow(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 StatPill("${config.playableSites.size}", tr("站点"))
                 StatPill("${ConfigRepo.liveSourcesFromConfig(config).size}", tr("直播"))
                 StatPill("${config.parses.count { it.usable }}", tr("解析"))
             }
             Spacer(Modifier.height(14.dp))
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 HeroButton(tr("搜索"), primary = true, onClick = onOpenSearch)
                 if (!tv) HeroButton(tr("设置"), primary = false, onClick = onOpenSettings)
@@ -214,7 +234,7 @@ private fun HeroButton(text: String, primary: Boolean, onClick: () -> Unit) {
 private fun QuickCard(
     title: String,
     subtitle: String,
-    glyph: String,
+    icon: ImageVector,
     accent: Color,
     modifier: Modifier,
     onClick: () -> Unit
@@ -225,16 +245,19 @@ private fun QuickCard(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
-                Modifier.size(40.dp).background(accent.copy(alpha = 0.16f), RoundedCornerShape(12.dp)),
+                Modifier.size(42.dp).background(accent.copy(alpha = 0.16f), RoundedCornerShape(Radius.sm)),
                 contentAlignment = Alignment.Center
-            ) { Text(glyph, color = accent, fontSize = 15.sp, fontWeight = FontWeight.Bold) }
+            ) { Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(22.dp)) }
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
-                Text(title, color = TextMain, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(title, color = TextMain, fontSize = AppType.section, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.height(2.dp))
-                Text(subtitle, color = TextSub, fontSize = 11.sp, lineHeight = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(subtitle, color = TextSub, fontSize = AppType.caption, lineHeight = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
-            Text("›", color = TextSub, fontSize = 17.sp)
+            Icon(
+                Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null, tint = TextSub, modifier = Modifier.size(20.dp)
+            )
         }
     }
 }
@@ -296,12 +319,12 @@ fun HomeScreen(
                 QuickCard(
                     tr("电视直播"),
                     if (liveCount == 0) tr("还没有直播源") else tr("%s 个源 · m3u / txt", liveCount),
-                    "TV", Brand, Modifier.weight(1f).height(82.dp), onOpenLive
+                    Icons.Filled.PlayArrow, Brand, Modifier.weight(1f).height(84.dp), onOpenLive
                 )
                 QuickCard(
                     tr("我的收藏"),
-                    tr("%s 部影片", favCount), "★",
-                    Accent, Modifier.weight(1f).height(82.dp), onOpenFav
+                    tr("%s 部影片", favCount), Icons.Filled.Star,
+                    Accent, Modifier.weight(1f).height(84.dp), onOpenFav
                 )
             }
         }
@@ -313,7 +336,7 @@ fun HomeScreen(
                     contentPadding = PaddingValues(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    itemsIndexed(history.take(20), key = { i, _ -> "h$i" }) { _, h ->
+                    itemsIndexed(history.take(20), key = { _, h -> "h:${h.siteKey}|${h.vodId}" }) { _, h ->
                         PosterCard(
                             vod = Vod(h.siteKey, h.vodId, h.name, h.pic, tr("第 %s 集", h.epIndex + 1)),
                             width = if (tv) 132.dp else 112.dp,
@@ -327,7 +350,7 @@ fun HomeScreen(
 
         if (Store.homeSites && sites.isNotEmpty()) {
             item { SectionHeader(tr("站点"), tr("共 %s 个", sites.size)) }
-            itemsIndexed(sites.chunked(columns), key = { i, _ -> "row$i" }) { _, row ->
+            itemsIndexed(sites.chunked(columns), key = { _, row -> "row:${row.firstOrNull()?.key.orEmpty()}" }) { _, row ->
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -353,15 +376,16 @@ fun HomeScreen(
                     Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 8.dp)
-                        .background(Surface1, RoundedCornerShape(18.dp))
-                        .border(1.dp, Line, RoundedCornerShape(18.dp))
+                        .softShadow(RoundedCornerShape(Radius.lg))
+                        .background(Surface1, RoundedCornerShape(Radius.lg))
+                        .border(1.dp, Line, RoundedCornerShape(Radius.lg))
                         .padding(horizontal = 20.dp, vertical = 24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Box(
-                        Modifier.size(54.dp).background(Brand.copy(alpha = 0.14f), RoundedCornerShape(16.dp)),
+                        Modifier.size(54.dp).background(BrandSoft, RoundedCornerShape(16.dp)),
                         contentAlignment = Alignment.Center
-                    ) { Text("⊕", color = Brand, fontSize = 24.sp, fontWeight = FontWeight.Bold) }
+                    ) { BrandMark(34.dp) }
                     Spacer(Modifier.height(12.dp))
                     Text(
                         if (config.unsupportedCount > 0) {
@@ -373,7 +397,7 @@ fun HomeScreen(
                             tr("当前配置没有站点，去设置里换一个接口地址试试")
                         },
                         color = if (config.unsupportedCount > 0) com.tvbox.os.ui.theme.Warning else TextSub,
-                        fontSize = 13.sp,
+                        fontSize = AppType.body,
                         lineHeight = 20.sp,
                         textAlign = TextAlign.Center,
                         modifier = Modifier.fillMaxWidth()
@@ -387,7 +411,7 @@ fun HomeScreen(
                 Text(
                     tr("另有 %s 个 JS/JAR 站点暂不支持，可在设置中查看说明", config.unsupportedCount),
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
-                    color = TextSub, fontSize = 11.sp
+                    color = TextSub, fontSize = AppType.sub
                 )
             }
         }
@@ -397,13 +421,15 @@ fun HomeScreen(
 @Composable
 private fun SiteCard(site: Site, modifier: Modifier, warning: Int, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(Radius.md)
     Box(
         modifier
-            .height(70.dp)
+            .height(74.dp)
             .onFocusChanged { focused = it.isFocused }
-            .clip(RoundedCornerShape(14.dp))
+            .softShadow(shape)
+            .clip(shape)
             .background(if (focused) Surface2 else Surface1)
-            .border(if (focused) 2.dp else 1.dp, if (focused) Brand else Line, RoundedCornerShape(14.dp))
+            .border(if (focused) 2.dp else 1.dp, if (focused) Brand else Line, shape)
             .clickable(onClick = onClick)
     ) {
         Row(
@@ -411,19 +437,19 @@ private fun SiteCard(site: Site, modifier: Modifier, warning: Int, onClick: () -
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
-                Modifier.size(34.dp).background(
-                    Brush.linearGradient(listOf(Brand.copy(alpha = 0.28f), com.tvbox.os.ui.theme.Accent.copy(alpha = 0.18f))),
-                    RoundedCornerShape(10.dp)
+                Modifier.size(36.dp).background(
+                    Brush.linearGradient(listOf(Brand.copy(alpha = 0.22f), Accent.copy(alpha = 0.18f))),
+                    RoundedCornerShape(Radius.sm)
                 ),
                 contentAlignment = Alignment.Center
             ) {
-                Text(site.name.take(1), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                Text(site.name.take(1), color = Brand, fontSize = AppType.section, fontWeight = FontWeight.Bold)
             }
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(
                     site.name,
-                    color = TextMain, fontSize = 14.sp, fontWeight = FontWeight.Medium,
+                    color = TextMain, fontSize = AppType.section, fontWeight = FontWeight.Medium,
                     maxLines = 1, overflow = TextOverflow.Ellipsis
                 )
                 Text(
@@ -432,7 +458,7 @@ private fun SiteCard(site: Site, modifier: Modifier, warning: Int, onClick: () -
                         if (warning > 0) append(tr(" · 请求失败 %s 次", warning))
                     },
                     color = if (warning > 0) com.tvbox.os.ui.theme.Warning else TextSub,
-                    fontSize = 11.sp
+                    fontSize = AppType.caption, maxLines = 1, overflow = TextOverflow.Ellipsis
                 )
             }
         }

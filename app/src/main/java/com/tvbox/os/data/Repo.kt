@@ -3,9 +3,12 @@ package com.tvbox.os.data
 import androidx.compose.runtime.mutableStateOf
 import com.tvbox.os.util.friendlyError
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
+import java.util.concurrent.atomic.AtomicInteger
 import com.tvbox.os.util.tr
 
 object Repo {
@@ -38,46 +41,66 @@ object Repo {
 
     suspend fun reload(): Boolean = reload(Store.configUrl)
 
+    /**
+     * 配置加载互斥 + 代次校验：
+     * 启动 boot、每日自动刷新、设置保存、局域网推送可能同时触发 reload。
+     * 同一时刻只允许一个请求写状态；新请求会把旧请求「作废」，旧请求即使后来返回也不得覆盖新配置。
+     */
+    private val reloadMutex = Mutex()
+    private val reloadGeneration = AtomicInteger(0)
+
     private suspend fun reload(url: String): Boolean = withContext(Dispatchers.IO) {
         if (url.isBlank()) {
             _error.value = tr("还没有配置接口地址")
             return@withContext false
         }
-        _error.value = null
-        // 整体兜底：大配置源（数百 KB + 上百站点）在慢网下解析也要时间，
-        // 给到 45 秒，仍保留超时回落缓存，避免死链时无限转圈。
-        val done = withTimeoutOrNull(45_000L) { loadAndApply(url) }
-        if (done == null) {
-            val ok = useCache(tr("接口响应超时"))
-            if (!ok) _error.value = tr("接口响应超时，检查网络或换个地址")
-            return@withContext ok
+        val gen = reloadGeneration.incrementAndGet()
+        reloadMutex.withLock {
+            // 排队期间已有更新的请求，直接放弃，避免用旧地址覆盖新地址
+            if (gen != reloadGeneration.get()) {
+                return@withLock _config.value != null && _error.value == null
+            }
+            _error.value = null
+            // 整体兜底：大配置源（数百 KB + 上百站点）在慢网下解析也要时间，
+            // 给到 45 秒，仍保留超时回落缓存，避免死链时无限转圈。
+            val done = withTimeoutOrNull(45_000L) { loadAndApply(url, gen) }
+            if (done == null) {
+                if (gen != reloadGeneration.get()) return@withLock false
+                val ok = useCache(tr("接口响应超时"), gen)
+                if (!ok && gen == reloadGeneration.get()) _error.value = tr("接口响应超时，检查网络或换个地址")
+                return@withLock ok
+            }
+            done
         }
-        done
     }
 
-    private suspend fun loadAndApply(url: String): Boolean {
+    private suspend fun loadAndApply(url: String, gen: Int): Boolean {
         return try {
             // 首屏最多等 12 秒，超时就回落到上次缓存
             val cfg = ConfigRepo.load(url, timeoutSec = 12)
+            if (gen != reloadGeneration.get()) return false
             if (cfg.playableSites.isEmpty() && cfg.lives.isEmpty()) {
-                val ok = useCache(tr("接口里没有可用的站点或直播源"))
-                if (!ok) _error.value = tr("接口里没有可用的站点或直播源")
+                val ok = useCache(tr("接口里没有可用的站点或直播源"), gen)
+                if (!ok && gen == reloadGeneration.get()) _error.value = tr("接口里没有可用的站点或直播源")
                 return _config.value != null
             }
             _config.value = cfg
+            CmsApi.clearCache()
             Store.configCache = ConfigRepo.toJson(cfg)
             Store.configAt = System.currentTimeMillis()
             true
         } catch (e: Exception) {
+            if (gen != reloadGeneration.get()) return false
             val reason = friendlyError(e, tr("配置加载失败"))
-            val ok = useCache(reason)
-            if (!ok) _error.value = reason
+            val ok = useCache(reason, gen)
+            if (!ok && gen == reloadGeneration.get()) _error.value = reason
             ok
         }
     }
 
     /** 拉取失败时用上次缓存顶上，并保留错误提示，避免直接空白 */
-    private fun useCache(reason: String): Boolean {
+    private fun useCache(reason: String, gen: Int = reloadGeneration.get()): Boolean {
+        if (gen != reloadGeneration.get()) return false
         val cache = Store.configCache
         if (cache.isBlank()) return false
         val cfg = runCatching { ConfigRepo.parse(JSONObject(cache)) }.getOrNull() ?: return false
@@ -103,17 +126,21 @@ object Repo {
     }
 
     /** 从本地文本（粘贴的 JSON）导入，返回错误信息，null 表示成功；支持多仓 JSON */
-    suspend fun loadFromText(text: String): String? {
-        return try {
-            val cfg = ConfigRepo.loadFromText(text)
-            if (cfg.playableSites.isEmpty() && cfg.lives.isEmpty()) return tr("配置里没有可用的站点或直播源")
-            _config.value = cfg
-            Store.configCache = ConfigRepo.toJson(cfg)
-            Store.configAt = System.currentTimeMillis()
-            _error.value = null
-            null
-        } catch (e: Exception) {
-            e.message ?: tr("解析失败")
+    suspend fun loadFromText(text: String): String? = withContext(Dispatchers.IO) {
+        reloadGeneration.incrementAndGet()
+        reloadMutex.withLock {
+            try {
+                val cfg = ConfigRepo.loadFromText(text)
+                if (cfg.playableSites.isEmpty() && cfg.lives.isEmpty()) return@withLock tr("配置里没有可用的站点或直播源")
+                _config.value = cfg
+                CmsApi.clearCache()
+                Store.configCache = ConfigRepo.toJson(cfg)
+                Store.configAt = System.currentTimeMillis()
+                _error.value = null
+                null
+            } catch (e: Exception) {
+                e.message ?: tr("解析失败")
+            }
         }
     }
 
@@ -128,7 +155,7 @@ object Repo {
             val cfg = runCatching { ConfigRepo.parse(JSONObject(cache)) }.getOrNull()
             // 与 loadAndApply 保持一致：只有爬虫站的缓存不算可用，否则会进到全空的首页
             if (cfg != null && (cfg.playableSites.isNotEmpty() || cfg.lives.isNotEmpty())) {
-                _config.value = cfg
+                if (_config.value == null) _config.value = cfg
                 return@withContext true
             }
         }

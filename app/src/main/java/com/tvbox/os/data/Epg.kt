@@ -248,16 +248,7 @@ object Epg {
             val target = java.io.File(dir, CACHE_FILE)
             val tmp = java.io.File(dir, "$CACHE_FILE.tmp")
             tmp.writeText(sb.toString())
-            val moved = runCatching {
-                java.nio.file.Files.move(
-                    tmp.toPath(), target.toPath(),
-                    java.nio.file.StandardCopyOption.REPLACE_EXISTING,
-                    java.nio.file.StandardCopyOption.ATOMIC_MOVE
-                )
-            }.isSuccess
-            if (!moved) runCatching {
-                java.nio.file.Files.move(tmp.toPath(), target.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
-            }
+            if (!com.tvbox.os.util.AtomicFiles.replace(tmp, target)) tmp.delete()
         }
     }
 

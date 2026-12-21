@@ -2,9 +2,7 @@ package com.tvbox.os.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -18,6 +16,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -32,19 +31,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.tvbox.os.data.Downloads
 import com.tvbox.os.ui.EmptyBox
 import com.tvbox.os.ui.PageTitle
 import com.tvbox.os.ui.TextButtonSmall
 import com.tvbox.os.ui.theme.Accent
+import com.tvbox.os.ui.theme.AppType
 import com.tvbox.os.ui.theme.Brand
 import com.tvbox.os.ui.theme.Danger
 import com.tvbox.os.ui.theme.Line
+import com.tvbox.os.ui.theme.Radius
 import com.tvbox.os.ui.theme.Surface1
 import com.tvbox.os.ui.theme.Surface2
 import com.tvbox.os.ui.theme.TextMain
 import com.tvbox.os.ui.theme.TextSub
+import com.tvbox.os.ui.theme.softShadow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.tvbox.os.util.tr
@@ -109,30 +110,34 @@ private fun DownloadRow(task: Downloads.Task, onPlayLocal: (String, String) -> U
         Downloads.DOWNLOADING -> Brand
         else -> TextSub
     }
+    val shape = RoundedCornerShape(Radius.md)
     Column(
         Modifier
             .fillMaxWidth()
-            .background(Surface1, RoundedCornerShape(12.dp))
-            .border(1.dp, Line, RoundedCornerShape(12.dp))
+            .softShadow(shape, 4.dp)
+            .clip(shape)
+            .background(Surface1)
+            .border(1.dp, Line, shape)
             .padding(12.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(task.title, color = TextMain, fontSize = 13.sp, fontWeight = FontWeight.Medium,
+                Text(task.title, color = TextMain, fontSize = AppType.section, fontWeight = FontWeight.Medium,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(task.epName, color = TextSub, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Spacer(Modifier.height(2.dp))
+                Text(task.epName, color = TextSub, fontSize = AppType.sub, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Spacer(Modifier.width(8.dp))
-            Text(statusText, color = statusColor, fontSize = 11.sp)
+            Text(statusText, color = statusColor, fontSize = AppType.sub)
         }
         Spacer(Modifier.height(10.dp))
         LinearProgressIndicator(
             progress = { if (task.status == Downloads.DONE) 1f else pct },
-            modifier = Modifier.fillMaxWidth().height(4.dp),
+            modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(50)),
             color = Brand,
             trackColor = Surface2
         )
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(4.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             when (task.status) {
                 Downloads.DOWNLOADING -> TextButtonSmall(tr("暂停")) { Downloads.pause(task.id) }

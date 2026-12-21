@@ -6,6 +6,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -23,6 +25,8 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -38,6 +42,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -59,12 +64,16 @@ import com.tvbox.os.data.VodDetail
 import com.tvbox.os.ui.EmptyBox
 import com.tvbox.os.ui.LoadingBox
 import com.tvbox.os.ui.Pill
+import com.tvbox.os.ui.theme.AppType
 import com.tvbox.os.ui.theme.Brand
 import com.tvbox.os.ui.theme.Line
+import com.tvbox.os.ui.theme.Palette
+import com.tvbox.os.ui.theme.Radius
 import com.tvbox.os.ui.theme.Surface1
 import com.tvbox.os.ui.theme.Surface2
 import com.tvbox.os.ui.theme.TextMain
 import com.tvbox.os.ui.theme.TextSub
+import com.tvbox.os.ui.theme.softShadow
 import com.tvbox.os.util.tr
 
 /** 单次「缓存本片」最多入队的集数，防止上千集的长剧一次堆爆下载队列 */
@@ -72,10 +81,15 @@ private const val CACHE_BATCH = 30
 
 @Composable
 private fun DetailHero(d: VodDetail, tv: Boolean, onBack: () -> Unit) {
+    // 底部圆角 + 浅色主题下改用品牌深蓝收尾：不再出现一条生硬的黑边压在浅色页面上
+    val heroShape = RoundedCornerShape(bottomStart = Radius.xl, bottomEnd = Radius.xl)
+    val scrimEnd = if (Palette.dark) Color(0xFF0B0E15) else Color(0xFF141C2E)
     Box(
         Modifier
             .fillMaxWidth()
-            .height(if (tv) 250.dp else 220.dp)
+            .height(if (tv) 250.dp else 226.dp)
+            .clip(heroShape)
+            .background(scrimEnd)
     ) {
         if (d.vod.pic.isNotBlank()) {
             AsyncImage(
@@ -93,7 +107,7 @@ private fun DetailHero(d: VodDetail, tv: Boolean, onBack: () -> Unit) {
         }
         Box(
             Modifier.fillMaxSize().background(
-                Brush.verticalGradient(listOf(Color(0x99000000), Color(0x00000000), Color(0xFF07090D)))
+                Brush.verticalGradient(listOf(Color(0x99000000), Color(0x22000000), scrimEnd))
             )
         )
         Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(Color(0x66000000), Color(0x00000000))))
@@ -131,7 +145,7 @@ private fun DetailHero(d: VodDetail, tv: Boolean, onBack: () -> Unit) {
                 Text(
                     d.vod.name,
                     color = Color.White,
-                    fontSize = if (tv) 21.sp else 18.sp,
+                    fontSize = if (tv) 22.sp else 20.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
@@ -140,13 +154,13 @@ private fun DetailHero(d: VodDetail, tv: Boolean, onBack: () -> Unit) {
                 val meta = listOf(d.vod.year, d.vod.area, d.vod.typeName)
                     .filter { it.isNotBlank() }.joinToString("  ·  ")
                 if (meta.isNotBlank()) {
-                    Text(meta, color = Color(0xCCFFFFFF), fontSize = 12.sp, maxLines = 1)
+                    Text(meta, color = Color(0xD9FFFFFF), fontSize = AppType.sub, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 if (d.actor.isNotBlank()) {
                     Spacer(Modifier.height(4.dp))
                     Text(
                         d.actor,
-                        color = Color(0x99FFFFFF), fontSize = 11.sp,
+                        color = Color(0xB3FFFFFF), fontSize = AppType.caption,
                         maxLines = 1, overflow = TextOverflow.Ellipsis
                     )
                 }
@@ -160,11 +174,13 @@ private fun ActionButton(
     text: String,
     primary: Boolean,
     modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    iconTint: Color? = null,
     onClick: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(10.dp)
-    Box(
+    val shape = RoundedCornerShape(Radius.sm)
+    Row(
         modifier
             .onFocusChanged { focused = it.isFocused }
             .clip(shape)
@@ -175,17 +191,31 @@ private fun ActionButton(
                 shape
             )
             .clickable(onClick = onClick)
-            .padding(vertical = 11.dp),
-        contentAlignment = Alignment.Center
+            .padding(horizontal = 10.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(text, color = if (primary) Color.White else TextMain, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+        if (icon != null) {
+            Icon(
+                icon, contentDescription = null,
+                tint = iconTint ?: if (primary) Color.White else TextMain,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(Modifier.width(6.dp))
+        }
+        Text(
+            text,
+            color = if (primary) Color.White else TextMain,
+            fontSize = AppType.body, fontWeight = FontWeight.SemiBold,
+            maxLines = 1, overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
 @Composable
 private fun EpisodeCell(ep: Episode, selected: Boolean, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(8.dp)
+    val shape = RoundedCornerShape(Radius.sm)
     Box(
         Modifier
             .fillMaxWidth()
@@ -198,19 +228,20 @@ private fun EpisodeCell(ep: Episode, selected: Boolean, onClick: () -> Unit) {
                 shape
             )
             .clickable(onClick = onClick)
-            .padding(vertical = 10.dp),
+            .padding(vertical = 11.dp, horizontal = 2.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
             ep.name,
             color = if (selected) Brand else TextMain,
-            fontSize = 12.sp,
+            fontSize = AppType.sub,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DetailScreen(
     site: Site?,
@@ -345,38 +376,46 @@ fun DetailScreen(
                 }
 
                 item {
-                    Row(
+                    // 主按钮独占一行，收藏/缓存并排各占一半：长译文和大字号下也不会把按钮文字挤断
+                    Column(
                         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         ActionButton(
-                            if (canContinue) tr("▶  继续第 %s 集", continueEp + 1) else tr("▶  立即播放"),
-                            true, Modifier.weight(1f)
+                            if (canContinue) tr("继续第 %s 集", continueEp + 1) else tr("立即播放"),
+                            true, Modifier.fillMaxWidth(), icon = Icons.Filled.PlayArrow
                         ) {
                             if (playLines.isNotEmpty()) {
                                 val ep = if (canContinue) continueEp else 0
                                 site?.let { onPlay(it.key, d.vod.id, lineIndex, ep) }
                             }
                         }
-                        ActionButton(
-                            if (favorite) tr("★ 已收藏") else tr("☆ 收藏"),
-                            false, Modifier.width(if (tv) 118.dp else 92.dp)
-                        ) { favorite = Store.toggleFavorite(d.vod) }
-                        ActionButton(
-                            tr("⬇ 缓存本片"),
-                            false, Modifier.width(if (tv) 130.dp else 104.dp)
-                        ) { cacheLine(d.vod.name, playLines.getOrNull(lineIndex), lineIndex) }
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            ActionButton(
+                                if (favorite) tr("已收藏") else tr("收藏"),
+                                false, Modifier.weight(1f),
+                                icon = Icons.Filled.Star,
+                                iconTint = if (favorite) Brand else TextSub
+                            ) { favorite = Store.toggleFavorite(d.vod) }
+                            ActionButton(
+                                tr("缓存本片"),
+                                false, Modifier.weight(1f)
+                            ) { cacheLine(d.vod.name, playLines.getOrNull(lineIndex), lineIndex) }
+                        }
                     }
                 }
 
                 if (favorite && site != null) {
                     item {
-                        Row(
+                        FlowRow(
                             Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 6.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Text(tr("追剧分组"), color = TextSub, fontSize = 11.sp)
+                            Text(tr("追剧分组"), color = TextSub, fontSize = AppType.sub, modifier = Modifier.padding(top = 8.dp))
                             val current = remember(groupTick) { Store.favGroup(site.key, d.vod.id) }
                             listOf("在追", "看完", "弃剧").forEach { g ->
                                 Pill(tr(g), current == g) {
@@ -387,12 +426,12 @@ fun DetailScreen(
                         }
                     }
                     item {
-                        Row(
+                        FlowRow(
                             Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 2.dp),
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Text(tr("更新日"), color = TextSub, fontSize = 11.sp)
+                            Text(tr("更新日"), color = TextSub, fontSize = AppType.sub, modifier = Modifier.padding(top = 8.dp))
                             val curDay = remember(groupTick) {
                                 Store.followDays()["${site.key}|${d.vod.id}"]?.toIntOrNull() ?: 0
                             }
@@ -414,15 +453,16 @@ fun DetailScreen(
                             Text(
                                 d.content.replace("\r", "").trim(),
                                 color = TextSub,
-                                fontSize = 12.sp,
-                                lineHeight = 19.sp,
+                                fontSize = AppType.body,
+                                lineHeight = 20.sp,
                                 maxLines = if (expanded) 60 else 3,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
                                 if (expanded) tr("收起") else tr("展开全部"),
                                 color = Brand,
-                                fontSize = 11.sp,
+                                fontSize = AppType.sub,
+                                fontWeight = FontWeight.Medium,
                                 modifier = Modifier
                                     .padding(top = 6.dp)
                                     .clip(RoundedCornerShape(6.dp))
@@ -439,19 +479,19 @@ fun DetailScreen(
                             Modifier.fillMaxWidth().padding(start = 18.dp, end = 16.dp, top = 16.dp, bottom = 8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(tr("选集"), color = TextMain, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                            Text(tr("选集"), color = TextMain, fontSize = AppType.section, fontWeight = FontWeight.SemiBold)
                             Text(
                                 tr("  共 %s 集", eps.size),
-                                color = TextSub, fontSize = 11.sp
+                                color = TextSub, fontSize = AppType.sub
                             )
                             Spacer(Modifier.weight(1f))
                             Text(
                                 if (reversed) tr("倒序") else tr("正序"),
-                                color = TextSub, fontSize = 11.sp,
+                                color = TextSub, fontSize = AppType.sub,
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(6.dp))
                                     .clickable { reversed = !reversed; epPage = 0 }
-                                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                                    .padding(horizontal = 10.dp, vertical = 6.dp)
                             )
                         }
                     }
@@ -474,7 +514,7 @@ fun DetailScreen(
                         }
                     }
 
-                    itemsIndexed(pageItems.chunked(perRow), key = { i, _ -> "$epPage:$i" }) { rowIdx, row ->
+                    itemsIndexed(pageItems.chunked(perRow), key = { i, row -> "$epPage:$i:${row.firstOrNull()?.name.orEmpty()}" }) { rowIdx, row ->
                         Row(
                             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -502,7 +542,7 @@ fun DetailScreen(
                                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                                     Text(
                                         "${epPage + 1} / $pageCount",
-                                        color = TextSub, fontSize = 11.sp
+                                        color = TextSub, fontSize = AppType.sub
                                     )
                                 }
                                 Pill(tr("下一页"), false) { if (epPage < pageCount - 1) epPage++ }
@@ -520,11 +560,15 @@ fun DetailScreen(
 /** TMDB 元数据卡：海报 + 评分 + 类型 + 简介。只读展示，TMDB 不可用时不出现。 */
 @Composable
 private fun TmdbCard(m: Tmdb.Meta, tv: Boolean) {
+    val tmdbShape = RoundedCornerShape(Radius.md)
     Row(
         Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 6.dp)
-            .background(Surface1, RoundedCornerShape(12.dp))
+            .softShadow(tmdbShape, 4.dp)
+            .clip(tmdbShape)
+            .background(Surface1)
+            .border(1.dp, Line, tmdbShape)
             .padding(12.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -544,20 +588,20 @@ private fun TmdbCard(m: Tmdb.Meta, tv: Boolean) {
                 Text(
                     tr("TMDB 资料"),
                     color = Brand,
-                    fontSize = 11.sp,
+                    fontSize = AppType.caption,
                     fontWeight = FontWeight.SemiBold
                 )
                 if (m.rating > 0) {
-                    Text("★ ${m.ratingText}", color = Color(0xFFFFC107), fontSize = 12.sp)
+                    Text("★ ${m.ratingText}", color = Color(0xFFFFC107), fontSize = AppType.sub)
                 }
                 if (m.year.isNotBlank()) {
-                    Text(m.year, color = TextSub, fontSize = 11.sp)
+                    Text(m.year, color = TextSub, fontSize = AppType.caption)
                 }
             }
             Text(
                 m.title.ifBlank { m.originalTitle },
                 color = TextMain,
-                fontSize = 14.sp,
+                fontSize = AppType.section,
                 fontWeight = FontWeight.Medium,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
@@ -566,7 +610,7 @@ private fun TmdbCard(m: Tmdb.Meta, tv: Boolean) {
                 Text(
                     m.genres.take(4).joinToString(" · "),
                     color = TextSub,
-                    fontSize = 11.sp,
+                    fontSize = AppType.caption,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -576,7 +620,7 @@ private fun TmdbCard(m: Tmdb.Meta, tv: Boolean) {
                 Text(
                     overview,
                     color = TextSub,
-                    fontSize = 11.sp,
+                    fontSize = AppType.caption,
                     lineHeight = 17.sp,
                     maxLines = if (tv) 4 else 3,
                     overflow = TextOverflow.Ellipsis

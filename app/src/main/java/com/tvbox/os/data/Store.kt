@@ -7,12 +7,20 @@ import coil.imageLoader
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import com.tvbox.os.util.AtomicFiles
 import com.tvbox.os.util.tr
 
 /**
  * 轻量持久化：设置走 SharedPreferences，列表类数据走 files/data 下的 JSON 文件。
  * 不引入 Room / KSP，保证构建稳定、包体小。
  */
+private const val CONFIG_CACHE_FILE = "config_cache.json"
+private const val LEGACY_CONFIG_CACHE_KEY = "config_cache"
+/** 备份文件上限：正常备份只有几十 KB，超过 2MB 基本是粘错了内容 */
+private const val MAX_BACKUP_CHARS = 2_000_000
+private const val MAX_BACKUP_ITEMS = 5_000
+private const val MAX_BACKUP_FIELD_CHARS = 2_048
+
 object Store {
     private lateinit var sp: SharedPreferences
     private lateinit var dir: File
@@ -63,13 +71,40 @@ object Store {
         set(v) = sp.edit().putString("ua", v).apply()
 
     var configCache: String
-        get() = sp.getString("config_cache", "") ?: ""
-        set(v) = sp.edit().putString("config_cache", v).apply()
+        get() {
+            if (!ready) return ""
+            val main = runCatching {
+                File(dir, CONFIG_CACHE_FILE).takeIf { it.exists() && it.length() > 0 }?.readText()
+            }.getOrNull()
+            if (!main.isNullOrBlank()) return main
+            // 主文件丢失或损坏时读备份
+            val backup = runCatching {
+                File(dir, "$CONFIG_CACHE_FILE.bak").takeIf { it.exists() && it.length() > 0 }?.readText()
+            }.getOrNull()
+            if (!backup.isNullOrBlank()) return backup
+            // 旧版本把缓存存在 SharedPreferences：首次读取时迁移到文件并清掉旧键
+            val legacy = runCatching { sp.getString(LEGACY_CONFIG_CACHE_KEY, "") }.getOrNull().orEmpty()
+            if (legacy.isNotBlank()) {
+                writeAtomic(CONFIG_CACHE_FILE, legacy, keepBackup = true)
+                runCatching { sp.edit().remove(LEGACY_CONFIG_CACHE_KEY).apply() }
+            }
+            return legacy
+        }
+        set(v) {
+            if (!ready) return
+            if (v.isBlank()) {
+                runCatching { File(dir, CONFIG_CACHE_FILE).delete() }
+                runCatching { File(dir, "$CONFIG_CACHE_FILE.bak").delete() }
+            } else {
+                writeAtomic(CONFIG_CACHE_FILE, v, keepBackup = true)
+            }
+            if (sp.contains(LEGACY_CONFIG_CACHE_KEY)) runCatching { sp.edit().remove(LEGACY_CONFIG_CACHE_KEY).apply() }
+        }
 
     /** 播放器上次用的倍速与画幅，换集/换设备后仍沿用 */
     var speed: Float
-        get() = sp.getFloat("speed", 1f)
-        set(v) = sp.edit().putFloat("speed", v).apply()
+        get() = sp.getFloat("speed", 1f).let { if (it.isFinite()) it.coerceIn(0.25f, 4f) else 1f }
+        set(v) = sp.edit().putFloat("speed", if (v.isFinite()) v.coerceIn(0.25f, 4f) else 1f).apply()
 
     var aspect: Int
         get() = sp.getInt("aspect", 0)
@@ -193,7 +228,7 @@ object Store {
                 else -> "system"
             }
         }
-        set(v) = sp.edit().putString("language", v).apply()
+        set(v) = sp.edit().putString("language", com.tvbox.os.util.AppLanguage.fromKey(v).key).apply()
 
     // ---------- mpv 图形字幕：自动加载内封 PGS / VobSub / DVD 字幕 ----------
     var graphicSubs: Boolean
@@ -302,11 +337,6 @@ object Store {
             map.clear()
             alive.forEach { (k, v) -> map[k] = v }
         }
-    }
-
-    fun clearLineFailed(siteKey: String, vodId: String, line: Int) {
-        if (!ready || siteKey.isBlank() || vodId.isBlank()) return
-        mutateMap("line_fail") { it.remove("$siteKey|$vodId|$line") }
     }
 
     /** 6 小时内失败过的线路，换源时排到最后 */
@@ -704,89 +734,87 @@ object Store {
         put("position", position); put("duration", duration); put("updatedAt", updatedAt)
     }
 
-    /** 从备份 JSON 恢复，返回恢复条数，格式不对时抛异常 */
+    /**
+     * 从备份 JSON 恢复，返回恢复条数，格式不对时抛异常。
+     *
+     * 两阶段：先把文件内容完整解析并校验（不碰任何已有数据），全部合法后才写入；
+     * 写入阶段若意外失败，用快照把数据文件与 SharedPreferences 一起回滚，避免留下半恢复状态。
+     */
     fun importBackup(text: String): Int {
-        val root = JSONObject(text)
+        if (text.length > MAX_BACKUP_CHARS) throw IllegalArgumentException(tr("备份内容过大，已取消导入"))
+        val root = runCatching { JSONObject(text) }.getOrElse { throw IllegalArgumentException(tr("备份格式不对")) }
         require(root.optInt("version", 0) in 1..2 && root.has("fav")) { tr("不是 TVbox OS 的备份文件") }
         if (!ready) throw IllegalStateException(tr("存储还没准备好"))
-        var n = 0
 
-        val favArr = root.optJSONArray("fav") ?: JSONArray()
-        val favs = (0 until favArr.length()).mapNotNull { i ->
-            favArr.optJSONObject(i)?.let {
-                Vod(
-                    it.optString("siteKey"), it.optString("id"), it.optString("name"),
-                    it.optString("pic"), it.optString("remarks"), it.optString("year"),
-                    it.optString("area"), it.optString("typeName")
-                )
-            }
+        // ---- 第一阶段：完整解析、校验，不写任何文件 ----
+        fun <T> parseArray(name: String, mapper: (JSONObject) -> T?): List<T> {
+            if (!root.has(name) || root.isNull(name)) return emptyList()
+            // 字段存在但类型不对时直接报错，不能当成空列表把用户原有数据覆盖掉
+            val arr = root.optJSONArray(name) ?: throw IllegalArgumentException(tr("备份格式不对"))
+            if (arr.length() > MAX_BACKUP_ITEMS) throw IllegalArgumentException(tr("备份格式不对"))
+            return (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i)?.let { runCatching { mapper(it) }.getOrNull() } }
         }
-        writeVods("fav.json", favs)
-        n += favs.size
+        fun JSONObject.s(key: String): String = optString(key).take(MAX_BACKUP_FIELD_CHARS)
 
-        val liveArr = root.optJSONArray("liveFav") ?: JSONArray()
-        val lives = (0 until liveArr.length()).mapNotNull { i ->
-            liveArr.optJSONObject(i)?.let {
-                LiveChannel(
-                    it.optString("name"), it.optString("url"), it.optString("group"),
-                    it.optString("logo"), it.optString("tvgId")
-                )
-            }
+        val favs = parseArray("fav") {
+            val siteKey = it.s("siteKey"); val id = it.s("id"); val name = it.s("name")
+            if (siteKey.isBlank() || id.isBlank()) null else Vod(
+                siteKey, id, name, it.s("pic"), it.s("remarks"), it.s("year"), it.s("area"), it.s("typeName")
+            )
         }
-        val liveJson = JSONArray().also { arr ->
-            lives.forEach {
-                arr.put(JSONObject().apply {
-                    put("name", it.name); put("url", it.url); put("group", it.group)
-                    put("logo", it.logo); put("tvgId", it.tvgId)
-                })
-            }
+        val lives = parseArray("liveFav") {
+            val url = it.s("url")
+            if (url.isBlank()) null else LiveChannel(
+                it.s("name"), url, it.s("group"), it.s("logo"), it.s("tvgId")
+            )
         }
-        writeAtomic("live_fav.json", liveJson.toString())
-        n += lives.size
-
-        val hisArr = root.optJSONArray("history") ?: JSONArray()
-        val his = (0 until hisArr.length()).mapNotNull { i ->
-            hisArr.optJSONObject(i)?.let {
-                HistoryItem(
-                    it.optString("siteKey"), it.optString("vodId"), it.optString("name"),
-                    it.optString("pic"), it.optInt("lineIndex"), it.optInt("epIndex"),
-                    it.optLong("position"), it.optLong("duration"), it.optLong("updatedAt")
-                )
-            }
+        val his = parseArray("history") {
+            val siteKey = it.s("siteKey"); val vodId = it.s("vodId"); val name = it.s("name")
+            if (siteKey.isBlank() || vodId.isBlank()) null else HistoryItem(
+                siteKey, vodId, name, it.s("pic"),
+                it.optInt("lineIndex").coerceAtLeast(0), it.optInt("epIndex").coerceAtLeast(0),
+                it.optLong("position").coerceAtLeast(0L), it.optLong("duration").coerceAtLeast(0L),
+                it.optLong("updatedAt").coerceAtLeast(0L)
+            )
         }
-        // 批量一次写入，避免逐条 saveHistory 造成的 O(n²) 全量读写
-        writeHistory(his)
-        n += his.size
-
-        // v1 顶层字段
-        root.optString("configUrl").takeIf { it.isNotBlank() }?.let { configUrl = it }
-        root.optString("extraLive").takeIf { it.isNotBlank() }?.let { extraLive = it }
-        root.optString("epgUrl").takeIf { it.isNotBlank() }?.let { epgUrl = it }
-        root.optString("ua").takeIf { it.isNotBlank() }?.let { userAgent = it }
-
-        // v2 完整设置
-        root.optJSONObject("settings")?.let { s ->
-            fun bool(k: String, setter: (Boolean) -> Unit) { if (s.has(k)) setter(s.optBoolean(k)) }
-            fun int(k: String, setter: (Int) -> Unit) { if (s.has(k)) setter(s.optInt(k)) }
-            fun long(k: String, setter: (Long) -> Unit) { if (s.has(k)) setter(s.optLong(k)) }
+        if (root.has("settings") && !root.isNull("settings") && root.optJSONObject("settings") == null) {
+            throw IllegalArgumentException(tr("备份格式不对"))
+        }
+        val settings = root.optJSONObject("settings")
+        // 把要写入的设置先解析成「可直接执行的列表」，避免写一半才发现某个字段类型错误
+        val settingOps = mutableListOf<() -> Unit>()
+        val v1ConfigUrl = root.s("configUrl").takeIf { it.isNotBlank() && it.startsWith("http") }
+        val v1ExtraLive = root.s("extraLive").takeIf { it.isNotBlank() }
+        val v1Epg = root.s("epgUrl").takeIf { it.isNotBlank() && it.startsWith("http") }
+        val v1Ua = root.s("ua").takeIf { it.isNotBlank() }
+        if (settings != null) {
+            fun bool(k: String, setter: (Boolean) -> Unit) { if (settings.has(k)) settingOps += { setter(settings.optBoolean(k)) } }
+            fun int(k: String, setter: (Int) -> Unit) { if (settings.has(k)) settingOps += { setter(settings.optInt(k)) } }
+            fun long(k: String, setter: (Long) -> Unit) { if (settings.has(k)) settingOps += { setter(settings.optLong(k).coerceAtLeast(0L)) } }
             fun flt(k: String, setter: (Float) -> Unit) {
-                if (s.has(k)) setter(runCatching { s.getDouble(k).toFloat() }.getOrElse { s.optString(k).toFloatOrNull() ?: 1f })
+                if (settings.has(k)) {
+                    val v = runCatching { settings.getDouble(k).toFloat() }.getOrElse { settings.optString(k).toFloatOrNull() ?: 1f }
+                    settingOps += { setter(if (v.isFinite()) v.coerceIn(0.25f, 4f) else 1f) }
+                }
             }
-            fun str(k: String, setter: (String) -> Unit) { if (s.has(k)) setter(s.optString(k)) }
-            flt("speed", { speed = it }); int("aspect", { aspect = it })
-            int("subSize", { subSize = it }); long("subDelayMs", { subDelayMs = it })
+            fun str(k: String, setter: (String) -> Unit) { if (settings.has(k)) settingOps += { setter(settings.optString(k).take(MAX_BACKUP_FIELD_CHARS)) } }
+            flt("speed", { speed = it }); int("aspect", { aspect = it.coerceIn(0, 5) })
+            int("subSize", { subSize = it.coerceIn(10, 40) }); long("subDelayMs", { subDelayMs = it.coerceIn(0L, 60_000L) })
             int("liveBuffer", { liveBuffer = it }); bool("autoUpdate", { autoUpdate = it })
-            int("theme", { theme = it }); int("dnsMode", { dnsMode = it }); str("dnsCustom", { dnsCustom = it })
-            bool("incognito", { incognito = it }); int("epgOffsetMin", { epgOffsetMin = it })
+            int("theme", { theme = it }); int("dnsMode", { dnsMode = it })
+            str("dnsCustom", { dnsCustom = if (it.startsWith("http://") || it.startsWith("https://")) it else "" })
+            bool("incognito", { incognito = it }); int("epgOffsetMin", { epgOffsetMin = it.coerceIn(-720, 720) })
             bool("epgAutoRefresh", { epgAutoRefresh = it }); bool("homeHistory", { homeHistory = it })
-            bool("homeSites", { homeSites = it }); int("playerKernel", { playerKernel = it })
-            if (s.has("language")) {
-                val rawLang = s.opt("language")
-                language = when (rawLang) {
-                    is String -> rawLang.ifBlank { "system" }
-                    is Number -> when (rawLang.toInt()) { 1 -> "zh-Hans"; 2 -> "en"; else -> "system" }
+            bool("homeSites", { homeSites = it }); int("playerKernel", { playerKernel = it.coerceIn(0, 1) })
+            if (settings.has("language")) {
+                val rawLang = settings.opt("language")
+                val key = when (rawLang) {
+                    is String -> rawLang
+                    is Number -> when (rawLang.toInt()) { 1 -> "zh-Hans"; 2 -> "en"; 3 -> "en"; else -> "system" }
                     else -> "system"
                 }
+                val normalized = com.tvbox.os.util.AppLanguage.fromKey(key).key
+                settingOps += { language = normalized }
             }
             bool("graphicSubs", { graphicSubs = it })
             int("multiViewMax", { multiViewMax = it }); bool("tmdbEnabled", { tmdbEnabled = it })
@@ -794,15 +822,66 @@ object Store {
             bool("autoSkipIntro", { autoSkipIntro = it }); bool("backgroundAudio", { backgroundAudio = it })
             bool("hwDecFallback", { hwDecFallback = it }); bool("liveAutoSwitch", { liveAutoSwitch = it })
             for (k in listOf("followDays", "audioPref", "speedSite", "favGroup", "playMark")) {
-                s.optJSONObject(k)?.let { o -> putJsonMap(k, o.keys().asSequence().associateWith { key -> o.optString(key) }) }
+                val o = settings.optJSONObject(k) ?: continue
+                if (o.length() > MAX_BACKUP_ITEMS) continue
+                val map = o.keys().asSequence().take(MAX_BACKUP_ITEMS).associateWith { key -> o.optString(key).take(512) }
+                settingOps += { putJsonMap(k, map) }
             }
         }
-        return n
-    }
 
-    /** 一次性写入完整历史列表（导入/批量同步用），不做 60 条截断 */
-    private fun writeHistory(list: List<HistoryItem>) {
-        writeAtomic("history.json", JSONArray().also { arr -> list.forEach { arr.put(it.toJson()) } }.toString())
+        // ---- 第二阶段：先拍快照，再原子写入；失败整体回滚 ----
+        val dataFiles = listOf("fav.json", "live_fav.json", "history.json")
+        val fileSnap = dataFiles.associateWith { name ->
+            File(dir, name).takeIf { it.exists() }?.let { f -> runCatching { f.readText() }.getOrNull() }
+        }
+        val spSnap = HashMap(sp.all)
+        var n = 0
+        try {
+            if (!writeAtomic("fav.json", vodsToArray(favs).toString())) throw IllegalStateException(tr("存储还没准备好"))
+            n += favs.size
+            val liveJson = JSONArray().also { arr ->
+                lives.forEach {
+                    arr.put(JSONObject().apply {
+                        put("name", it.name); put("url", it.url); put("group", it.group)
+                        put("logo", it.logo); put("tvgId", it.tvgId)
+                    })
+                }
+            }
+            if (!writeAtomic("live_fav.json", liveJson.toString())) throw IllegalStateException(tr("存储还没准备好"))
+            n += lives.size
+            if (!writeAtomic("history.json", JSONArray().also { arr -> his.forEach { arr.put(it.toJson()) } }.toString()))
+                throw IllegalStateException(tr("存储还没准备好"))
+            n += his.size
+
+            v1ConfigUrl?.let { configUrl = it }
+            v1ExtraLive?.let { extraLive = it }
+            v1Epg?.let { epgUrl = it }
+            v1Ua?.let { userAgent = it }
+            settingOps.forEach { it() }
+        } catch (t: Throwable) {
+            // 回滚数据文件
+            for ((name, content) in fileSnap) {
+                val f = File(dir, name)
+                runCatching { if (content == null) f.delete() else f.writeText(content) }
+            }
+            // 回滚 SharedPreferences
+            runCatching {
+                val e = sp.edit().clear()
+                spSnap.forEach { (k, v) ->
+                    when (v) {
+                        is Boolean -> e.putBoolean(k, v)
+                        is Int -> e.putInt(k, v)
+                        is Long -> e.putLong(k, v)
+                        is Float -> e.putFloat(k, v)
+                        is String -> e.putString(k, v)
+                        is Set<*> -> @Suppress("UNCHECKED_CAST") e.putStringSet(k, v as Set<String>)
+                    }
+                }
+                e.apply()
+            }
+            throw t
+        }
+        return n
     }
 
     private fun vodsToArray(list: List<Vod>): JSONArray = JSONArray().also { arr ->
@@ -820,22 +899,22 @@ object Store {
      * 原子写入：先写 .tmp 再 rename，避免低电量断电时把 history.json 写成半截导致数据全丢。
      * 读取端解析失败已有 runCatching 兜底，写端再补一层原子性。
      */
-    private fun writeAtomic(name: String, content: String): Boolean {
+    private fun writeAtomic(name: String, content: String, keepBackup: Boolean = false): Boolean {
         val result = runCatching {
             val target = File(dir, name)
             val tmp = File(dir, "$name.tmp")
             tmp.writeText(content)
-            val moved = runCatching {
-                java.nio.file.Files.move(
-                    tmp.toPath(), target.toPath(),
-                    java.nio.file.StandardCopyOption.REPLACE_EXISTING,
-                    java.nio.file.StandardCopyOption.ATOMIC_MOVE
-                )
-            }.isSuccess
-            // 文件系统不支持 ATOMIC_MOVE 时回退到普通 move，失败则保留 tmp 供恢复
-            if (!moved) {
-                java.nio.file.Files.move(tmp.toPath(), target.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+            // 需要兜底的关键文件（配置缓存）：覆盖前把旧版本留一份 .bak，主文件损坏时可回退
+            if (keepBackup && target.exists()) {
+                val bak = File(dir, "$name.bak")
+                val bakTmp = File(dir, "$name.bak.tmp")
+                runCatching {
+                    bakTmp.writeText(target.readText())
+                    if (!AtomicFiles.replace(bakTmp, bak)) bakTmp.delete()
+                }.onFailure { Log.w("Store", "备份 $name 失败", it) }
             }
+            // 同目录原子替换（兼容 API 21+）；失败则保留 tmp 供排查，返回 false 让调用方回滚
+            if (!AtomicFiles.replace(tmp, target)) throw java.io.IOException("无法替换 $name")
         }
         result.onFailure { Log.w("Store", "写入 $name 失败", it) }
         return result.isSuccess

@@ -202,6 +202,9 @@ private fun digitOf(key: Key): Int? = when (key) {
 private val ASPECT_LABELS: List<String> get() = listOf(tr("适应"), tr("裁剪"), tr("拉伸"), tr("铺满"))
 private val SPEEDS = listOf(0.75f, 1f, 1.25f, 1.5f, 2f)
 
+/** 自动同源重连退避档位（毫秒）：1s → 2s → 4s → 5s 封顶 */
+private val RETRY_BACKOFF_MS = longArrayOf(1_000L, 2_000L, 4_000L, 5_000L)
+
 /** 片尾距离：优先用比例（换集时长不同也不会提前跳），旧备份只有毫秒时回退 */
 private fun outroMsOf(mark: Store.PlayMark, duration: Long): Long {
     if (duration <= 0) return mark.outroMs
@@ -247,6 +250,9 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
     var loadTick by remember { mutableStateOf(0) }
     // 同一条源原地重试次数（READY 后清零），与「换源次数」分开算
     var sameRetries by remember { mutableStateOf(0) }
+    // 自动同源重连退避：待执行的协程 + 当前退避档位（READY/换集/换台后归零）
+    var retryJob by remember { mutableStateOf<Job?>(null) }
+    var backoffStep by remember { mutableStateOf(0) }
     var switchedSources by remember { mutableStateOf(0) }
     var failedLines by remember { mutableStateOf<Set<Int>>(emptySet()) }
     // 换源/换集/切内核后要跳回的位置；READY 时统一消费
@@ -308,6 +314,12 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
     var digitBuf by remember { mutableStateOf("") }
     var digitJob by remember { mutableStateOf<Job?>(null) }
     val scope = rememberCoroutineScope()
+
+    fun resetRetryBackoff() {
+        retryJob?.cancel()
+        retryJob = null
+        backoffStep = 0
+    }
 
     // 断点位置只在进页面读一次；读历史走 IO，避免播放器首帧卡在 JSON 解析上。
     // 线路/集数变化后不再续播旧位置（本 Activity 一次只放一集）。
@@ -447,6 +459,7 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
         // 否则上一集的搜索状态会残留，后面所有线路都失败时再也走不到跨站换源
         crossSearching = false
         sameRetries = 0
+        resetRetryBackoff()
         switchedSources = 0
         watchdogRetried = false
         stallTicks = 0
@@ -479,6 +492,7 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
         title = channels[next].name
         err = null
         sameRetries = 0
+        resetRetryBackoff()
         pendingSeekMs = null
         position = 0L
         duration = 0L
@@ -551,6 +565,7 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
         playUrl = null
         err = null
         sameRetries = 0
+        resetRetryBackoff()
         pendingSeekMs = null
         position = 0L
         duration = 0L
@@ -649,6 +664,7 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
         if (picUrl.isBlank()) picUrl = newPic
         crossTried = true
         sameRetries = 0
+        resetRetryBackoff()
         switchedSources = 0
         failedLines = emptySet()
         pendingSeekMs = keep.takeIf { it > 2_000 }
@@ -665,8 +681,8 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
     fun currentSeekPosition(): Long =
         player.currentPosition.coerceAtLeast(0).takeIf { it > 1_000 } ?: position
 
-    /** 同一条源从当前位置重连（Exo 会对 seek 后的请求自动带 Range） */
-    fun retrySameSource(reason: String) {
+    /** 真正执行一次原地重连：记录进度、清错误、递增 tick 触发 Exo 重新 prepare */
+    fun doRetrySameSource(reason: String) {
         val at = currentSeekPosition()
         pendingSeekMs = at.takeIf { it > 2_000 }
         behindSeekAt = 0L
@@ -678,8 +694,39 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
         if (playUrl == null) loadTick += 1 else retryTick += 1
     }
 
+    /**
+     * 同一条源从当前位置重连（Exo 会对 seek 后的请求自动带 Range）。
+     * 自动重连按 1s → 2s → 4s → 5s 退避，给弱网/临时断流一点恢复时间，避免刚报错就立刻重试再次失败；
+     * 用户在错误浮层点「重试」时传 immediate = true，立刻执行并重置退避。
+     * 任何换集/换台/换源/READY 都会取消待执行的退避并归零档位。
+     */
+    fun retrySameSource(reason: String, immediate: Boolean = false) {
+        retryJob?.cancel()
+        retryJob = null
+        if (immediate) backoffStep = 0
+        val step = if (immediate) 0 else backoffStep.coerceIn(0, RETRY_BACKOFF_MS.lastIndex)
+        val waitMs = if (immediate) 0L else RETRY_BACKOFF_MS[step]
+        if (!immediate) backoffStep = (backoffStep + 1).coerceAtMost(RETRY_BACKOFF_MS.lastIndex)
+        if (waitMs <= 0L) {
+            doRetrySameSource(reason)
+            return
+        }
+        val at = currentSeekPosition()
+        err = null
+        loading = true
+        stageText = tr("%s 秒后重连…", waitMs / 1000)
+        PlaybackLog.log("retry", "等待 ${waitMs}ms 后同源重连 @${at}ms：$reason（退避第 ${step + 1} 档）")
+        retryJob = scope.launch {
+            delay(waitMs)
+            retryJob = null
+            doRetrySameSource(reason)
+        }
+    }
+
     /** 换下一条线路；线路都试过再跨站找同名资源。换源保持当前进度 */
     fun switchToNextSource(reason: String, fallbackText: String? = null) {
+        retryJob?.cancel()
+        retryJob = null
         if (mode == "live") {
             val current = channels.getOrNull(channelIndex)
             val failed = rawUrl.orEmpty()
@@ -935,6 +982,10 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                     watchdogRetried = false
                     stallTicks = 0
                     sameRetries = 0
+                    // 已成功起播：取消可能残留的退避协程，下次失败重新从 1 秒档开始
+                    retryJob?.cancel()
+                    retryJob = null
+                    backoffStep = 0
                     stageText = ""
                     if (mode == "vod") {
                         val pending = pendingSeekMs
@@ -2093,7 +2144,7 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                                     sameRetries = 0
                                     switchedSources = 0
                                     failedLines = emptySet()
-                                    retrySameSource("用户点重试")
+                                    retrySameSource("用户点重试", immediate = true)
                                 }
                                 .padding(horizontal = 14.dp, vertical = 8.dp)
                         ) { Text(tr("重试"), color = Accent, fontSize = 12.sp) }

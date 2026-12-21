@@ -106,10 +106,7 @@ class Net(
         return try {
             val start = System.currentTimeMillis()
             val req = Request.Builder().url(url).header("User-Agent", userAgent()).get().build()
-            client.newBuilder()
-                .connectTimeout(timeoutMs.toLong(), TimeUnit.MILLISECONDS)
-                .readTimeout(timeoutMs.toLong(), TimeUnit.MILLISECONDS)
-                .build()
+            timeoutClient(timeoutMs)
                 .newCall(req).execute().use { resp ->
                     if (resp.code in 200..399) System.currentTimeMillis() - start else -1L
                 }
@@ -126,10 +123,7 @@ class Net(
             .header("Range", "bytes=0-2047")
             .get()
             .build()
-        client.newBuilder()
-            .connectTimeout(timeoutMs.toLong(), TimeUnit.MILLISECONDS)
-            .readTimeout(timeoutMs.toLong(), TimeUnit.MILLISECONDS)
-            .build()
+        timeoutClient(timeoutMs)
             .newCall(req).execute().use { resp ->
                 resp.body?.contentType()?.let { "${it.type}/${it.subtype}" }
             }
@@ -144,13 +138,25 @@ class Net(
         return sb.toString().trimEnd('&')
     }
 
+    /** 按超时值缓存派生 client：newBuilder 共享连接池/线程池，只省掉重复分配 */
+    private val secClients = java.util.concurrent.ConcurrentHashMap<Long, OkHttpClient>()
+    private val msClients = java.util.concurrent.ConcurrentHashMap<Int, OkHttpClient>()
+
     private fun clientFor(timeoutSec: Long): OkHttpClient =
-        if (timeoutSec > 0) {
+        if (timeoutSec > 0) secClients.getOrPut(timeoutSec) {
             client.newBuilder()
                 .connectTimeout(timeoutSec, TimeUnit.SECONDS)
                 .readTimeout(timeoutSec, TimeUnit.SECONDS)
                 .build()
         } else client
+
+    private fun timeoutClient(timeoutMs: Int): OkHttpClient =
+        msClients.getOrPut(timeoutMs) {
+            client.newBuilder()
+                .connectTimeout(timeoutMs.toLong(), TimeUnit.MILLISECONDS)
+                .readTimeout(timeoutMs.toLong(), TimeUnit.MILLISECONDS)
+                .build()
+        }
 
     /** 边读边计数，防止异常大响应把内存打爆 */
     internal fun readCapped(input: java.io.InputStream, length: Long): ByteArray {

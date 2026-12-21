@@ -60,7 +60,6 @@ import com.tvbox.os.data.PlaybackLog
 import com.tvbox.os.data.Repo
 import com.tvbox.os.data.Resolve
 import com.tvbox.os.data.Store
-import com.tvbox.os.ui.theme.Brand
 import com.tvbox.os.ui.theme.Surface1
 import com.tvbox.os.ui.theme.TextMain
 import com.tvbox.os.ui.theme.TextSub

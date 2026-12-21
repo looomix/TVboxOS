@@ -23,8 +23,6 @@ object KernelPolicy {
         return url.substring(0, idx).trim().lowercase()
     }
 
-    fun isRtmp(url: String?): Boolean = schemeOf(url) in RTMP_SCHEMES
-
     fun isRtsp(url: String?): Boolean = schemeOf(url) in RTSP_SCHEMES
 
     /**

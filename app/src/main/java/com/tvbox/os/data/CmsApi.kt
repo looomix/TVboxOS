@@ -30,6 +30,40 @@ object CmsApi {
     /** 搜索的整体上限：搜索页会并发问几十个站点，单站给更短的预算 */
     private const val SEARCH_TOTAL_MS = 10_000L
 
+    // ---------- 短时内存缓存：返回列表/详情再进入不用重复等接口 ----------
+    private const val CATEGORIES_TTL_MS = 10 * 60_000L
+    private const val LIST_TTL_MS = 3 * 60_000L
+    private const val DETAIL_TTL_MS = 5 * 60_000L
+
+    /** 极简线程安全 LRU（避免在 JVM 单测里依赖 android.util.LruCache） */
+    private class Lru<V>(private val maxEntries: Int) {
+        private val map = object : LinkedHashMap<String, Pair<Long, V>>(16, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<Long, V>>?): Boolean =
+                size > maxEntries
+        }
+        @Synchronized fun get(key: String, now: Long, ttlMs: Long): V? {
+            val e = map[key] ?: return null
+            if (now - e.first > ttlMs) { map.remove(key); return null }
+            return e.second
+        }
+        @Synchronized fun put(key: String, value: V, now: Long) { map[key] = now to value }
+        @Synchronized fun clear() = map.clear()
+    }
+
+    private val categoriesCache = Lru<List<Pair<String, String>>>(64)
+    private val listCache = Lru<PageResult>(120)
+    private val detailCache = Lru<VodDetail>(160)
+
+    /**
+     * 清空接口缓存：配置切换/重新拉取后站点列表可能变化，旧缓存不再可信。
+     */
+    fun clearCache() {
+        categoriesCache.clear(); listCache.clear(); detailCache.clear()
+    }
+
+    /** 只缓存走默认网络层的真实请求；单测注入的 Mock 网络（或 Repo 尚未初始化）不缓存，保证测试可重复 */
+    private fun cacheable(net: Net): Boolean = runCatching { net === Repo.net }.getOrDefault(false)
+
     private fun looksJson(text: String): Boolean {
         val c = text.trimStart().firstOrNull()
         return c == '{' || c == '['
@@ -44,9 +78,14 @@ object CmsApi {
         else -> site.type == 1
     }
 
-    suspend fun categories(site: Site, net: Net = Repo.net): List<Pair<String, String>> =
+    suspend fun categories(site: Site, net: Net = Repo.net, force: Boolean = false): List<Pair<String, String>> =
         withContext(Dispatchers.IO) {
-            withTimeoutOrNull(TOTAL_MS) {
+            val cacheKey = "${site.key}|${site.fullApi}"
+            val useCache = cacheable(net)
+            if (useCache && !force) {
+                categoriesCache.get(cacheKey, System.currentTimeMillis(), CATEGORIES_TTL_MS)?.let { return@withContext it }
+            }
+            val result = withTimeoutOrNull(TOTAL_MS) {
                 runCatching {
                     val text = net.get(
                         net.buildUrl(site.fullApi, mapOf("ac" to "list")),
@@ -56,10 +95,23 @@ object CmsApi {
                     else CmsParser.xmlCategories(text)
                 }.getOrDefault(emptyList())
             } ?: emptyList()
+            if (useCache && result.isNotEmpty()) categoriesCache.put(cacheKey, result, System.currentTimeMillis())
+            result
         }
 
-    suspend fun list(site: Site, typeId: String, page: Int, net: Net = Repo.net): PageResult =
+    suspend fun list(
+        site: Site,
+        typeId: String,
+        page: Int,
+        net: Net = Repo.net,
+        force: Boolean = false
+    ): PageResult =
         withContext(Dispatchers.IO) {
+            val cacheKey = "${site.key}|${site.fullApi}|$typeId|$page"
+            val useCache = cacheable(net)
+            if (useCache && !force) {
+                listCache.get(cacheKey, System.currentTimeMillis(), LIST_TTL_MS)?.let { return@withContext it }
+            }
             val outcome = withTimeoutOrNull(TOTAL_MS) {
                 runCatching {
                     var fallback: PageResult? = null
@@ -109,12 +161,18 @@ object CmsApi {
                 runCatching { Store.bumpSiteFailure(site.key) }
                 throw CmsSiteException(tr("请求超时，站点可能已失效"))
             }
+            if (useCache) listCache.put(cacheKey, outcome, System.currentTimeMillis())
             outcome
         }
 
-    suspend fun detail(site: Site, id: String, net: Net = Repo.net): VodDetail? =
+    suspend fun detail(site: Site, id: String, net: Net = Repo.net, force: Boolean = false): VodDetail? =
         withContext(Dispatchers.IO) {
-            withTimeoutOrNull(TOTAL_MS) {
+            val cacheKey = "${site.key}|${site.fullApi}|$id"
+            val useCache = cacheable(net)
+            if (useCache && !force) {
+                detailCache.get(cacheKey, System.currentTimeMillis(), DETAIL_TTL_MS)?.let { return@withContext it }
+            }
+            val result = withTimeoutOrNull(TOTAL_MS) {
                 runCatching {
                     // 少数 CMS 只认 id=，先试 ids= 再回退 id=
                     val attempts = listOf(
@@ -143,6 +201,8 @@ object CmsApi {
                     null
                 }
             }
+            if (result != null && useCache) detailCache.put(cacheKey, result, System.currentTimeMillis())
+            result
         }
 
     suspend fun search(site: Site, keyword: String, net: Net = Repo.net): List<Vod> =

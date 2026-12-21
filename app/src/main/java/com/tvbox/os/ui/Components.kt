@@ -5,6 +5,10 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -25,6 +29,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -50,6 +56,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -58,7 +65,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.tvbox.os.data.Vod
-import com.tvbox.os.ui.theme.Accent
+import com.tvbox.os.ui.theme.Bg
+import com.tvbox.os.ui.theme.BrandSoft
+import com.tvbox.os.ui.theme.Radius
 import com.tvbox.os.util.UiMemory
 import com.tvbox.os.ui.theme.Brand
 import com.tvbox.os.ui.theme.Line
@@ -66,6 +75,11 @@ import com.tvbox.os.ui.theme.Surface1
 import com.tvbox.os.ui.theme.Surface2
 import com.tvbox.os.ui.theme.TextMain
 import com.tvbox.os.ui.theme.TextSub
+import com.tvbox.os.ui.theme.AppType
+import com.tvbox.os.ui.theme.CardShape
+import com.tvbox.os.ui.theme.PanelShape
+import com.tvbox.os.ui.theme.Space
+import com.tvbox.os.ui.theme.softShadow
 import com.tvbox.os.util.Perf
 import com.tvbox.os.util.tr
 
@@ -83,6 +97,7 @@ fun MediaCard(
         modifier
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .onFocusChanged { focused = it.isFocused }
+            .softShadow(shape)
             .clip(shape)
             .background(if (focused) Surface2 else Surface1)
             .border(if (focused) 2.dp else 1.dp, if (focused) Brand else Line, shape)
@@ -192,15 +207,17 @@ fun BrandMark(size: Dp = 32.dp) {
 @Composable
 fun PosterCard(
     vod: Vod,
-    width: Dp = 140.dp,
+    width: Dp? = null,
     source: String? = null,
     focusKey: String? = null,
     onLongClick: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(if (focused && !Perf.reduceMotion) 1.04f else 1f, tween(140))
     val requester = remember { FocusRequester() }
+    val shape = RoundedCornerShape(Radius.md)
     LaunchedEffect(focusKey) {
         // 只在返回该页面时请求一次，避免重组时反复抢焦点
         if (focusKey != null && UiMemory.focus("last") == focusKey) {
@@ -209,17 +226,18 @@ fun PosterCard(
         }
     }
     Column(
-        Modifier
+        modifier
             .focusRequester(requester)
             .onFocusChanged {
                 focused = it.isFocused
                 if (it.isFocused && focusKey != null) UiMemory.saveFocus("last", focusKey)
             }
-            .width(width)
+            .then(if (width != null) Modifier.width(width) else Modifier.fillMaxWidth())
             .graphicsLayer { scaleX = scale; scaleY = scale }
-            .clip(RoundedCornerShape(12.dp))
+            .softShadow(shape)
+            .clip(shape)
             .background(if (focused) Surface2 else Surface1)
-            .border(if (focused) 2.dp else 1.dp, if (focused) Brand else Line, RoundedCornerShape(12.dp))
+            .border(if (focused) 2.dp else 1.dp, if (focused) Brand else Line, shape)
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = onLongClick
@@ -235,7 +253,14 @@ fun PosterCard(
                 )
                 Box(
                     Modifier.fillMaxSize().background(
-                        Brush.verticalGradient(0.55f to Color.Transparent, 1f to Color(0xCC000000))
+                        Brush.verticalGradient(0.58f to Color.Transparent, 1f to Color(0xCC000000))
+                    )
+                )
+            } else {
+                // 无封面时给一个柔和的品牌渐变占位，不再是死板的灰块
+                Box(
+                    Modifier.fillMaxSize().background(
+                        Brush.linearGradient(listOf(Surface2, Surface1, Surface2))
                     )
                 )
             }
@@ -245,18 +270,21 @@ fun PosterCard(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .padding(7.dp)
-                        .background(Color(0xCC000000), RoundedCornerShape(5.dp))
-                        .padding(horizontal = 5.dp, vertical = 2.dp),
+                        .background(Color(0xCC000000), RoundedCornerShape(6.dp))
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
                     color = Color.White,
-                    fontSize = 10.sp
+                    fontSize = AppType.caption,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
-        Column(Modifier.padding(horizontal = 9.dp, vertical = 7.dp)) {
+        Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
             Text(
                 vod.name,
                 color = TextMain,
-                fontSize = 12.sp,
+                fontSize = AppType.body,
+                fontWeight = FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -264,10 +292,10 @@ fun PosterCard(
                 Text(
                     source,
                     color = TextSub,
-                    fontSize = 9.sp,
+                    fontSize = AppType.caption,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 2.dp)
+                    modifier = Modifier.padding(top = 3.dp)
                 )
             }
         }
@@ -308,28 +336,101 @@ fun LoadingBox(text: String = tr("加载中…")) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             CircularProgressIndicator(color = Brand, strokeWidth = 2.5.dp, modifier = Modifier.size(26.dp))
             Spacer(Modifier.height(12.dp))
-            Text(text, color = TextSub, fontSize = 12.sp)
+            Text(text, color = TextSub, fontSize = AppType.sub)
         }
     }
 }
 
+/** 海报网格骨架屏：加载时先占好版位，避免整页空白闪一下 */
 @Composable
-fun EmptyBox(text: String, hint: String = "", action: String = "", onAction: (() -> Unit)? = null) {
-    Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+fun PosterGridSkeleton(columns: Int = 3, rows: Int = 3, modifier: Modifier = Modifier) {
+    val transition = rememberInfiniteTransition(label = "skeleton")
+    val alpha by transition.animateFloat(
+        initialValue = 0.45f, targetValue = 0.95f,
+        animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "alpha"
+    )
+    Column(
+        modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        repeat(rows) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                repeat(columns) {
+                    Column(
+                        Modifier.weight(1f).alpha(alpha)
+                            .clip(CardShape).background(Surface1)
+                            .border(1.dp, Line.copy(alpha = 0.5f), CardShape)
+                    ) {
+                        Box(Modifier.fillMaxWidth().aspectRatio(3f / 4f).background(Surface2))
+                        Box(Modifier.padding(9.dp).fillMaxWidth(0.72f).height(11.dp).background(Surface2, RoundedCornerShape(4.dp)))
+                        Spacer(Modifier.height(7.dp))
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 统一空态卡片：品牌色圆角图标块 + 居中标题 + 说明 + 主按钮。
+ * 与首页无源引导卡保持同一种视觉语言，各内页不再各自画灰框「—」。
+ */
+@Composable
+fun EmptyBox(
+    text: String,
+    hint: String = "",
+    action: String = "",
+    onAction: (() -> Unit)? = null,
+    icon: androidx.compose.ui.graphics.vector.ImageVector? = null
+) {
+    val shape = PanelShape
+    Box(Modifier.fillMaxSize().padding(Space.xxl), contentAlignment = Alignment.Center) {
+        Column(
+            Modifier
+                .widthIn(max = 420.dp)
+                .fillMaxWidth()
+                .softShadow(shape)
+                .background(Surface1, shape)
+                .border(1.dp, Line, shape)
+                .padding(horizontal = Space.xl, vertical = Space.xxl),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
             Box(
-                Modifier.size(40.dp).background(Surface2, RoundedCornerShape(12.dp)),
+                Modifier
+                    .size(52.dp)
+                    .background(BrandSoft, RoundedCornerShape(Radius.md))
+                    .border(1.dp, Brand.copy(alpha = 0.35f), RoundedCornerShape(Radius.md)),
                 contentAlignment = Alignment.Center
-            ) { Text("—", color = TextSub, fontSize = 18.sp) }
-            Spacer(Modifier.height(12.dp))
-            Text(text, color = TextMain, fontSize = 13.sp)
+            ) {
+                if (icon != null) {
+                    Icon(icon, contentDescription = null, tint = Brand, modifier = Modifier.size(26.dp))
+                } else {
+                    BrandMark(30.dp)
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+            Text(
+                text, color = TextMain, fontSize = AppType.section, fontWeight = FontWeight.SemiBold,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center, lineHeight = 22.sp
+            )
             if (hint.isNotBlank()) {
-                Spacer(Modifier.height(6.dp))
-                Text(hint, color = TextSub, fontSize = 11.sp)
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    hint, color = TextSub, fontSize = AppType.sub, lineHeight = 19.sp,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                )
             }
             if (action.isNotBlank() && onAction != null) {
-                Spacer(Modifier.height(14.dp))
-                Pill(action, false, onAction)
+                Spacer(Modifier.height(18.dp))
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(Radius.sm))
+                        .background(Brand)
+                        .clickable(onClick = onAction)
+                        .padding(horizontal = 22.dp, vertical = 11.dp)
+                ) {
+                    Text(action, color = Color.White, fontSize = AppType.body, fontWeight = FontWeight.SemiBold)
+                }
             }
         }
     }
@@ -337,27 +438,31 @@ fun EmptyBox(text: String, hint: String = "", action: String = "", onAction: (()
 
 @Composable
 fun TopBar(title: String, onBack: (() -> Unit)? = null, right: @Composable () -> Unit = {}) {
-    Row(
-        Modifier.fillMaxWidth().height(54.dp).padding(horizontal = 6.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        if (onBack != null) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = tr("返回"), tint = TextMain)
+    Column(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Bg, Bg.copy(alpha = 0.96f))))) {
+        Row(
+            Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (onBack != null) {
+                IconButton(onClick = onBack) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = tr("返回"), tint = TextMain)
+                }
+            } else {
+                Spacer(Modifier.width(12.dp))
             }
-        } else {
-            Spacer(Modifier.width(12.dp))
+            Text(
+                title,
+                color = TextMain,
+                fontSize = AppType.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            right()
+            Spacer(Modifier.width(8.dp))
         }
-        Text(
-            title,
-            color = TextMain,
-            fontSize = 16.sp,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f)
-        )
-        right()
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Line.copy(alpha = 0.45f)))
     }
 }
 
@@ -379,14 +484,19 @@ fun TextButtonSmall(text: String, onClick: () -> Unit) {
 /** 设置页分组卡片 */
 @Composable
 fun Panel(title: String, content: @Composable () -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
-        Text(title, color = TextSub, fontSize = 11.sp, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))
+    val shape = PanelShape
+    Column(Modifier.fillMaxWidth().padding(horizontal = Space.lg, vertical = 7.dp)) {
+        Text(
+            title, color = TextSub, fontSize = AppType.caption, fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(start = 4.dp, bottom = 8.dp)
+        )
         Column(
             Modifier
                 .fillMaxWidth()
-                .background(Surface1, RoundedCornerShape(14.dp))
-                .border(1.dp, Line, RoundedCornerShape(14.dp))
-                .padding(14.dp)
+                .softShadow(shape)
+                .background(Surface1, shape)
+                .border(1.dp, Line, shape)
+                .padding(15.dp)
         ) { content() }
     }
 }
@@ -457,11 +567,11 @@ fun SelectRow(
     val shape = RoundedCornerShape(9.dp)
     Column(modifier.fillMaxWidth().padding(vertical = 5.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(label, color = TextMain, fontSize = 12.sp, modifier = Modifier.weight(1f))
+            Text(label, color = TextMain, fontSize = AppType.body, modifier = Modifier.weight(1f))
             Spacer(Modifier.width(10.dp))
             Row(
                 Modifier
-                    .widthIn(min = 92.dp, max = 210.dp)
+                    .widthIn(min = 96.dp, max = 220.dp)
                     .onFocusChanged { focused = it.isFocused }
                     .clip(shape)
                     .background(if (open) Brand.copy(alpha = 0.18f) else Surface1, shape)
@@ -478,14 +588,21 @@ fun SelectRow(
                 Text(
                     current,
                     color = if (enabled) if (open) Brand else TextMain else TextSub,
-                    fontSize = 12.sp,
+                    fontSize = AppType.sub,
                     fontWeight = if (open) FontWeight.Medium else FontWeight.Normal,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false)
                 )
-                Spacer(Modifier.width(6.dp))
-                Text(if (open) "▴" else "▾", color = if (open || focused) Brand else TextSub, fontSize = 11.sp)
+                Spacer(Modifier.width(4.dp))
+                Icon(
+                    Icons.Filled.ArrowDropDown,
+                    contentDescription = null,
+                    tint = if (open || focused) Brand else TextSub,
+                    modifier = Modifier
+                        .size(18.dp)
+                        .graphicsLayer { rotationZ = if (open) 180f else 0f }
+                )
             }
         }
         if (open) {
@@ -513,11 +630,14 @@ fun SelectRow(
                         Text(
                             text,
                             color = if (sel) Brand else TextMain,
-                            fontSize = 12.sp,
+                            fontSize = AppType.body,
                             fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
                             modifier = Modifier.weight(1f)
                         )
-                        if (sel) Text("✓", color = Brand, fontSize = 12.sp)
+                        if (sel) Icon(
+                            Icons.Filled.Check, contentDescription = null,
+                            tint = Brand, modifier = Modifier.size(16.dp)
+                        )
                     }
                 }
             }
