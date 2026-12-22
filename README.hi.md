@@ -16,14 +16,14 @@
 </p>
 
 <p align="center">
-  <a href="README.md">简体中文</a> | <a href="README.en.md">English</a> | <a href="README.zh-Hant.md">繁體中文</a> | <a href="README.fr.md">Français</a> | <a href="README.de.md">Deutsch</a> | <a href="README.es.md">Español</a> | <a href="README.pt.md">Português</a> | <a href="README.ja.md">日本語</a> | <a href="README.ko.md">한국어</a> | <a href="README.ru.md">Русский</a> | <b>हिन्दी</b>
+  <a href="README.zh-Hans.md">简体中文</a> | <a href="README.md">English</a> | <a href="README.zh-Hant.md">繁體中文</a> | <a href="README.fr.md">Français</a> | <a href="README.de.md">Deutsch</a> | <a href="README.es.md">Español</a> | <a href="README.pt.md">Português</a> | <a href="README.ja.md">日本語</a> | <a href="README.ko.md">한국어</a> | <a href="README.ru.md">Русский</a> | <b>हिन्दी</b>
 </p>
 
 ---
 
  TVbox OS
 
-[简体中文](README.md) | [English](README.en.md) | [繁體中文](README.zh-Hant.md) | [Français](README.fr.md) | [Deutsch](README.de.md) | [Español](README.es.md) | [Português](README.pt.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Русский](README.ru.md) | हिन्दी
+[简体中文](README.zh-Hans.md) | [English](README.md) | [繁體中文](README.zh-Hant.md) | [Français](README.fr.md) | [Deutsch](README.de.md) | [Español](README.es.md) | [Português](README.pt.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Русский](README.ru.md) | हिन्दी
 
 Kotlin + Jetpack Compose में लिखा गया Android मीडिया प्लेयर शेल — एक ही कोडबेस से **TV संस्करण** और **मोबाइल संस्करण** दोनों बनते हैं।
 
@@ -81,4 +81,4 @@ JDK 17 और Android SDK 34 आवश्यक हैं।
 
 ## लाइसेंस
 
-MIT License, देखें [LICENSE](LICENSE)। पूरा दस्तावेज़ (चीनी): [README.md](README.md) · (अंग्रेज़ी): [README.en.md](README.en.md)।
+MIT License, देखें [LICENSE](LICENSE)। पूरा दस्तावेज़ (चीनी): [README.zh-Hans.md](README.zh-Hans.md) · (अंग्रेज़ी): [README.md](README.md)।

@@ -16,7 +16,7 @@
 </p>
 
 <p align="center">
-  <a href="README.md">简体中文</a> | <b>English</b> | <a href="README.zh-Hant.md">繁體中文</a> | <a href="README.fr.md">Français</a> | <a href="README.de.md">Deutsch</a> | <a href="README.es.md">Español</a> | <a href="README.pt.md">Português</a> | <a href="README.ja.md">日本語</a> | <a href="README.ko.md">한국어</a> | <a href="README.ru.md">Русский</a> | <a href="README.hi.md">हिन्दी</a>
+  <a href="README.zh-Hans.md">简体中文</a> | <b>English</b> | <a href="README.zh-Hant.md">繁體中文</a> | <a href="README.fr.md">Français</a> | <a href="README.de.md">Deutsch</a> | <a href="README.es.md">Español</a> | <a href="README.pt.md">Português</a> | <a href="README.ja.md">日本語</a> | <a href="README.ko.md">한국어</a> | <a href="README.ru.md">Русский</a> | <a href="README.hi.md">हिन्दी</a>
 </p>
 
 ---
@@ -244,7 +244,68 @@ docs/index.html  Website (GitHub Pages)
 - Offline downloads: HLS segment parsing, AES-128 decryption, merging into a playable file; pause/resume/retry/delete.
 - PGS/VobSub bitmap subtitles, multi-language and RTL layout, same-screen multi-view.
 
-Earlier versions: see the Chinese [README.md](README.md) or the git history.
+Earlier versions: see the Chinese [README.zh-Hans.md](README.zh-Hans.md) or the git history.
+
+### v1.6.9 (live list de-duplication + group name cleanup)
+
+- When one channel carried dozens of fallback URLs (39 for Dragon TV, 31 for CCTV-1), the list used to render dozens of duplicate cards with the same name; now only the first entry per channel name is kept — 4,089 channels dropped to 2,274, and the TV guide no longer shows duplicate rows.
+- txt sources whose group line uses a full-width comma (`【卫视频道】，#genre#`) left a trailing "，" in the group name; it is now stripped.
+- Also fixed `load()` where `distinctBy { it.url }` only ran on the txt branch and not on the m3u branch.
+
+### v1.6.8 (clickable guide channels + English channel-name mapping)
+
+- Tapping a channel name (logo/name on the left) in the TV guide now switches straight to that channel instead of going back to the list to find it.
+- EPG now maps 25 common English channel names to Chinese ones (Hunan TV → 湖南卫视, Beijing Satellite TV → 北京卫视, Jiangsu Satellite TV → 江苏卫视, etc.), so sources with only English names can match a Chinese programme guide.
+- Also fixed the website's TV APK download link pointing at an old tag.
+
+### v1.6.7 (direct delete on the Me tab + EPG matching fixes)
+
+- On the "Me" tab, long-pressing a favorite poster removes it immediately (with a toast showing the title), without opening the detail page.
+- Each watch-history row now has a "✕" delete button while "Clear watch history" stays at the bottom; favorites and history are local and refresh instantly.
+- EPG channel matching improved: `tvg-id` values like `CCTV10.cn@SD` are shortened piece by piece to match XMLTV's `CCTV10`; suffixes such as "(720p)" and "HD" are stripped before normalized matching.
+
+### v1.6.6 (detail page back button)
+
+- The detail page poster now extends behind the status bar, and the back button is shifted down by the status-bar height so the system bar no longer covers it (previously only the system back gesture worked).
+
+### v1.6.5 (list poster fix)
+
+- JSON CMS sites now request `ac=detail` first for list pages: Apple CMS `ac=list` often omits `vod_pic`, leaving a whole list page with blank posters; `detail` returns both covers and pagination.
+- Unavailable sites still show a readable reason and retry button per v1.6.4.
+
+### v1.6.4 (list failures no longer disguised as empty categories)
+
+- When a CMS site is unreachable or times out, `CmsApi.list` now throws a readable exception ("Site did not respond — it may be offline" / "Request timed out — the site may be offline") instead of returning an empty list.
+- The site browser now distinguishes "this category is really empty" from "the site request failed", showing the reason and a "Retry" button instead of a generic "No content in this category".
+
+### v1.6.3 (real-device UI polish)
+
+- Added status-bar padding across Live TV / Me / Settings / Site browser / Search / Detail / TV guide so titles are no longer clipped by the status bar (reproduced and verified on an Android 17 device).
+- On Settings, focusing an input shrinks the page with the keyboard (`adjustResize` + IME padding); after dismissing the keyboard the title and content stay in place.
+
+### v1.6.2 (real-device UX fixes)
+
+- Fixed the whole page being pushed up when the soft keyboard opens and the title getting stuck under the status bar after going back (input pages use `adjustResize` and scroll containers get IME padding).
+- On player errors, subtitle/settings sheets now collapse automatically so the error message no longer covers the panel.
+- Playback failure messages drop raw `ERROR_CODE_*` codes and keep only actionable localized text; raw codes go to the log.
+- Buffering / starting now shows a centered "Buffering…" label instead of a tiny spinner in the top-right corner.
+- First-run guide: after entering a live source URL it now tells you to tap "Live only" to load it.
+
+### v1.6.1 (stability & cleanup)
+
+- Fixed LAN remote commands calling the player on an HTTP thread; everything dispatches to the main thread so cross-thread ExoPlayer access no longer throws.
+- Fixed the QR-code port reading `-1` before the LAN config server started; the scan URL is now always valid.
+- Fixed "switch line / channel" staying black when two lines share the same playback URL and no reload happened (added a load sequence counter).
+- Player data source now uses `DefaultDataSource`, dispatching by scheme across http / rtmp / udp / local files, so RTMP links and local files no longer always fail.
+- Parse failures now distinguish "web share page" from "direct link": share pages show "needs site parsing — switch line" instead of an ExoPlayer error code.
+- Overall timeouts added to parsing and CMS calls (list / detail / search 12 s, per-site search 10 s, parse API 5 s), so bad sites cannot freeze the UI.
+- Network layer rejects non-2xx responses and caps a single response at 16 MB, so huge responses cannot exhaust memory.
+- Live speed tests use bounded concurrency (32), cutting 200 channels from 30+ s to single digits; the player reuses the channel list just fetched by the Live tab instead of downloading 400 KB again.
+- Home now explains clearly when the config contains only JS crawler sites instead of showing an empty site section.
+- Storage layer has an initialized guard: reads/writes of favorites/history before init return safely; cache clearing prefers Coil's DiskCache instead of deleting a directory in use.
+- The crash guard terminates the process when no outer handler exists instead of leaving a half-dead state after swallowing an exception.
+- Android system backup disabled (`allowBackup=false`); data stays only in the app's private directory.
+- Removed unused components and fields (`Chip` / `Dot` / `Tag` / `quickSearch` / `spider` / `ext` / `UiMemory.clear` / `Repo.loading`).
 
 ## Playback stability
 

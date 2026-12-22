@@ -16,7 +16,7 @@
 </p>
 
 <p align="center">
-  <a href="README.md">简体中文</a> | <a href="README.en.md">English</a> | <a href="README.zh-Hant.md">繁體中文</a> | <a href="README.fr.md">Français</a> | <a href="README.de.md">Deutsch</a> | <a href="README.es.md">Español</a> | <b>Português</b> | <a href="README.ja.md">日本語</a> | <a href="README.ko.md">한국어</a> | <a href="README.ru.md">Русский</a> | <a href="README.hi.md">हिन्दी</a>
+  <a href="README.zh-Hans.md">简体中文</a> | <a href="README.md">English</a> | <a href="README.zh-Hant.md">繁體中文</a> | <a href="README.fr.md">Français</a> | <a href="README.de.md">Deutsch</a> | <a href="README.es.md">Español</a> | <b>Português</b> | <a href="README.ja.md">日本語</a> | <a href="README.ko.md">한국어</a> | <a href="README.ru.md">Русский</a> | <a href="README.hi.md">हिन्दी</a>
 </p>
 
 ---
@@ -77,4 +77,4 @@ Este projeto é uma **capa de reprodução genérica sem qualquer conteúdo**: n
 
 ## Licença
 
-MIT License, veja [LICENSE](LICENSE). Documentação completa em chinês: [README.md](README.md) · em inglês: [README.en.md](README.en.md).
+MIT License, veja [LICENSE](LICENSE). Documentação completa em chinês: [README.zh-Hans.md](README.zh-Hans.md) · em inglês: [README.md](README.md).

@@ -1,9 +1,9 @@
-fix(kernel): 16KB/RTMP 原生库兼容路由与 mpv 损坏降级
+fix(kernel): 16KB/RTMP native-library compatibility routing and mpv fallback
 
-- ELF 校验：libmpv/ffmpeg 均 16KB 对齐，唯一 4KB 为 media3-rtmp 传递的 librtmp-jni（上游停更）
-- 新增 KernelPolicy：RTSP 直接走 mpv；16KB 页或 librtmp 加载失败时 RTMP 走 mpv，普通设备保持 Exo
-- 播放错误链识别 UnsatisfiedLinkError，记录 rtmpNativeBroken 并自动切内核，避免直播反复换台
-- mpv dlopen 失败记录 mpvNativeBroken 并隐藏入口；移除过时的 16KB 误导提示
-- mpv 自动回落 Exo 带 mpvAutoFallback 一次性标记，杜绝 Exo↔mpv 循环；手动切回不打标
-- 设置页内核文案由“软解”改为“兼容内核”，补充原生库损坏说明
-- 新增 KernelPolicyTest 5 项，共 100 单测通过；四变体构建成功；真机冒烟无循环跳转
+- ELF check: libmpv/ffmpeg are 16KB aligned; the only 4KB library is librtmp-jni pulled in by media3-rtmp (upstream unmaintained)
+- New KernelPolicy: RTSP goes straight to mpv; on 16KB page devices or when librtmp fails to load, RTMP switches to mpv while normal devices keep Exo
+- Playback error chain recognizes UnsatisfiedLinkError, records rtmpNativeBroken and switches engine automatically to avoid live channel switching loops
+- mpv dlopen failure records mpvNativeBroken and hides the entry; outdated misleading 16KB notice removed
+- Automatic mpv fallback to Exo carries a one-shot mpvAutoFallback flag to prevent Exo↔mpv loops; manual switches do not set it
+- Settings engine label changed from "software decoding" to "compatible engine" with a note about broken native libraries
+- Added 5 KernelPolicyTest cases; 100 unit tests pass; all four variants build; real-device smoke test shows no loop

@@ -1,12 +1,12 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>TVbox OS — 一个壳，装下你所有的源</title>
-<meta name="description" content="用 Kotlin + Jetpack Compose 写的 Android 影视播放壳，一套代码同时出电视端与手机端。导入 TVBox JSON 接口或 m3u 直播源即可使用，不内置任何内容。">
-<meta property="og:title" content="TVbox OS — 一个壳，装下你所有的源">
-<meta property="og:description" content="Kotlin + Compose 的 Android 影视播放壳，电视端与手机端同源。">
+<title>TVbox OS — One shell for all your sources</title>
+<meta name="description" content="An Android media player shell written in Kotlin + Jetpack Compose that ships both TV and phone apps from one codebase. Import a TVBox JSON endpoint or an m3u live source and go — no content is bundled.">
+<meta property="og:title" content="TVbox OS — One shell for all your sources">
+<meta property="og:description" content="A Kotlin + Compose Android media player shell for TV and mobile from one codebase.">
 <meta name="theme-color" content="#07090d">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%233474F8'/%3E%3Cstop offset='1' stop-color='%237056FF'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='14' fill='url(%23g)'/%3E%3Crect x='13' y='17' width='38' height='24' rx='5' fill='none' stroke='%23fff' stroke-width='3.4'/%3E%3Cpath d='M32 41v5' stroke='%23fff' stroke-width='3'/%3E%3Cpath d='M24 51h16' stroke='%23fff' stroke-width='3.4' stroke-linecap='round'/%3E%3Cpath d='M28.5 23.5l9 5.5-9 5.5z' fill='%2322C3A6'/%3E%3C/svg%3E">
 <style>
@@ -27,7 +27,7 @@
   .container{max-width:1068px;margin:0 auto;padding:0 24px;}
   .wide{max-width:1240px;margin:0 auto;padding:0 24px;}
 
-  /* ===== 导航 ===== */
+  /* ===== Navigation ===== */
   .nav{position:sticky;top:0;z-index:60;height:52px;display:flex;align-items:center;
        background:rgba(7,9,13,.72);backdrop-filter:saturate(180%) blur(18px);
        -webkit-backdrop-filter:saturate(180%) blur(18px);border-bottom:1px solid rgba(255,255,255,.07);}
@@ -69,7 +69,7 @@
   .hero-meta span{display:inline-flex;align-items:center;gap:6px;}
   .hero-meta i{width:4px;height:4px;border-radius:50%;background:var(--dim);display:inline-block;}
 
-  /* ===== 设备预览（纯 CSS 示意，非截图） ===== */
+  /* ===== Device preview (pure CSS illustration, not a screenshot) ===== */
   .showcase{position:relative;margin:56px auto 0;max-width:1000px;padding:0 24px;}
   .tv{position:relative;width:100%;aspect-ratio:16/9;border-radius:16px;padding:9px;
       background:linear-gradient(180deg,#1b1f27,#0c0e13);border:1px solid rgba(255,255,255,.12);
@@ -133,7 +133,7 @@
   .ph-bar i.on{color:#8fb0ff;}
   .caption{margin-top:52px;text-align:center;font-size:11px;color:var(--dim);}
 
-  /* ===== 数据条 ===== */
+  /* ===== Stats bar ===== */
   .stats{border-top:1px solid var(--line);border-bottom:1px solid var(--line);margin-top:74px;
       background:linear-gradient(180deg,rgba(255,255,255,.02),transparent);}
   .stats .wide{display:grid;grid-template-columns:repeat(4,1fr);gap:0;padding-top:34px;padding-bottom:34px;}
@@ -143,7 +143,7 @@
       background:linear-gradient(180deg,#fff,#aebbdb);-webkit-background-clip:text;background-clip:text;color:transparent;}
   .stat span{display:block;margin-top:6px;font-size:11.5px;color:var(--muted);}
 
-  /* ===== 通用区块 ===== */
+  /* ===== Shared sections ===== */
   section{position:relative;}
   .sec-head{max-width:720px;margin:0 auto;text-align:center;}
   .kicker{font-size:11.5px;letter-spacing:.16em;text-transform:uppercase;color:var(--brand);font-weight:600;}
@@ -151,7 +151,7 @@
      letter-spacing:-.04em;margin-top:14px;}
   .sec-sub{margin-top:14px;font-size:14.5px;color:var(--muted);line-height:1.75;}
 
-  /* 特性 */
+  /* Features */
   .features{padding:var(--section) 0;}
   .feature-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:52px;}
   .fcard{position:relative;padding:26px 24px 28px;border-radius:var(--radius);background:var(--card);
@@ -163,7 +163,7 @@
   .fcard p{margin-top:8px;font-size:12.5px;color:var(--muted);line-height:1.7;}
   .fcard .tagline{margin-top:14px;font-size:10.5px;color:var(--dim);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;}
 
-  /* 三屏 */
+  /* Three screens */
   .screens{padding:0 0 var(--section);}
   .screen-row{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;margin-top:48px;}
   .shot{padding:16px;border-radius:var(--radius);background:var(--tile-2);border:1px solid var(--line);}
@@ -198,7 +198,7 @@
   .shot .label span{font-size:10px;color:var(--dim);}
   .note{text-align:center;margin-top:26px;font-size:10.5px;color:var(--dim);}
 
-  /* 三步 */
+  /* Three steps */
   .steps{padding:var(--section) 0;background:linear-gradient(180deg,transparent,#0a0d13 30%,transparent);}
   .step-list{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-top:50px;counter-reset:s;}
   .step{position:relative;padding:26px 24px;border-radius:var(--radius);border:1px solid var(--line);background:rgba(255,255,255,.015);}
@@ -209,7 +209,7 @@
   .code{margin-top:14px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10.5px;color:#9fb3d4;
       background:#0a0d13;border:1px solid var(--line);border-radius:8px;padding:8px 10px;overflow:auto;white-space:nowrap;}
 
-  /* 下载 */
+  /* Download */
   .download{padding:var(--section) 0;}
   .dl-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:46px;}
   .dl-card{padding:28px;border-radius:var(--radius);background:var(--card);border:1px solid var(--line);position:relative;overflow:hidden;}
@@ -223,7 +223,7 @@
   .dl-card .sha{margin-top:14px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:9.5px;color:var(--dim);word-break:break-all;}
   .dl-foot{margin-top:20px;display:flex;flex-wrap:wrap;gap:16px;justify-content:center;font-size:11px;color:var(--dim);}
 
-  /* 边界 */
+  /* Scope */
   .scope{padding:0 0 var(--section);}
   .scope-box{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:44px;}
   .scope-col{padding:26px;border-radius:var(--radius);border:1px solid var(--line);background:var(--tile);}
@@ -246,7 +246,7 @@
   details[open] summary i{transform:rotate(45deg);color:var(--brand);}
   details p{padding:0 2px 22px;font-size:12.5px;color:var(--muted);line-height:1.8;max-width:820px;}
 
-  /* 尾屏 */
+  /* Closing CTA */
   .cta{padding:96px 0 110px;text-align:center;position:relative;overflow:hidden;border-top:1px solid var(--line);}
   .cta::before{content:"";position:absolute;left:50%;bottom:-380px;transform:translateX(-50%);width:900px;height:700px;
       background:radial-gradient(circle,rgba(62,123,250,.18),transparent 65%);pointer-events:none;}
@@ -259,7 +259,7 @@
   .foot a:hover{color:var(--ink);}
   .disclaim{max-width:760px;margin-top:14px;font-size:10.5px;color:#5c6678;line-height:1.8;}
 
-  /* ===== 响应式 ===== */
+  /* ===== Responsive ===== */
   @media (max-width:900px){
     .feature-grid{grid-template-columns:repeat(2,1fr);}
     .screen-row{grid-template-columns:1fr;max-width:320px;margin:40px auto 0;}
@@ -287,20 +287,20 @@
 </head>
 <body>
 
-<!-- ===== 导航 ===== -->
+<!-- ===== Navigation ===== -->
 <nav class="nav">
   <div class="wide">
     <a class="brand" href="#top"><span class="mark"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.6" y="4" width="18.8" height="12" rx="2.6" fill="none" stroke="#fff" stroke-width="1.7"/><path d="M12 16.2v2.4M9 20.6h6" stroke="#fff" stroke-width="1.7" stroke-linecap="round"/><path d="M10 7.6l4.4 2.6-4.4 2.6z" fill="#22c3a6"/></svg></span><span>TVbox OS</span></a>
     <div class="nav-links">
-      <a href="#features">特性</a>
-      <a href="#screens">界面</a>
-      <a href="#start">开始</a>
-      <a href="#download">下载</a>
-      <a href="#faq">问答</a>
+      <a href="#features">Features</a>
+      <a href="#screens">Interface</a>
+      <a href="#start">Get started</a>
+      <a href="#download">Download</a>
+      <a href="#faq">FAQ</a>
     </div>
     <div class="nav-actions">
       <a class="gh" href="https://github.com/looomix/TVboxOS" target="_blank" rel="noopener">GitHub ↗</a>
-      <a class="nav-cta" href="#download">下载</a>
+      <a class="nav-cta" href="#download">Download</a>
     </div>
   </div>
 </nav>
@@ -308,53 +308,53 @@
 <!-- ===== Hero ===== -->
 <header class="hero" id="top">
   <div class="container hero-inner">
-    <span class="eyebrow"><span class="dot"></span>v1.7.4 · Android 5.0+ · 约 46 MB</span>
-    <h1>一个壳，<span class="grad">装下你所有的源。</span></h1>
-    <p class="lead">用 Kotlin 与 Jetpack Compose 重写的 TVBox 播放壳。导入 JSON 接口或一条 m3u，就有内容；一套代码同时出电视端和手机端，不内置任何影视资源。</p>
+    <span class="eyebrow"><span class="dot"></span>v1.7.4 · Android 5.0+ · 6 APKs</span>
+    <h1>One shell, <span class="grad">every source you bring.</span></h1>
+    <p class="lead">A TVBox playback shell rewritten in Kotlin and Jetpack Compose. Import a JSON endpoint or a single m3u URL and you are set; one codebase ships both the TV and phone apps, with no media bundled.</p>
     <div class="cta-row">
-      <a class="btn btn-primary" href="#download">下载手机版</a>
-      <a class="btn btn-ghost" href="#download">下载电视版</a>
-      <a class="btn btn-ghost" href="https://github.com/looomix/TVboxOS" target="_blank" rel="noopener">查看源码</a>
+      <a class="btn btn-primary" href="#download">Download Mobile</a>
+      <a class="btn btn-ghost" href="#download">Download TV</a>
+      <a class="btn btn-ghost" href="https://github.com/looomix/TVboxOS" target="_blank" rel="noopener">View source</a>
     </div>
     <div class="hero-meta">
-      <span><span>100 项自动化测试</span></span><i></i>
-      <span>Lint 0 error</span><i></i>
-      <span>电视 / 手机 同源</span><i></i>
-      <span>MIT 开源</span>
+      <span><span>100 automated tests</span></span><i></i>
+      <span>Lint 0 errors</span><i></i>
+      <span>TV &amp; mobile share one core</span><i></i>
+      <span>MIT open source</span>
     </div>
   </div>
 
-  <!-- 设备示意（纯 CSS 绘制，不是截图） -->
+  <!-- Device illustration (pure CSS, not a screenshot) -->
   <div class="showcase">
     <div class="tv">
       <div class="screen">
         <div class="rail">
           <div class="rail-brand"><b>T</b><span>TVbox OS</span></div>
-          <div class="rail-item on"><b></b><span>首页</span></div>
-          <div class="rail-item"><span>直播</span></div>
-          <div class="rail-item"><span>我的</span></div>
-          <div class="rail-item"><span>搜索</span></div>
-          <div class="rail-item"><span>设置</span></div>
+          <div class="rail-item on"><b></b><span>Home</span></div>
+          <div class="rail-item"><span>Live</span></div>
+          <div class="rail-item"><span>Me</span></div>
+          <div class="rail-item"><span>Search</span></div>
+          <div class="rail-item"><span>Settings</span></div>
         </div>
         <div class="tv-body">
           <div class="tv-hero">
             <h3>TVbox OS</h3>
-            <p>自备源 · 一套代码 · 手机与电视</p>
+            <p>Bring your own sources · One codebase · Phone &amp; TV</p>
             <div class="pills">
-              <span class="pill"><b>128</b><span>站点</span></span>
-              <span class="pill"><b>36</b><span>直播</span></span>
-              <span class="pill"><b>4</b><span>解析</span></span>
+              <span class="pill"><b>128</b><span>Sites</span></span>
+              <span class="pill"><b>36</b><span>Live</span></span>
+              <span class="pill"><b>4</b><span>Parses</span></span>
             </div>
           </div>
           <div class="tv-row">
-            <div class="poster p1"><span>继续看 · 第 8 集</span></div>
-            <div class="poster p2"><span>收藏</span></div>
-            <div class="poster p3"><span>最近更新</span></div>
-            <div class="poster p4"><span>高分剧集</span></div>
+            <div class="poster p1"><span>Continue · Ep 8</span></div>
+            <div class="poster p2"><span>Favorites</span></div>
+            <div class="poster p3"><span>Recently added</span></div>
+            <div class="poster p4"><span>Top rated</span></div>
           </div>
           <div class="tv-sites">
-            <span class="site"><b>甲</b><i>甲站</i><u>JSON</u></span>
-            <span class="site"><b>乙</b><i>乙站</i><u>XML</u></span>
+            <span class="site"><b>A</b><i>Site A</i><u>JSON</u></span>
+            <span class="site"><b>B</b><i>Site B</i><u>XML</u></span>
 
           </div>
         </div>
@@ -366,238 +366,238 @@
         <div class="notch"></div>
         <div class="ph-hero">
           <h4>TVbox OS</h4>
-          <p>自备源 · 手机与电视</p>
-          <div class="ph-pills"><i>128 站点</i><i>36 直播</i></div>
+          <p>Bring your own sources · Phone &amp; TV</p>
+          <div class="ph-pills"><i>128 sites</i><i>36 live</i></div>
         </div>
-        <div class="ph-card"><b>TV</b><span>电视直播<br>36 个源</span></div>
+        <div class="ph-card"><b>TV</b><span>Live TV<br>36 sources</span></div>
         <div class="ph-grid">
-          <div class="poster p1"><span>继续看</span></div>
-          <div class="poster p2"><span>收藏</span></div>
+          <div class="poster p1"><span>Continue</span></div>
+          <div class="poster p2"><span>Favorites</span></div>
         </div>
-        <div class="ph-bar"><i class="on">⌂<br>首页</i><i>◉<br>直播</i><i>◔<br>我的</i></div>
+        <div class="ph-bar"><i class="on">⌂<br>Home</i><i>◉<br>Live</i><i>◔<br>Me</i></div>
       </div>
     </div>
-    <p class="caption">示意图：电视端侧栏 + 手机端底栏，同一套数据层</p>
+    <p class="caption">Illustration: a TV side rail and a phone bottom bar sharing one data layer</p>
   </div>
 </header>
 
-<!-- ===== 数据 ===== -->
+<!-- ===== Stats ===== -->
 <section class="stats">
   <div class="wide">
-    <div class="stat"><b>6</b><span>TV 1 包 + 手机 5 架构包</span></div>
-    <div class="stat"><b>39</b><span>单元与集成测试，0 失败</span></div>
-    <div class="stat"><b>164</b><span>真实直播源解析样本</span></div>
-    <div class="stat"><b>0</b><span>内置的影视内容</span></div>
+    <div class="stat"><b>6</b><span>1 TV APK + 5 Mobile ABI APKs</span></div>
+    <div class="stat"><b>100</b><span>Automated tests, 0 failures</span></div>
+    <div class="stat"><b>164</b><span>Real live-source parsing samples</span></div>
+    <div class="stat"><b>0</b><span>Media content bundled</span></div>
   </div>
 </section>
 
-<!-- ===== 特性 ===== -->
+<!-- ===== Features ===== -->
 <section class="features" id="features">
   <div class="container">
     <div class="sec-head">
       <span class="kicker">Why this shell</span>
-      <h2>该稳的地方，都稳住了。</h2>
-      <p class="sec-sub">数据层重写、解析抽成纯函数、每个入口都能回退，出错也不白屏。</p>
+      <h2>Solid where it matters.</h2>
+      <p class="sec-sub">Rewritten data layer, parsing pulled out into pure functions and a fallback at every entry point — errors never leave a blank screen.</p>
     </div>
     <div class="feature-grid">
       <div class="fcard">
         <div class="ico">⇄</div>
-        <h3>接口容错</h3>
-        <p>单仓 / 多仓都能读，多仓并行拉取并去重，单仓 6 秒超时。失败自动回落上次缓存，请求失败的站点会在首页标黄。</p>
+        <h3>API fault tolerance</h3>
+        <p>Reads both single-repo and multi-repo configs, fetching repos in parallel and de-duplicating with a 6 s timeout per repo. Failures fall back to the last cache, and failing sites are highlighted in yellow on Home.</p>
         <div class="tagline">fallback: cache → remote</div>
       </div>
       <div class="fcard">
         <div class="ico">⌕</div>
-        <h3>聚合搜索</h3>
-        <p>最多 24 个站点并发搜索，同一部片按归一化标题合并去重，卡片直接标「N 个源」，不用在几个站之间来回翻。</p>
+        <h3>Aggregated search</h3>
+        <p>Searches up to 24 sites concurrently and merges the same title by normalized name into one card labelled “N sources”, so you do not bounce between sites.</p>
         <div class="tagline">merge · dedupe · rank</div>
       </div>
       <div class="fcard">
         <div class="ico">▣</div>
-        <h3>双端同源</h3>
-        <p>电视用 Leanback 侧栏 + 遥控焦点，手机用底栏 + 手势。UI 分两套，数据层、播放器、设置只有一份。</p>
+        <h3>One core, two UIs</h3>
+        <p>TV gets a Leanback side rail with D-pad focus; phones get a bottom bar and gestures. Two UIs, but a single data layer, player and set of settings.</p>
         <div class="tagline">tv / mobile flavors</div>
       </div>
       <div class="fcard">
         <div class="ico">◉</div>
-        <h3>直播链路</h3>
-        <p>m3u / m3u8 / txt（#genre#）解析，分组、收藏、并发测速、仅看可用、按延迟排序；数字键 1.2 秒拼号直接跳台，直播缓冲可切稳定 / 低延迟。</p>
+        <h3>Live pipeline</h3>
+        <p>Parses m3u / m3u8 / txt (#genre#) with groups, favorites, concurrent speed tests, an available-only filter and latency sorting; press digits within 1.2 s to jump to a channel, and switch the live buffer between Stable and Low latency.</p>
         <div class="tagline">m3u · txt · xmltv</div>
       </div>
       <div class="fcard">
         <div class="ico">☰</div>
-        <h3>站点治理</h3>
-        <p>站点可置顶、可隐藏；失败次数在首页标黄，设置页能看失败清单并一键清除。隐藏只影响首页，不改你的接口配置。</p>
+        <h3>Site management</h3>
+        <p>Pin or hide sites; failure counts are highlighted in yellow on Home, and Settings shows the failure list with one-tap clear. Hiding only affects Home and never edits your API config.</p>
         <div class="tagline">pin · hide · fail list</div>
       </div>
       <div class="fcard">
         <div class="ico">▶</div>
-        <h3>播放器</h3>
-        <p>Media3 ExoPlayer：HLS / DASH / RTMP。按站点记倍速，长按左右 2x、松手回原速；音轨可切换，片头片尾可标记并自动跳过，播完 5 秒倒计时接下一集。</p>
+        <h3>Player</h3>
+        <p>Media3 ExoPlayer with HLS / DASH / RTMP. Speed is remembered per site, hold left/right for 2x and release to restore; switchable audio tracks, intro/outro markers with auto-skip, and a 5-second countdown to the next episode.</p>
         <div class="tagline">exoplayer 1.3.1</div>
       </div>
       <div class="fcard">
         <div class="ico">⌁</div>
-        <h3>手机配电视</h3>
-        <p>电视上开一个局域网页面，手机扫码就能把接口地址推进去，不用拿遥控器一个字母一个字母敲。</p>
+        <h3>Configure TV from phone</h3>
+        <p>Open a LAN page on the TV and scan the QR code with your phone to push an API URL — no typing letter by letter with the remote.</p>
         <div class="tagline">:8899 lan push</div>
       </div>
       <div class="fcard">
         <div class="ico">⤓</div>
-        <h3>可迁移</h3>
-        <p>设置、收藏、观看记录打包成一段 JSON，换机或重装原样恢复；历史还能导出 CSV / Markdown，不上传任何账号数据。</p>
+        <h3>Portable</h3>
+        <p>Settings, favorites and watch history pack into one JSON snippet to restore on a new device or after a reinstall; history also exports to CSV / Markdown. No account data is uploaded.</p>
         <div class="tagline">export / import json</div>
       </div>
       <div class="fcard">
         <div class="ico">♥</div>
-        <h3>追剧分组</h3>
-        <p>收藏不是一锅粥：在追 / 看完 / 弃剧三档标记，收藏页按分组筛，空分组和没收藏分开提示。</p>
+        <h3>Watchlist groups</h3>
+        <p>Favorites are not one big pile: mark titles Watching / Finished / Dropped and filter by group on the favorites page, with separate empty states for an empty group and no favorites at all.</p>
         <div class="tagline">watching · done · dropped</div>
       </div>
       <div class="fcard">
-        <div class="ico">字</div>
-        <h3>外挂字幕</h3>
-        <p>srt / ass / vtt 三种格式，UTF-8 与 GBK 自动回退；优先找播放地址同名字幕，也可以手填地址，字号和 ±1 秒延迟随手调。</p>
+        <div class="ico">Aa</div>
+        <h3>External subtitles</h3>
+        <p>srt / ass / vtt with automatic UTF-8 → GBK fallback; probes for same-name subtitles next to the video or accepts a manual URL, with font size and ±1 s delay adjustable in the player.</p>
         <div class="tagline">srt · ass · vtt</div>
       </div>
       <div class="fcard">
         <div class="ico">◷</div>
-        <h3>时间轴节目单</h3>
-        <p>今明两天的频道 × 时间网格，一天切成 8 页避免横向拖拽打架；当前时间线跟着走，正在播的节目高亮。</p>
+        <h3>Timeline TV guide</h3>
+        <p>A channel × time grid for today and tomorrow, split into 8 pages a day so horizontal dragging does not fight the layout; the current-time line advances and the live programme is highlighted.</p>
         <div class="tagline">xmltv · 2 days</div>
       </div>
       <div class="fcard">
         <div class="ico">❐</div>
-        <h3>手机画中画</h3>
-        <p>播放中按返回直接收进系统小窗（Android 8+），控制层自动隐藏，回到应用接着原进度播，不打断。</p>
+        <h3>Phone picture-in-picture</h3>
+        <p>Press back while playing to tuck the video into the system PiP window (Android 8+); controls hide automatically and returning resumes at the same position without interruption.</p>
         <div class="tagline">pip · android 8+</div>
       </div>
     </div>
   </div>
 </section>
 
-<!-- ===== 界面 ===== -->
+<!-- ===== Interface ===== -->
 <section class="screens" id="screens">
   <div class="container">
     <div class="sec-head">
       <span class="kicker">Interface</span>
-      <h2>留白给内容，控件让开。</h2>
-      <p class="sec-sub">海报是主角，其余都是配角。焦点态用描边 + 轻微放大表达，不做花哨动效。</p>
+      <h2>Leave room for content; controls get out of the way.</h2>
+      <p class="sec-sub">Posters are the stars and everything else supports them. Focus is shown with a stroke and a slight scale-up — no flashy motion.</p>
     </div>
     <div class="screen-row">
       <div class="shot">
         <div class="frame">
           <div class="grab"></div>
-          <h4>首页</h4>
+          <h4>Home</h4>
           <div class="ph-hero" style="height:22%;">
             <strong style="font-size:9px;">TVbox OS</strong>
-            <div class="ph-pills"><i>128 站点</i><i>36 直播</i></div>
+            <div class="ph-pills"><i>128 sites</i><i>36 live</i></div>
           </div>
           <div class="row">
-            <div class="poster p1"><span>继续看</span></div>
-            <div class="poster p2"><span>收藏</span></div>
-            <div class="poster p3"><span>新更</span></div>
+            <div class="poster p1"><span>Continue</span></div>
+            <div class="poster p2"><span>Favorites</span></div>
+            <div class="poster p3"><span>New</span></div>
           </div>
           <div class="list">
-            <div class="li"><b>甲</b><div class="txt"><i>甲站</i><u>JSON 采集</u></div></div>
-            <div class="li"><b>乙</b><div class="txt"><i>乙站</i><u>XML 采集</u></div></div>
-            <div class="li"><b>丙</b><div class="txt"><i>丙站</i><u>JSON 采集</u></div></div>
-            <div class="li"><b>丁</b><div class="txt"><i>丁站</i><u>多仓合并</u></div></div>
+            <div class="li"><b>A</b><div class="txt"><i>Site A</i><u>JSON CMS</u></div></div>
+            <div class="li"><b>B</b><div class="txt"><i>Site B</i><u>XML CMS</u></div></div>
+            <div class="li"><b>C</b><div class="txt"><i>Site C</i><u>JSON CMS</u></div></div>
+            <div class="li"><b>D</b><div class="txt"><i>Site D</i><u>Multi-repo</u></div></div>
           </div>
         </div>
-        <div class="label"><b>首页</b><span>Hero + 继续观看 + 站点</span></div>
+        <div class="label"><b>Home</b><span>Hero + Continue watching + Sites</span></div>
       </div>
 
       <div class="shot">
         <div class="frame">
           <div class="grab"></div>
-          <h4>直播</h4>
-          <div class="chips"><i class="on">全部 36</i><i>央视</i><i>卫视</i><i>收藏</i></div>
-          <div class="ph-card"><b>◆</b><span>CCTV-1 综合<br><u style="font-size:5px;color:#8b96aa">新闻联播 · 132ms</u></span></div>
+          <h4>Live</h4>
+          <div class="chips"><i class="on">All 36</i><i>CCTV</i><i>Satellite</i><i>Favorites</i></div>
+          <div class="ph-card"><b>◆</b><span>CCTV-1<br><u style="font-size:5px;color:#8b96aa">News · 132ms</u></span></div>
           <div class="list">
-            <div class="li"><b>◉</b><div class="txt"><i>湖南卫视</i><u>综艺 · 320ms</u></div></div>
-            <div class="li"><b>◉</b><div class="txt"><i>北京卫视</i><u>剧场 · 未测速</u></div></div>
-            <div class="li"><b>◉</b><div class="txt"><i>东方卫视</i><u>新闻 · 210ms</u></div></div>
-            <div class="li"><b>◉</b><div class="txt"><i>江苏卫视</i><u>综艺 · 480ms</u></div></div>
-            <div class="li"><b>◉</b><div class="txt"><i>浙江卫视</i><u>剧场 · 201ms</u></div></div>
-            <div class="li"><b>◉</b><div class="txt"><i>广东卫视</i><u>生活 · 260ms</u></div></div>
+            <div class="li"><b>◉</b><div class="txt"><i>Hunan TV</i><u>Variety · 320ms</u></div></div>
+            <div class="li"><b>◉</b><div class="txt"><i>Beijing TV</i><u>Drama · untested</u></div></div>
+            <div class="li"><b>◉</b><div class="txt"><i>Dragon TV</i><u>News · 210ms</u></div></div>
+            <div class="li"><b>◉</b><div class="txt"><i>Jiangsu TV</i><u>Variety · 480ms</u></div></div>
+            <div class="li"><b>◉</b><div class="txt"><i>Zhejiang TV</i><u>Drama · 201ms</u></div></div>
+            <div class="li"><b>◉</b><div class="txt"><i>Guangdong TV</i><u>Life · 260ms</u></div></div>
           </div>
         </div>
-        <div class="label"><b>直播</b><span>分组 / 测速 / 仅看可用</span></div>
+        <div class="label"><b>Live</b><span>Groups / speed test / available only</span></div>
       </div>
 
       <div class="shot">
         <div class="frame">
           <div class="grab"></div>
-          <h4>详情</h4>
+          <h4>Detail</h4>
           <div class="poster p2 hero3"><em>▶</em></div>
-          <div style="font-size:7px;color:#8b96aa;">2024 · 大陆 · 剧集</div>
+          <div style="font-size:7px;color:#8b96aa;">2024 · Mainland China · Series</div>
           <div class="row" style="margin-top:2px;">
-            <div style="flex:1;height:12px;border-radius:4px;background:rgba(62,123,250,.85);display:grid;place-items:center;font-size:6px;color:#fff;">▶ 继续第 8 集</div>
-            <div style="width:38px;height:12px;border-radius:4px;background:rgba(255,255,255,.07);display:grid;place-items:center;font-size:6px;color:#c3ccdb;">☆ 收藏</div>
+            <div style="flex:1;height:12px;border-radius:4px;background:rgba(62,123,250,.85);display:grid;place-items:center;font-size:6px;color:#fff;">▶ Continue Ep 8</div>
+            <div style="width:38px;height:12px;border-radius:4px;background:rgba(255,255,255,.07);display:grid;place-items:center;font-size:6px;color:#c3ccdb;">☆ Favorite</div>
           </div>
-          <div class="syn">线路一 · 高清<br>全集 32 · 已更新至 12 集</div>
-          <div class="syn mt-auto">简介：一场关于选择与代价的故事，从一场雨夜开始。</div>
+          <div class="syn">Line 1 · HD<br>32 episodes · updated to 12</div>
+          <div class="syn mt-auto">Synopsis: a story about choices and their cost, beginning on a rainy night.</div>
           <div class="ep">
             <i>01</i><i>02</i><i>03</i><i>04</i><i class="on">05</i><i>06</i><i>07</i><i>08</i>
           </div>
         </div>
-        <div class="label"><b>详情</b><span>顶图 / 多线路 / 选集</span></div>
+        <div class="label"><b>Detail</b><span>Hero art / multiple lines / episodes</span></div>
       </div>
     </div>
-    <p class="note">以上为按真实布局绘制的示意图，不是应用截图。</p>
+    <p class="note">Illustrations drawn from the real layouts — not app screenshots.</p>
   </div>
 </section>
 
-<!-- ===== 三步 ===== -->
+<!-- ===== Three steps ===== -->
 <section class="steps" id="start">
   <div class="container">
     <div class="sec-head">
       <span class="kicker">Get started</span>
-      <h2>三步，从空壳到能看。</h2>
-      <p class="sec-sub">本应用不自带内容。你需要准备一份 TVBox 接口，或一条直播源。</p>
+      <h2>Three steps from empty shell to playback.</h2>
+      <p class="sec-sub">The app ships no content. Bring a TVBox API endpoint or a live source.</p>
     </div>
     <div class="step-list">
       <div class="step">
         <div class="num">01</div>
-        <h3>安装</h3>
-        <p>手机装 Mobile 包（主流手机选 arm64-v8a，老款 32 位选 armeabi-v7a，不确定选 universal）；电视 / 盒子装 TV 包（U 盘或 adb install）。所有包都是正式签名，可直接侧载；从 v1.5.0 及更早版本升级需先卸载旧版。</p>
+        <h3>Install</h3>
+        <p>On phones install a Mobile APK (arm64-v8a for most modern phones, armeabi-v7a for older 32-bit phones, universal if unsure); on TV / boxes install the TV APK (USB drive or adb install). All packages are release-signed and can be sideloaded; upgrading from v1.5.0 or earlier requires uninstalling the old version first.</p>
         <div class="code">adb install TVboxOS-TV-v1.7.4.apk</div>
       </div>
       <div class="step">
         <div class="num">02</div>
-        <h3>导入源</h3>
-        <p>引导页填 JSON 接口地址，或只填一条 m3u / txt 直播源。也可以把配置 JSON 复制到剪贴板直接粘进来。</p>
+        <h3>Import a source</h3>
+        <p>Enter a JSON endpoint on the setup screen, or just one m3u / txt live source. You can also copy a whole JSON config to the clipboard and paste it in directly.</p>
         <div class="code">http(s)://…/config.json</div>
       </div>
       <div class="step">
         <div class="num">03</div>
-        <h3>手机推给电视</h3>
-        <p>电视进「设置 → 手机配置电视」，出现二维码；手机连同一 WiFi 扫码填地址，电视立即生效。</p>
-        <div class="code">http://&lt;电视IP&gt;:8899</div>
+        <h3>Push from phone to TV</h3>
+        <p>On the TV open Settings → Configure TV from phone to get a QR code; scan it from a phone on the same Wi-Fi and enter the URL — the TV applies it immediately.</p>
+        <div class="code">http://&lt;TV-IP&gt;:8899</div>
       </div>
     </div>
   </div>
 </section>
 
-<!-- ===== 下载 ===== -->
+<!-- ===== Download ===== -->
 <section class="download" id="download">
   <div class="container">
     <div class="sec-head">
       <span class="kicker">Download</span>
       <h2>v1.7.4</h2>
       <p style="color:var(--dim);font-size:12px;line-height:1.9;max-width:720px;margin-bottom:14px;">
-        v1.7.4 重制应用图标与 Android TV 横幅，自适应图标按标准密度出图，圆形 / 圆角桌面都清晰不裁切；
-        v1.7.3 重点提升直播稳定性：mpv 默认硬解并记忆选择、起播与缓冲看门狗自动自愈、直播追帧与断网恢复，
-        RTSP / RTMP 及 16KB 页设备自动路由到兼容内核。当前共 100 项单元测试全部通过。
+        v1.7.4 refreshes the app icon and Android TV banner, generating adaptive icons at standard densities so they stay crisp and uncropped on circular and rounded launchers;
+        v1.7.3 focuses on live stability: mpv defaults to hardware decoding and remembers the choice, startup and buffer watchdogs self-heal, live catch-up and network recovery work,
+        and RTSP / RTMP plus 16 KB page devices route to the compatible engine automatically. All 100 unit tests pass.
       </p>
-      <p class="sec-sub">同一套代码与播放器，共 6 个安装包：电视 1 个 + 手机按 CPU 架构拆成 5 个（功能完全一致，仅内置架构不同）；手机 5 包同包名、同签名，每台手机只装其一，v1.6.0 起可直接覆盖升级。</p>
+      <p class="sec-sub">One codebase and player, six APKs: 1 TV + 5 phone builds split by CPU ABI (identical features, only the bundled architectures differ). All five phone builds share one package name and signature — install only one per phone; upgrades from v1.6.0 onward install over the top.</p>
     </div>
     <div class="dl-grid">
       <div class="dl-card">
-        <h3>手机端（按 CPU 架构 5 个版本）</h3>
-        <div class="meta"><span>arm64-v8a 约 14 MB</span><span>armeabi-v7a 约 14 MB</span><span>x86_64 / x86 约 15 MB</span><span>universal 约 46 MB</span><span>minSdk 21</span><span>竖屏 + 手势</span></div>
-        <p class="desc">底栏导航，双击左右快进，横向拖动看进度。<b>arm64-v8a</b> 适合绝大多数近几年的手机；<b>armeabi-v7a</b> 适合老款 32 位手机；<b>x86_64 / x86</b> 适合模拟器与 x86 平板；<b>universal</b> 为全架构合一，不确定机型时选它。5 个包同包名、同签名，每台手机只装其一。</p>
+        <h3>Mobile (5 builds by CPU ABI)</h3>
+        <div class="meta"><span>arm64-v8a ~14 MB</span><span>armeabi-v7a ~14 MB</span><span>x86_64 / x86 ~15 MB</span><span>universal ~46 MB</span><span>minSdk 21</span><span>portrait + gestures</span></div>
+        <p class="desc">Bottom-bar navigation, double-tap left/right to skip, drag horizontally to seek. <b>arm64-v8a</b> fits almost all recent phones; <b>armeabi-v7a</b> covers older 32-bit phones; <b>x86_64 / x86</b> are for emulators and x86 tablets; <b>universal</b> bundles every ABI if you are unsure. All five share one package name and signature — install one per phone.</p>
         <div class="actions" style="flex-wrap:wrap;">
           <a class="btn btn-primary" href="https://github.com/looomix/TVboxOS/releases/download/v1.7.4/TVboxOS-Mobile-arm64-v8a-v1.7.4.apk">arm64-v8a</a>
           <a class="btn btn-primary" href="https://github.com/looomix/TVboxOS/releases/download/v1.7.4/TVboxOS-Mobile-armeabi-v7a-v1.7.4.apk">armeabi-v7a</a>
@@ -606,57 +606,57 @@
           <a class="btn btn-primary" href="https://github.com/looomix/TVboxOS/releases/download/v1.7.4/TVboxOS-Mobile-universal-v1.7.4.apk">universal</a>
         </div>
         <div class="actions" style="margin-top:10px;">
-          <a class="btn btn-ghost" href="https://github.com/looomix/TVboxOS/releases" target="_blank" rel="noopener">全部版本</a>
+          <a class="btn btn-ghost" href="https://github.com/looomix/TVboxOS/releases" target="_blank" rel="noopener">All releases</a>
         </div>
         <div class="sha">SHA256 arm64 bc1a8966fe42bf44… · com.tvbox.os.mobile</div>
       </div>
       <div class="dl-card">
-        <h3>电视端</h3>
-        <div class="meta"><span>约 46 MB</span><span>leanback</span><span>横屏 + 遥控</span></div>
-        <p class="desc">侧栏导航，遥控方向键走焦点，OK 暂停，左右 ±10 秒，上下切台 / 切集。</p>
+        <h3>TV</h3>
+        <div class="meta"><span>~46 MB</span><span>leanback</span><span>landscape + remote</span></div>
+        <p class="desc">Side-rail navigation: the D-pad moves focus, OK pauses, left/right ±10 s, up/down switches channel / episode.</p>
         <div class="actions">
-          <a class="btn btn-primary" href="https://github.com/looomix/TVboxOS/releases/download/v1.7.4/TVboxOS-TV-v1.7.4.apk">下载 APK</a>
-          <a class="btn btn-ghost" href="https://github.com/looomix/TVboxOS/actions" target="_blank" rel="noopener">CI 构建</a>
+          <a class="btn btn-primary" href="https://github.com/looomix/TVboxOS/releases/download/v1.7.4/TVboxOS-TV-v1.7.4.apk">Download APK</a>
+          <a class="btn btn-ghost" href="https://github.com/looomix/TVboxOS/actions" target="_blank" rel="noopener">CI builds</a>
         </div>
         <div class="sha">SHA256 6caf56298d970556… · com.tvbox.os.tv</div>
       </div>
     </div>
     <div class="dl-foot">
-      <span>正式签名，仅供自用与测试</span>
+      <span>Release-signed, for personal use &amp; testing</span>
       <span>Android 5.0 – 14</span>
-      <span>不含任何内容源</span>
+      <span>No content sources bundled</span>
     </div>
   </div>
 </section>
 
-<!-- ===== 边界 ===== -->
+<!-- ===== Scope ===== -->
 <section class="scope">
   <div class="container">
     <div class="sec-head">
       <span class="kicker">Scope</span>
-      <h2>能做什么，不做什么。</h2>
-      <p class="sec-sub">写清楚边界，比堆功能更有用。</p>
+      <h2>What it does — and what it does not.</h2>
+      <p class="sec-sub">Clear boundaries are more useful than a long feature list.</p>
     </div>
     <div class="scope-box">
       <div class="scope-col yes">
-        <h3><i>✓</i><span>已支持</span></h3>
+        <h3><i>✓</i><span>Supported</span></h3>
         <ul>
-          <li><b>01</b><span>TVBox 单仓 / 多仓 JSON 接口，多仓并行合并</span></li>
-          <li><b>02</b><span>XML 与 JSON 两类 CMS：分类、列表、详情、多线路</span></li>
-          <li><b>03</b><span>m3u / m3u8 / txt 直播源，XMLTV 正在播</span></li>
-          <li><b>04</b><span>HLS / DASH / RTMP 与常见直链</span></li>
-          <li><b>05</b><span>收藏 / 历史 / 备份恢复 / 局域网推送</span></li>
+          <li><b>01</b><span>TVBox single-repo / multi-repo JSON, merged in parallel</span></li>
+          <li><b>02</b><span>XML and JSON CMS: categories, lists, detail pages, multiple lines</span></li>
+          <li><b>03</b><span>m3u / m3u8 / txt live sources, XMLTV now-playing</span></li>
+          <li><b>04</b><span>HLS / DASH / RTMP and common direct links</span></li>
+          <li><b>05</b><span>Favorites / history / backup &amp; restore / LAN push</span></li>
         </ul>
       </div>
       <div class="scope-col no">
-        <h3><i>×</i><span>暂不支持</span></h3>
+        <h3><i>×</i><span>Not supported</span></h3>
         <ul>
-          <li><b>01</b><span><code>type=3</code> 的 JS / JAR 爬虫站点（需要 JVM 执行环境）</span></li>
-          <li><b>02</b><span><code>parse type=0</code> 的 WebView 嗅探解析</span></li>
-          <li><b>03</b><span>账号级跨设备同步、WebHome 网页首页、公网遥控</span></li>
-          <li><b>04</b><span>任何内置内容：仓库与安装包都不含影视或直播源</span></li>
-          <li><b>05</b><span>多内核（libmpv）与 DLNA 投屏：包体、GPL 与真机联调成本，暂不集成</span></li>
-          <li><b>06</b><span>豆瓣 / TMDB 刮削、图形字幕（PGS / VobSub）、多用户档案</span></li>
+          <li><b>01</b><span><code>type=3</code> JS / JAR crawler sites (needs a JVM runtime)</span></li>
+          <li><b>02</b><span><code>parse type=0</code> WebView sniffing parser</span></li>
+          <li><b>03</b><span>Account-level cross-device sync, WebHome web home pages, public-network remote</span></li>
+          <li><b>04</b><span>Any bundled content: neither the repo nor the APKs include media or live sources</span></li>
+          <li><b>05</b><span>DLNA casting</span></li>
+          <li><b>06</b><span>Multi-user profiles</span></li>
         </ul>
       </div>
     </div>
@@ -668,41 +668,41 @@
   <div class="container">
     <div class="sec-head">
       <span class="kicker">FAQ</span>
-      <h2>常见问题</h2>
+      <h2>Frequently asked questions</h2>
     </div>
     <div class="faq-list">
       <details open>
-        <summary><span>支持哪些接口格式？</span><i>+</i></summary>
-        <p>标准 TVBox 配置 JSON：<code>sites</code> / <code>lives</code> / <code>parses</code>，单仓与多仓（<code>urls</code>）都行。点播站只看 XML 与 JSON 两类 CMS 采集接口，不执行爬虫。</p>
+        <summary><span>Which API formats are supported?</span><i>+</i></summary>
+        <p>Standard TVBox config JSON: <code>sites</code> / <code>lives</code> / <code>parses</code>, both single-repo and multi-repo (<code>urls</code>). On-demand sites use XML and JSON CMS APIs only; no crawler scripts are executed.</p>
       </details>
       <details>
-        <summary><span>电视上怎么装？</span><i>+</i></summary>
-        <p>U 盘拷 APK 用电视的文件管理器安装，或电脑上 <code>adb connect &lt;电视IP&gt;</code> 后 <code>adb install</code>。装完在桌面会出现在「影视 / 应用」分类里。</p>
+        <summary><span>How do I install it on a TV?</span><i>+</i></summary>
+        <p>Copy the APK to a USB drive and install it with the TV file manager, or run <code>adb connect &lt;TV-IP&gt;</code> from a computer and then <code>adb install</code>. After installing it appears under the media / apps category on the launcher.</p>
       </details>
       <details>
-        <summary><span>为什么只有 10 MB？</span><i>+</i></summary>
-        <p>没有引入 Room / KSP / tv-material / 各种图片加载框架。持久化用 SharedPreferences + JSON 文件，焦点态自己画。代价是少了些现成组件，好处是构建稳定、启动快、包小。</p>
+        <summary><span>Why are the APKs so small?</span><i>+</i></summary>
+        <p>No Room / KSP / tv-material / heavy image-loading framework. Persistence is SharedPreferences + JSON files and focus states are drawn by hand. Fewer off-the-shelf components, but stable builds, fast startup and small packages (from 14 MB per ABI).</p>
       </details>
       <details>
-        <summary><span>播放卡顿或黑屏怎么办？</span><i>+</i></summary>
-        <p>先换线路，再换画幅（裁剪 / 拉伸），直播换台。仍不行多半是源本身限速或地域限制。播放器错误会给出错误码，不会直接闪退。</p>
+        <summary><span>Playback stutters or shows a black screen — what now?</span><i>+</i></summary>
+        <p>Switch lines first, then aspect ratio (crop / stretch), or change channel on live TV. If it still fails, the source is usually throttled or region-locked. Player errors show an error code instead of crashing.</p>
       </details>
       <details>
-        <summary><span>会不会上传我的数据？</span><i>+</i></summary>
-        <p>不会。除了你自己导入的接口地址与直播源，应用不访问任何自有服务器；设置、收藏、历史都在本地。</p>
+        <summary><span>Does it upload my data?</span><i>+</i></summary>
+        <p>No. Apart from the API endpoints and live sources you import yourself, the app contacts no server of ours; settings, favorites and history stay on device.</p>
       </details>
     </div>
   </div>
 </section>
 
-<!-- ===== 尾屏 ===== -->
+<!-- ===== Closing CTA ===== -->
 <section class="cta">
   <div class="container">
-    <h2>把内容留给你，把播放交给壳。</h2>
-    <p class="sec-sub">一套代码，6 个安装包：电视 / 盒子用 TV 版，手机 / 平板按 CPU 架构选 Mobile 版。</p>
+    <h2>Keep the content; leave the playing to the shell.</h2>
+    <p class="sec-sub">One codebase, 6 APKs: TV / boxes use the TV build; phones / tablets pick the Mobile build for their CPU ABI.</p>
     <div class="cta-row">
-      <a class="btn btn-primary" href="#download">下载 v1.7.4</a>
-      <a class="btn btn-ghost" href="https://github.com/looomix/TVboxOS" target="_blank" rel="noopener">GitHub 仓库</a>
+      <a class="btn btn-primary" href="#download">Download v1.7.4</a>
+      <a class="btn btn-ghost" href="https://github.com/looomix/TVboxOS" target="_blank" rel="noopener">GitHub repository</a>
     </div>
   </div>
 </section>
@@ -712,13 +712,13 @@
     <div class="foot">
       <span>© 2026 TVbox OS · MIT License</span>
       <div class="links">
-        <a href="https://github.com/looomix/TVboxOS" target="_blank" rel="noopener">源码</a>
-        <a href="https://github.com/looomix/TVboxOS/releases" target="_blank" rel="noopener">发布</a>
-        <a href="https://github.com/looomix/TVboxOS/issues" target="_blank" rel="noopener">反馈</a>
-        <a href="https://github.com/looomix/TVboxOS/blob/main/DISCLAIMER.md" target="_blank" rel="noopener">免责声明</a>
+        <a href="https://github.com/looomix/TVboxOS" target="_blank" rel="noopener">Source</a>
+        <a href="https://github.com/looomix/TVboxOS/releases" target="_blank" rel="noopener">Releases</a>
+        <a href="https://github.com/looomix/TVboxOS/issues" target="_blank" rel="noopener">Feedback</a>
+        <a href="https://github.com/looomix/TVboxOS/blob/main/DISCLAIMER.md" target="_blank" rel="noopener">Disclaimer</a>
       </div>
     </div>
-    <p class="disclaim">本项目只提供播放能力，不提供、不推荐、不代发布任何影视内容或直播源。请仅接入你有权访问的源，并遵守所在地法律与服务条款；请仅从本页或 GitHub Releases 下载安装包，第三方渠道的同名安装包与本项目无关。完整条款见<a href="https://github.com/looomix/TVboxOS/blob/main/DISCLAIMER.md" target="_blank" rel="noopener">免责声明与使用条款</a>。</p>
+    <p class="disclaim">This project provides playback capability only and does not provide, recommend or redistribute any media content or live sources. Connect only to sources you are authorized to access and comply with the laws and terms of service where you are. Download installers only from this page or GitHub Releases; same-name packages from third-party channels are unrelated to this project. Full terms: <a href="https://github.com/looomix/TVboxOS/blob/main/DISCLAIMER.md" target="_blank" rel="noopener">Disclaimer &amp; Terms of Use</a>.</p>
   </div>
 </footer>
 

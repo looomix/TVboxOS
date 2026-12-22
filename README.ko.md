@@ -16,7 +16,7 @@
 </p>
 
 <p align="center">
-  <a href="README.md">简体中文</a> | <a href="README.en.md">English</a> | <a href="README.zh-Hant.md">繁體中文</a> | <a href="README.fr.md">Français</a> | <a href="README.de.md">Deutsch</a> | <a href="README.es.md">Español</a> | <a href="README.pt.md">Português</a> | <a href="README.ja.md">日本語</a> | <b>한국어</b> | <a href="README.ru.md">Русский</a> | <a href="README.hi.md">हिन्दी</a>
+  <a href="README.zh-Hans.md">简体中文</a> | <a href="README.md">English</a> | <a href="README.zh-Hant.md">繁體中文</a> | <a href="README.fr.md">Français</a> | <a href="README.de.md">Deutsch</a> | <a href="README.es.md">Español</a> | <a href="README.pt.md">Português</a> | <a href="README.ja.md">日本語</a> | <b>한국어</b> | <a href="README.ru.md">Русский</a> | <a href="README.hi.md">हिन्दी</a>
 </p>
 
 ---
@@ -77,4 +77,4 @@ JDK 17과 Android SDK 34가 필요합니다.
 
 ## 라이선스
 
-MIT License, [LICENSE](LICENSE) 참조. 전체 문서(중국어): [README.md](README.md) · (영어): [README.en.md](README.en.md).
+MIT License, [LICENSE](LICENSE) 참조. 전체 문서(중국어): [README.zh-Hans.md](README.zh-Hans.md) · (영어): [README.md](README.md).

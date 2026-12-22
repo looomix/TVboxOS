@@ -1,228 +1,228 @@
-# 免责声明与使用条款（TVbox OS）
+# Disclaimer and Terms of Use (TVbox OS)
 
-**版本：v2.0 ｜ 生效日期：2026 年 12 月 9 日 ｜ 适用版本：v1.6.0 及之后（含 v1.6.1）**
+**Version: v2.0 | Effective date: December 9, 2026 | Applies to: v1.6.0 and later (including v1.6.1)**
 
-> **请在使用前完整阅读。** 本声明含有**免除或者限制维护者责任**的条款，以及**要求使用者承担义务、限制使用者权利**的条款（以下以加粗标示）。下载、安装、运行、复制、修改或以其他方式使用本项目，即表示你已阅读、理解并同意本声明的全部内容；如不同意，请立即停止使用并删除全部副本。
+> **Please read this document in full before use.** It contains clauses that **exclude or limit the maintainer's liability** and clauses that **impose obligations on, and limit the rights of, users** (shown in bold below). By downloading, installing, running, copying, modifying or otherwise using this project, you confirm that you have read, understood and agreed to all of this document; if you do not agree, stop using the project immediately and delete all copies.
 >
-> 本声明以专业法律文本的体例起草，但**不构成针对任何具体情形、设备、内容源或司法辖区的法律意见**。如你所在法域的强制性法律（尤其是消费者保护、著作权、广播与信息网络传播、个人信息保护相关规定）与本声明不一致，以该等强制性法律为准。
+> This document is drafted in the style of a professional legal text, but it **does not constitute legal advice for any specific situation, device, content source or jurisdiction**. Where mandatory law in your jurisdiction (in particular consumer protection, copyright, broadcasting and online audiovisual services, and personal information protection rules) conflicts with this document, that mandatory law prevails.
 
 ---
 
-## 第一条 定义
+## Article 1 — Definitions
 
-1.1 **「本项目」**：指 TVbox OS 的源代码、构建产物、安装包（APK）、文档、示例、官网及其他由本仓库维护者发布的材料。
+1.1 **"This project"** means the source code, build outputs, installation packages (APKs), documentation, examples, official website and other materials of TVbox OS published by the maintainer of this repository.
 
-1.2 **「维护者」**：指本仓库的著作权人及实际维护者（个人开源开发者，非商业运营主体）。
+1.2 **"Maintainer"** means the copyright holder and actual maintainer of this repository (an individual open-source developer, not a commercial entity).
 
-1.3 **「使用者」**：指下载、安装、运行、复制、修改、再分发或以其他方式使用本项目的自然人、法人或非法人组织。
+1.3 **"User"** means any natural person, legal person or unincorporated organization that downloads, installs, runs, copies, modifies, redistributes or otherwise uses this project.
 
-1.4 **「第三方源」**：指由使用者自行填写、导入或粘贴的接口地址（TVBox 单仓/多仓 JSON）、直播源（m3u/m3u8/txt）、节目单（XMLTV）、字幕地址及其指向的全部内容，以及上述地址的运营者。
+1.4 **"Third-party sources"** means the API endpoints (TVBox single-repo / multi-repo JSON), live sources (m3u / m3u8 / txt), programme guides (XMLTV), subtitle URLs entered, imported or pasted by the user, all content they point to, and the operators of those addresses.
 
-1.5 **「官方渠道」**：仅指本仓库（https://github.com/looomix/TVboxOS）及其 Releases 页面、以及官网（https://looomix.github.io/TVboxOS/）。
+1.5 **"Official channels"** means only this repository (https://github.com/looomix/TVboxOS), its Releases page and the official website (https://looomix.github.io/TVboxOS/).
 
-## 第二条 本声明的性质与效力
+## Article 2 — Nature and Effect of This Document
 
-2.1 **与 MIT 许可的层级关系**：本项目代码的复制、修改、再分发等许可条件，以 `LICENSE` 中的 MIT 许可为准。**本声明不构成对 MIT 许可的限缩、附条件或剥夺**；使用者依 MIT 许可取得的权利不因本声明而减少。本声明的作用限于：(a) 提示使用风险；(b) 在适用法律允许的范围内分配责任；(c) 说明维护者对第三方源的态度与处置程序。
+2.1 **Relationship with the MIT License**: The license terms for copying, modifying and redistributing the code of this project are governed by the MIT License in `LICENSE`. **This document does not narrow, condition or take away the MIT License**; rights that users obtain under the MIT License are not reduced by this document. This document is limited to: (a) warning of risks; (b) allocating liability to the extent permitted by applicable law; and (c) stating the maintainer's position on and handling procedure for third-party sources.
 
-2.2 **格式条款的提示**：本声明系维护者预先拟定、供重复使用的格式条款。维护者已按《中华人民共和国民法典》第四百九十六条以显著方式提示使用者注意免除或者减轻其责任等与使用者有重大利害关系的条款。使用者如对条款有异议，应停止使用。
+2.2 **Notice of standard-form terms**: This document consists of standard terms prepared in advance by the maintainer for repeated use. The maintainer has highlighted terms that exclude or limit its liability or that otherwise have a material interest for users, as required by Article 496 of the Civil Code of the People's Republic of China. If you object to any term, stop using the project.
 
-2.3 **依法不得排除的责任**：依《民法典》第五百零六条，本声明**不免除**维护者因故意或者重大过失造成使用者财产损失的责任，亦不免除依照法律、行政法规不得免除的其他责任。本声明中任何排除或限制责任的条款，均在该等强制性规定的限度内不予适用。
+2.3 **Liability that cannot be excluded by law**: Under Article 506 of the Civil Code, this document **does not exclude** the maintainer's liability for loss of user property caused by intent or gross negligence, nor any other liability that cannot be excluded under laws or administrative regulations. Any clause excluding or limiting liability does not apply to the extent required by such mandatory provisions.
 
-2.4 **非法律意见**：本声明不构成法律意见，不能替代使用者就其具体情形咨询具备执业资格的律师。使用者应自行判断其行为的合法性。
+2.4 **Not legal advice**: This document is not legal advice and cannot replace consultation with a qualified lawyer about your specific situation. Users must assess the legality of their own conduct.
 
-2.5 **仅约束双方**：本声明仅调整维护者与使用者之间的关系，不为任何第三方创设权利或义务，亦不构成对任何第三方的承诺、担保或授权。
+2.5 **Only binds the parties**: This document governs only the relationship between the maintainer and the user; it creates no rights or obligations for third parties and is not a promise, warranty or authorization to any third party.
 
-2.6 **接受方式与可查阅性**：本声明全文发布于仓库根目录 `DISCLAIMER.md`，并在 `README.md`、官网与 Release 说明中提供入口，使用者可在使用前及使用过程中随时查阅；本声明的最新版本以仓库中的文本为准。
+2.6 **Acceptance and availability**: The full text is published at `DISCLAIMER.md` in the repository root and linked from `README.md`, the official website and Release notes, so users can review it before and during use; the latest version is the text in the repository.
 
-## 第三条 项目性质与技术边界
+## Article 3 — Nature of the Project and Technical Boundaries
 
-3.1 **通用播放外壳**：本项目是一款通用的媒体播放与界面外壳软件，仅提供配置解析、列表渲染、播放调度、字幕加载、画中画、本地记录等技术能力。
+3.1 **General-purpose playback shell**: This project is a general-purpose media playback and interface shell that provides only technical capabilities such as config parsing, list rendering, playback scheduling, subtitle loading, picture-in-picture and local records.
 
-3.2 **不含任何内容**：本项目不提供、不内置、不托管、不缓存、不转码、不索引、不推荐、不代发布任何影视作品、电视频道、直播流、接口地址、节目单或字幕；不运营任何内容服务；不设内容编辑、编审或推荐团队；不实施个性化推荐算法。
+3.2 **No content**: This project does not provide, bundle, host, cache, transcode, index, recommend or republish any films, TV channels, live streams, API endpoints, programme guides or subtitles; it operates no content service; it has no content editors, review board or recommendation team; it runs no personalized recommendation algorithm.
 
-3.3 **不执行第三方代码**：截至本版本，本项目不内置浏览器内核嗅探解析（`parse type=0`），不加载或运行第三方 JS/JAR 爬虫脚本（`type=3`），不集成 libmpv 等 GPL 播放内核。第三方源仅以**数据**（JSON、M3U、XMLTV、字幕文本）形式被解析，不被作为可执行代码在本项目内运行。上述为技术事实的陈述，用于说明本项目的技术边界；维护者保留在未来版本调整技术方案的权利，届时将同步修订本声明。
+3.3 **No third-party code execution**: As of this version, this project does not include browser-engine sniffing parsers (`parse type=0`) and does not load or execute third-party JS/JAR crawler scripts (`type=3`). Third-party sources are parsed only as **data** (JSON, M3U, XMLTV, subtitle text) and are never run as executable code inside this project. The optional mpv playback engine is a separate third-party component (`libmpv`) under its own license, documented in `NOTICE.md`; it plays media streams only and does not execute code from third-party sources. The above describes the current technical boundaries; the maintainer reserves the right to adjust the technical design in future versions and will update this document accordingly.
 
-3.4 **无账号、无支付、无分成**：不提供注册、登录或账号体系；不向使用者收取任何费用；不参与内容分成、广告分成、流量变现或代收代付；不从任何第三方源获取利益。
+3.4 **No accounts, no payment, no revenue sharing**: There is no registration, login or account system; no fees are charged to users; the project takes no share of content or advertising revenue, does not process payments and gains no benefit from any third-party source.
 
-3.5 **技术中立**：本项目对任何内容源、运营者、地区或品牌保持技术中立。对某种配置格式、协议或站点的兼容，**不构成**对该源的推荐、授权、合作、审核或背书。
+3.5 **Technical neutrality**: The project is neutral toward every content source, operator, region and brand. Compatibility with a config format, protocol or site **does not constitute** a recommendation, authorization, partnership, review or endorsement of that source.
 
-## 第四条 使用者的适格与合法使用义务
+## Article 4 — Eligibility and Lawful Use Obligations
 
-4.1 **适度使用**：使用者**应仅接入其依法有权访问的内容源**，包括：自有或经合法授权的媒体服务器（如自建 NAS、Emby/Jellyfin）、已取得合法授权的 IPTV/OTT 服务、以及以公开许可方式发布的内容。
+4.1 **Permitted use**: Users **must connect only to content sources they are lawfully entitled to access**, including self-owned or lawfully licensed media servers (e.g. a self-hosted NAS, Emby/Jellyfin), licensed IPTV/OTT services and content released under a public license.
 
-4.2 **禁止行为**：使用者不得利用本项目实施下列行为：
+4.2 **Prohibited conduct**: Users must not use this project to:
 
-- (a) 未经著作权人许可，通过信息网络向公众提供其作品、表演、录音录像制品；
-- (b) 未经许可转播广播电视信号，或未取得《信息网络传播视听节目许可证》等前置许可而从事互联网视听节目服务；
-- (c) 规避或破坏权利人采取的技术措施，删除或篡改权利管理信息；
-- (d) 将本项目或其播放的内容用于销售、租赁、代运营、付费分发、商业性放映或经营性使用；
-- (e) 批量抓取、镜像、转售、代发布任何第三方源；
-- (f) 传播违法和不良信息，包括淫秽色情、暴力恐怖、侵害未成年人权益的内容；
-- (g) 非法侵入、干扰他人网络或信息系统，或未经授权访问他人设备与数据；
-- (h) 将本项目用于电信网络诈骗、赌博、传销及其他违法活动。
+- (a) make works, performances, sound recordings or video recordings available to the public over an information network without the copyright owner's permission;
+- (b) rebroadcast radio and television signals without permission, or provide internet audiovisual programme services without required prior licenses;
+- (c) circumvent or disable technological measures adopted by rights holders, or remove or alter rights management information;
+- (d) sell, rent, operate on behalf of others, distribute for a fee, publicly screen commercially or otherwise commercially use this project or the content it plays;
+- (e) bulk-scrape, mirror, resell or republish any third-party source;
+- (f) distribute illegal or harmful information, including obscene or pornographic content, violence or terrorism, or content harming the rights and interests of minors;
+- (g) unlawfully intrude into or interfere with another person's network or information system, or access another person's device or data without authorization;
+- (h) use this project for telecom or network fraud, gambling, pyramid schemes or other illegal activities.
 
-4.3 **权利凭证留存**：使用者应自行留存其所接入内容源的授权凭证（合同、许可协议、公开许可声明等），以备权利人、监管机关或司法机关查询。维护者不承担代使用者举证或说明的义务。
+4.3 **Retaining authorization evidence**: Users must keep their own authorization evidence for the sources they connect to (contracts, license agreements, public license statements, etc.) in case rights holders, regulators or judicial authorities ask. The maintainer has no obligation to provide evidence or explanations on the user's behalf.
 
-4.4 使用者因违反本条而产生的一切行政、民事、刑事责任及损失，由使用者自行承担。
+4.4 All administrative, civil and criminal liability and losses arising from a user's breach of this Article are borne by the user.
 
-## 第五条 第三方源：无审查、无背书、无监控
+## Article 5 — Third-Party Sources: No Review, No Endorsement, No Monitoring
 
-5.1 第三方源的合法性、可用性、稳定性、安全性、内容质量及其是否取得必要授权，均由第三方源运营者与使用者自行负责；维护者不作任何陈述、保证或背书。
+5.1 The legality, availability, stability, security, content quality and authorization status of third-party sources are the responsibility of the source operators and the user; the maintainer makes no representation, warranty or endorsement.
 
-5.2 **无事先审查、无持续监控、无编辑干预**：维护者不具备亦不承担对第三方源内容进行事先审查、筛选、编辑、排序推荐或持续监控的义务，亦不因本项目具备解析或播放能力而对该等内容承担审核、管理或连带责任。
+5.2 **No prior review, continuous monitoring or editorial intervention**: The maintainer neither has nor assumes any obligation to review, screen, edit, rank, recommend or continuously monitor third-party source content, and bears no review, management or joint liability for such content merely because the project can parse or play it.
 
-5.3 **不构成特定网络服务**：本项目不上传、不存储、不索引第三方内容，仅依使用者的操作向其指定的地址发起直接请求，故不构成《信息网络传播权保护条例》意义上的信息存储空间服务、搜索链接服务，亦不属于该条例规定的自动接入或自动传输服务。
+5.3 **Not a specified network service**: This project does not upload, store or index third-party content; it only sends direct requests to addresses specified by the user based on the user's actions. It therefore is not an information storage space service or search-and-link service under the Regulations on the Protection of the Right to Network Dissemination of Information, nor an automatic access or transmission service under those Regulations.
 
-5.4 **名称与标识**：文档、示例、界面或测试用例中出现的第三方名称、域名、协议名或格式名（包括但不限于 TVBox、webtv、iptv-org），仅用于技术说明与兼容性描述，不构成推荐、授权、关联或品质担保。
+5.4 **Names and marks**: Third-party names, domains, protocol names or format names appearing in documentation, examples, UI or tests (including but not limited to TVBox, webtv, iptv-org) are used only for technical description and compatibility notes and do not constitute recommendation, authorization, affiliation or quality guarantee.
 
-5.5 **示例源**：文档或界面中可能包含公开测试源（如 iptv-org 的公开频道列表），仅为验证播放链路之用。其内容与合法性由该等公开项目自行负责；使用者应在试用后自行移除或替换，并自行确认其可访问性与合法性。
+5.5 **Example sources**: Documentation or UI may include public test sources (e.g. iptv-org's public channel list) only to verify the playback pipeline. Their content and legality are the responsibility of those public projects; users should remove or replace them after testing and verify their accessibility and legality themselves.
 
-5.6 **第三方源固有风险**：第三方源可能包含恶意代码、欺诈页面、盗链、隐私收集行为或随时中断。使用者应自行采取网络隔离、权限最小化、来源可信性核验等必要措施。
+5.6 **Inherent risks of third-party sources**: Third-party sources may contain malicious code, phishing pages, hotlinking, privacy collection or may stop at any time. Users should take their own precautions such as network isolation, least privilege and verifying source trustworthiness.
 
-## 第六条 网络安全、设备与安装风险
+## Article 6 — Network Security, Device and Installation Risks
 
-6.1 **明文传输风险**：为兼容部分自建服务，本项目允许 HTTP 明文请求（`usesCleartextTraffic`）。**明文传输可能被窃听、篡改或劫持**。使用者应优先使用 HTTPS；因使用明文源产生的任何后果由使用者自行承担。
+6.1 **Cleartext transmission risk**: To work with some self-hosted services, this project allows plain HTTP requests (`usesCleartextTraffic`). **Cleartext traffic may be eavesdropped on, tampered with or hijacked.** Users should prefer HTTPS; any consequences of using cleartext sources are borne by the user.
 
-6.2 **局域网服务（8899 端口）**：开启「手机配置电视」功能后，应用将在本机 8899 端口启动网页服务，并以随机 token 与 5 分钟会话时限降低同网段误操作风险。**该 token 仅为弱防护，不构成身份认证机制。** 使用者应：
+6.2 **LAN service (port 8899)**: When "Configure TV from phone" is enabled, the app starts a local web page on port 8899 and uses a random token plus a 5-minute session limit to reduce accidental misuse on the same subnet. **The token is only a weak safeguard and is not an authentication mechanism.** Users must:
 
-- (a) 仅在可信局域网内开启该功能；
-- (b) **不得将该端口映射至公网、经端口转发暴露于互联网，或在公共场所、不可信网络中开启**；
-- (c) 使用完毕后立即关闭该页面与功能。
+- (a) enable this feature only on a trusted LAN;
+- (b) **never map this port to the public internet, expose it through port forwarding, or enable it in public places or untrusted networks**;
+- (c) close the page and disable the feature immediately after use.
 
-因未遵守上述要求导致的未授权访问、配置被篡改、设备被控制或信息泄露，由使用者自行承担。
+Any unauthorized access, config tampering, device takeover or information disclosure resulting from failure to follow the above is borne by the user.
 
-6.3 **安装来源与仿冒风险**：使用者应**仅从官方渠道**下载安装包，并在安装前核对来源与签名信息。**非官方渠道（第三方应用市场、网盘、论坛、群聊、短视频平台等）传播的同名安装包可能被二次打包、植入广告或恶意代码，与本项目无关，维护者不对其承担任何责任。**「TVbox OS」名称与图标不构成对任何第三方分发行为的授权。
+6.3 **Installation sources and impersonation risk**: Users must download installers **only from official channels** and verify the source and signing information before installing. **Same-name packages distributed through unofficial channels (third-party app stores, cloud drives, forums, group chats, short-video platforms, etc.) may be repackaged with ads or malicious code; they are unrelated to this project and the maintainer bears no liability for them.** The "TVbox OS" name and icon do not authorize any third-party distribution.
 
-6.4 **设备与系统风险**：在已 root、使用非官方固件、来源不明的电视盒子，或已停止安全更新的系统上运行，可能放大安全风险（包括权限提升、凭证泄露、设备被远程控制）。使用者应自行评估并承担相应后果。
+6.4 **Device and system risks**: Running on a rooted device, unofficial firmware, a TV box of unknown origin, or a system without security updates may amplify security risks (including privilege escalation, credential leaks and remote control of the device). Users must assess and bear the consequences themselves.
 
-6.5 **系统级备份**：本项目自身不进行云备份，并已在应用清单关闭 Android 系统自动备份（`allowBackup=false`），应用数据只写入本机私有目录。但部分厂商系统或第三方备份工具可能强制读取应用数据，该等行为由操作系统、厂商工具与使用者账号设置决定，**超出维护者的控制范围**。
+6.5 **System-level backup**: This project does not perform cloud backup and disables Android automatic backup in the manifest (`allowBackup=false`); app data is written only to the app's private directory on the device. However, some vendor systems or third-party backup tools may force-read app data; such behavior is determined by the OS, vendor tools and user account settings and is **beyond the maintainer's control**.
 
-6.6 **本地日志**：崩溃日志仅写入本机应用私有目录，不上传。使用者向他人（含 Issue 区）分享该等日志时，应自行检查其中是否含设备标识、接口地址等敏感信息。
+6.6 **Local logs**: Crash logs are written only to the app's private directory on the device and are not uploaded. If a user shares such logs with others (including in the Issues section), the user should check them for sensitive information such as device identifiers or API addresses.
 
-## 第七条 知识产权、名称与商标
+## Article 7 — Intellectual Property, Names and Trademarks
 
-7.1 本项目源代码依 MIT License 授权，详见 `LICENSE`。任何再分发（含修改后分发）均应遵守 MIT 许可的条件，**保留原始版权声明与许可声明**。
+7.1 The source code of this project is licensed under the MIT License; see `LICENSE`. Any redistribution (including modified distribution) must comply with the MIT License, **retaining the original copyright and permission notices**.
 
-7.2 项目中涉及的第三方商标、服务标识、界面素材与开源组件，分别归其权利人所有；相应开源组件的署名与许可证文本义务由本项目按其许可履行。
+7.2 Third-party trademarks, service marks, interface assets and open-source components involved in the project belong to their respective owners; attribution and license-text obligations for open-source components are fulfilled by this project under their licenses.
 
-7.3 **上游关系澄清**：本项目与 TVBox、webtv 等上游项目及其维护者**无隶属、代理、合作或授权关系**，未获得其授权或背书；本项目为独立实现。名称中的「TVbox」系对配置格式与兼容对象的描述性使用，不主张任何商标权利；如相关权利人提出异议，维护者将更名或调整表述。
+7.3 **Clarification of upstream relationship**: This project has **no affiliation, agency, partnership or authorization relationship** with upstream projects such as TVBox or webtv or their maintainers, and has not received their authorization or endorsement; it is an independent implementation. The "TVbox" in the name is a descriptive reference to the config format and compatibility target and does not claim any trademark rights; if a relevant rights holder objects, the maintainer will rename or adjust the wording.
 
-7.4 本仓库不包含任何影视作品、直播流或其他受著作权保护的内容文件。
+7.4 This repository contains no films, live streams or other copyright-protected content files.
 
-## 第八条 侵权通知与处置程序
+## Article 8 — Infringement Notices and Handling Procedure
 
-8.1 **指向第三方源的通知**：权利人如认为**特定第三方源**侵犯其合法权益，应直接向该第三方源的运营者主张权利。本项目不控制、不存储该等源，无法代为删除或屏蔽其内容。
+8.1 **Notices about third-party sources**: If a rights holder believes a **specific third-party source** infringes its lawful rights, it should assert its rights directly against that source's operator. This project does not control or store such sources and cannot delete or block their content on their behalf.
 
-8.2 **针对本仓库的通知**：权利人如认为本仓库中的**代码、文档、图片、安装包**本身侵权，可提交书面通知。为便于核实，通知宜包含（参照《信息网络传播权保护条例》第十四条）：
+8.2 **Notices about this repository**: If a rights holder believes the **code, documentation, images or APKs** in this repository themselves infringe, it may submit a written notice. To help verification, the notice should include (with reference to Article 14 of the Regulations on the Protection of the Right to Network Dissemination of Information):
 
-- (a) 权利人的姓名或名称、有效联系方式（含电子邮箱）；
-- (b) 权属证明材料（著作权登记证书、授权链条、首次发表证明等）；
-- (c) 被指侵权材料的具体位置（文件路径、提交记录、页面 URL、Release 标签）；
-- (d) 构成侵权的初步证明材料及必要说明；
-- (e) 通知内容真实性的声明，以及愿承担因错误通知所生法律责任的承诺。
+- (a) the rights holder's name and valid contact details (including email);
+- (b) proof of ownership (copyright registration certificate, chain of authorization, proof of first publication, etc.);
+- (c) the specific location of the allegedly infringing material (file path, commit record, page URL, Release tag);
+- (d) preliminary proof of infringement and necessary explanation;
+- (e) a statement that the notice is truthful and a commitment to bear liability for an erroneous notice.
 
-8.3 **提交渠道**：通过仓库 Issues 提交（https://github.com/looomix/TVboxOS/issues），标题以「[IP Notice]」开头；亦可经仓库公开的其他维护者联系方式提交。为留存证据，建议同步提供可验证的书面文件。
+8.3 **Submission channel**: Submit via repository Issues (https://github.com/looomix/TVboxOS/issues) with a title starting with "[IP Notice]"; you may also use other maintainer contact details published in the repository. To preserve evidence, we recommend also providing verifiable written documents.
 
-8.4 **处理时限与措施**：维护者在收到符合要件的通知后，于合理期限内（通常不超过 7 个工作日）完成初步核实，并可采取删除、替换、断开链接、撤回相关 Release 等措施，并将处理结果告知通知方。对明显不符合要件的通知，维护者可要求补正后再行处理。
+8.4 **Handling time and measures**: After receiving a compliant notice, the maintainer will complete a preliminary verification within a reasonable time (usually no more than 7 business days) and may delete, replace, remove links or withdraw the relevant Release, and will inform the notifying party of the outcome. For notices that clearly do not meet the requirements, the maintainer may request correction first.
 
-8.5 **反通知**：被指侵权的贡献者或使用者可提交书面说明（参照《信息网络传播权保护条例》第十六条），载明不构成侵权的理由与证据；维护者核实后可恢复相关材料（参照该条例第十七条）。
+8.5 **Counter-notice**: An allegedly infringing contributor or user may submit a written statement (with reference to Article 16 of the Regulations on the Protection of the Right to Network Dissemination of Information) stating reasons and evidence that no infringement exists; after verification the maintainer may restore the material (with reference to Article 17 of those Regulations).
 
-8.6 **错误通知与滥用**：依《民法典》第一千一百九十五条，因错误通知造成他人损害的，通知方应承担侵权责任。对恶意投诉、虚假陈述或要挟式索赔，维护者保留追究责任及公开说明情况的权利。
+8.6 **Erroneous notices and abuse**: Under Article 1195 of the Civil Code, a notifying party is liable for damage caused to others by an erroneous notice. For malicious complaints, false statements or coercive claims, the maintainer reserves the right to pursue liability and publicly explain the situation.
 
-8.7 **性质说明**：本条系维护者自愿建立的处置机制，**不构成**其对第三方内容承担事先审查或持续监控义务的承认。
+8.7 **Nature of this Article**: This Article is a handling mechanism voluntarily established by the maintainer and **does not constitute** an acknowledgment of any obligation to conduct prior review or continuous monitoring of third-party content.
 
-## 第九条 隐私与个人信息
+## Article 9 — Privacy and Personal Information
 
-9.1 本项目不收集、不上传任何个人信息，不含统计 SDK 或广告 SDK，不申请通讯录、位置、短信、存储读写、电话状态等权限；仅申请运行所必需的权限（`INTERNET`、`ACCESS_NETWORK_STATE`、`ACCESS_WIFI_STATE`、`WAKE_LOCK`）。
+9.1 This project collects and uploads no personal information, contains no analytics or advertising SDKs, and does not request contacts, location, SMS, storage read/write or phone-state permissions; it requests only permissions necessary to operate (`INTERNET`, `ACCESS_NETWORK_STATE`, `ACCESS_WIFI_STATE`, `WAKE_LOCK`).
 
-9.2 设置、收藏、观看记录、片头片尾标记、站点置顶/隐藏、崩溃日志只写入本机应用私有目录；卸载应用即删除上述数据（系统级备份情形见第 6.5 条）。
+9.2 Settings, favorites, watch history, intro/outro marks, pinned/hidden sites and crash logs are written only to the app's private directory on the device; uninstalling the app deletes this data (for system-level backup see Article 6.5).
 
-9.3 使用者主动发起的网络请求，会向其填写的第三方地址披露 IP 地址、User-Agent、请求时间等必要技术信息。该等披露由使用者自行决定并自行承担后果；第三方如何处理该等信息，适用其自身隐私政策。
+9.3 Network requests initiated by the user disclose necessary technical information such as IP address, User-Agent and request time to third-party addresses entered by the user. Such disclosure is decided by and is the responsibility of the user; how third parties handle that information is governed by their own privacy policies.
 
-9.4 使用者不应在接口地址、字幕地址或局域网配置页中填写他人个人信息、商业秘密或其他敏感信息。
+9.4 Users should not enter other people's personal information, trade secrets or other sensitive information into API addresses, subtitle URLs or the LAN config page.
 
-9.5 **未成年人**：未成年人应在监护人陪同下阅读本声明，并在监护人同意后使用。监护人应依《未成年人保护法》履行监护职责，合理控制使用时长与内容来源。
+9.5 **Minors**: Minors should read this document with a guardian and use the project with the guardian's consent. Guardians should fulfil their duties under the Law on the Protection of Minors and reasonably control usage time and content sources.
 
-9.6 **变更承诺**：若未来版本引入任何收集、统计、账号或云端同步功能，维护者将在版本说明中显著提示并同步修订本声明；在该等修订生效前，不改变现有的数据处理方式。
+9.6 **Commitment to changes**: If a future version introduces any collection, analytics, account or cloud-sync feature, the maintainer will prominently note it in the release notes and revise this document accordingly; until such revision takes effect, current data handling practices will not change.
 
-## 第十条 无担保
+## Article 10 — No Warranty
 
-10.1 本项目按「现状」与「现有可用」提供。在适用法律允许的最大范围内，维护者不作任何明示或默示的担保，包括但不限于适销性、特定用途适用性、不侵权、无病毒、无错误、不中断、兼容性、准确性或及时性的担保。
+10.1 This project is provided "AS IS" and "AS AVAILABLE". To the maximum extent permitted by applicable law, the maintainer makes no express or implied warranties, including but not limited to merchantability, fitness for a particular purpose, non-infringement, freedom from viruses, error-free operation, uninterrupted operation, compatibility, accuracy or timeliness.
 
-10.2 维护者不保证本项目能适配全部设备、系统版本、网络环境或第三方源，亦不保证任何缺陷会被修复。
+10.2 The maintainer does not guarantee that this project works on every device, OS version, network environment or third-party source, nor that any defect will be fixed.
 
-10.3 使用者应在安装前自行备份数据，并自行评估在特定设备（尤其是已 root、非官方系统或来源不明的电视盒子）上运行的风险。
+10.3 Users should back up their data before installing and assess the risks of running the project on a particular device (especially rooted devices, unofficial systems or TV boxes of unknown origin).
 
-10.4 本项目系无偿提供的开源软件，不存在任何形式的对价、服务等级承诺或可用性承诺；维护者无义务提供技术支持、缺陷修复或版本更新。
+10.4 This project is free open-source software; there is no consideration, service-level commitment or availability commitment of any kind, and the maintainer has no obligation to provide technical support, bug fixes or version updates.
 
-## 第十一条 责任限制
+## Article 11 — Limitation of Liability
 
-11.1 在适用法律允许的最大范围内，维护者不对任何间接、附带、特殊、惩罚性、示范性或后果性损失承担责任，包括但不限于利润损失、数据丢失、设备损坏、业务中断、第三方索赔、行政处罚或刑事责任。
+11.1 To the maximum extent permitted by applicable law, the maintainer is not liable for any indirect, incidental, special, punitive, exemplary or consequential loss, including but not limited to loss of profits, loss of data, device damage, business interruption, third-party claims, administrative penalties or criminal liability.
 
-11.2 前款限制不因使用者是否已被告知该等损失的可能性而改变。
+11.2 The limitation in the preceding paragraph applies whether or not the user has been advised of the possibility of such loss.
 
-11.3 在适用法律允许的最大范围内，维护者就本项目承担的累计赔偿责任总额，以使用者为使用本项目实际支付的对价为上限；本项目免费提供，故该上限为零。**本款系风险分配的意思表示，仅在法律允许的范围内适用；依第 2.3 条不得排除的责任不受本款影响。**
+11.3 To the maximum extent permitted by applicable law, the maintainer's aggregate liability for this project is limited to the consideration actually paid by the user for using the project; because the project is provided free of charge, that limit is zero. **This paragraph is a risk-allocation statement and applies only to the extent permitted by law; liability that cannot be excluded under Article 2.3 is not affected by this paragraph.**
 
-11.4 若适用法律不允许排除或限制某类责任，则本节在该等法律允许的最小范围内适用，其余条款继续有效。
+11.4 If applicable law does not allow the exclusion or limitation of a type of liability, this Article applies to the minimum extent permitted by that law and the remaining provisions remain in effect.
 
-## 第十二条 使用者赔偿
+## Article 12 — User Indemnity
 
-使用者因违反本声明、违反适用法律或侵害第三方权利，导致维护者遭受任何索赔、诉讼、处罚、损失或合理费用（包括律师费、鉴定费、公证费与差旅费）的，应予以全额赔偿并使之免受损害。**本款在适用法律允许的范围内适用；对依法不得预先免除的责任，以及消费者依法享有的权利，本款不产生限制效果。**
+If a user's breach of this document, breach of applicable law or infringement of third-party rights causes the maintainer to suffer any claim, lawsuit, penalty, loss or reasonable expense (including legal fees, appraisal fees, notarization fees and travel expenses), the user shall fully indemnify the maintainer and hold it harmless. **This paragraph applies to the extent permitted by applicable law; it does not limit liability that cannot be excluded in advance by law or rights that consumers enjoy by law.**
 
-## 第十三条 合规、地域限制与出口管制
+## Article 13 — Compliance, Territorial Restrictions and Export Controls
 
-13.1 使用者应确保其使用行为符合所在地及内容来源地的法律、行政法规与监管要求，包括但不限于著作权、广播与互联网视听节目、网络安全、数据安全、个人信息保护、未成年人保护、广告与反不正当竞争等领域的规范。
+13.1 Users must ensure their use complies with the laws, administrative regulations and regulatory requirements of their location and the source location, including but not limited to copyright, broadcasting and internet audiovisual programmes, cybersecurity, data security, personal information protection, protection of minors, advertising and anti-unfair competition.
 
-13.2 若使用者所在地法律禁止使用本项目或其部分功能，使用者应立即停止使用；维护者不因该等禁止承担任何责任。
+13.2 If the law of the user's location prohibits use of this project or some of its features, the user must stop using it immediately; the maintainer bears no liability for such prohibition.
 
-13.3 使用者不得将本项目用于出口管制、经济制裁或其他受限用途，不得向受制裁主体提供本项目或其衍生版本。
+13.3 Users must not use this project for export-controlled, economically sanctioned or otherwise restricted purposes, nor provide this project or derivative versions to sanctioned parties.
 
-13.4 使用者应自行判断其所在法域对本项目功能（尤其是直播、第三方源解析与局域网遥控）的许可要求与限制。
+13.4 Users must determine for themselves the licensing requirements and restrictions applicable to the project's features (especially live TV, third-party source parsing and LAN remote control) in their jurisdiction.
 
-## 第十四条 变更、终止、可分割与完整协议
+## Article 14 — Changes, Termination, Severability and Entire Agreement
 
-14.1 维护者可随时更新本项目、本声明或功能范围，无需事先通知；更新后的声明自发布于仓库之日起生效。对使用者不利的重大变更，维护者将以仓库公告或版本说明方式提示。
+14.1 The maintainer may update this project, this document or the feature scope at any time without prior notice; an updated document takes effect when published in the repository. For material changes adverse to users, the maintainer will give notice via a repository announcement or release notes.
 
-14.2 **关于「终止许可」的界限**：MIT 许可一经授予即不可撤回。使用者违反本声明时，维护者**无权撤回**其已依 MIT 许可取得的权利，但可在法律允许范围内：停止向其提供更新、技术支持与官方分发渠道，并就是违反本声明的行为主张相应责任。
+14.2 **Boundaries of "termination of license"**: An MIT license grant is irrevocable once made. If a user breaches this document, the maintainer **has no right to revoke** rights already granted under the MIT License, but may, to the extent permitted by law, stop providing updates, technical support and official distribution channels, and assert corresponding liability for the breach.
 
-14.3 本声明任一条款被认定无效或不可执行的，不影响其余条款的效力；该条款应在最小必要范围内调整，以体现原意。
+14.3 If any provision of this document is held invalid or unenforceable, the remaining provisions remain in effect; the provision shall be adjusted to the minimum extent necessary to reflect its original intent.
 
-14.4 本声明与 `LICENSE` 共同构成使用者与维护者之间关于本项目的完整约定，取代此前的口头或书面说明。就**代码许可事项**以 `LICENSE` 为准；就**风险提示与责任分配**以本声明为准。
+14.4 This document and `LICENSE` together constitute the entire agreement between the user and the maintainer regarding this project and supersede prior oral or written statements. **Code licensing matters** are governed by `LICENSE`; **risk warnings and liability allocation** are governed by this document.
 
-14.5 维护者转让本项目或停止维护的，本声明项下的权利义务由受让方或承接方承继；维护者应在仓库公告。
+14.5 If the maintainer transfers the project or stops maintaining it, the rights and obligations under this document pass to the transferee or successor; the maintainer will announce this in the repository.
 
-## 第十五条 适用法律与争议解决
+## Article 15 — Governing Law and Dispute Resolution
 
-15.1 本声明适用中华人民共和国法律（不含冲突法规则）。
+15.1 This document is governed by the laws of the People's Republic of China (excluding conflict-of-law rules).
 
-15.2 因本项目产生的争议，双方应先友好协商；协商不成的，提交维护者所在地有管辖权的人民法院处理。
+15.2 Disputes arising from this project should first be resolved through friendly negotiation; if negotiation fails, they shall be submitted to a competent people's court at the maintainer's domicile.
 
-15.3 在适用法律允许的范围内，使用者同意以个人名义而非集体诉讼方式主张权利；在集体诉讼机制为强制性的法域，本款不适用。
+15.3 To the extent permitted by applicable law, users agree to assert claims individually and not through class actions; this paragraph does not apply in jurisdictions where class-action mechanisms are mandatory.
 
-15.4 **境外使用者**：本声明不影响使用者所在法域的强制性法律（尤其是消费者保护与个人信息保护法律）所赋予其的权利；如与本声明冲突，以该等强制性法律为准。
+15.4 **Users outside China**: This document does not affect rights granted by mandatory law in the user's jurisdiction (especially consumer protection and personal information protection law); where it conflicts with such mandatory law, that law prevails.
 
-15.5 本声明以简体中文版本为准。如存在其他语言的翻译或摘要，仅供阅读便利，不构成对中文版本的变更。
+15.5 This document is executed in English. Any translation or summary in another language is for convenience only and does not vary the English version.
 
-## 第十六条 联系方式
+## Article 16 — Contact
 
-- 侵权通知（标题标注 `[IP Notice]`）、许可问题、安全漏洞：https://github.com/looomix/TVboxOS/issues
-- 报告安全漏洞时，建议勿在公开 Issue 中披露可直接利用的细节，可先说明情况并请求转为私下沟通。
+- Infringement notices (title marked `[IP Notice]`), licensing questions, security vulnerabilities: https://github.com/looomix/TVboxOS/issues
+- When reporting a security vulnerability, do not disclose directly exploitable details in a public Issue; describe the situation first and ask to move to a private channel.
 
 ---
 
-## 附录 A：English Summary（非约束性 / Non-binding）
+## Appendix A: Plain-language summary (non-binding)
 
 This project is a generic media player shell for Android (TV and mobile). It ships **no content**: no films, channels, live streams, sources, scrapes, or indexes. All content is supplied by the user through third-party configuration endpoints the user enters themselves. The maintainer does not review, host, monitor, or endorse those sources, and does not execute third-party JavaScript/JAR crawlers.
 
 Use the software only with sources you are legally entitled to access. Do not use it to redistribute copyrighted works, relay broadcast signals without a licence, circumvent technological protection measures, or operate a commercial streaming service. Only install builds obtained from this repository's Releases or the official site; repackaged APKs from other channels are not ours.
 
-The software is provided "AS IS", without warranty of any kind, and is distributed under the MIT License, which governs your rights in the code and prevails over this notice in case of conflict. This notice allocates risk only to the extent permitted by applicable law; it does not exclude liability that cannot lawfully be excluded, and it does not diminish mandatory consumer or data-protection rights you may have in your jurisdiction. The Simplified Chinese text controls.
+The software is provided "AS IS", without warranty of any kind, and is distributed under the MIT License, which governs your rights in the code and prevails over this notice in case of conflict. This notice allocates risk only to the extent permitted by applicable law; it does not exclude liability that cannot lawfully be excluded, and it does not diminish mandatory consumer or data-protection rights you may have in your jurisdiction. The English text controls.
 
 ---
 
-## 修订记录
+## Revision history
 
-| 版本 | 日期 | 主要变更 |
+| Version | Date | Key changes |
 | --- | --- | --- |
-| v1.0 | 2025 年 | 初版免责声明（内嵌于 `README.md`） |
-| v2.0 | 2026-12-09 | 独立成文；明确与 MIT 许可的层级关系；增补格式条款提示与不可排除责任保留；增补技术边界（不执行第三方代码）、明文传输、8899 局域网服务、仿冒安装包、系统级备份等风险条款；将侵权通知细化为要件、时限、反通知与错误通知责任；修正「终止许可」与 MIT 不可撤回授权的冲突；增补境外强制性法律优先与英文摘要 |
+| v1.0 | 2025 | Initial disclaimer (embedded in `README.md`) |
+| v2.0 | 2026-12-09 | Standalone document; clarified hierarchy with the MIT License; added standard-form terms notice and reservation of non-excludable liability; added technical boundaries (no third-party code execution), cleartext transmission, port-8899 LAN service, impersonated installers, system-level backup and other risk clauses; detailed infringement notices into requirements, time limits, counter-notice and liability for erroneous notices; resolved "termination of license" conflict with irrevocable MIT grant; added priority of foreign mandatory law and an English summary |

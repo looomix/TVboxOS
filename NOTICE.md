@@ -1,24 +1,21 @@
-# 第三方组件声明
+# Third-Party Component Notices
 
-本项目以 MIT 许可证发布，但包含以下第三方组件，其许可证义务单独适用。
+This project is released under the MIT License, but it includes the following third-party components whose license obligations apply separately.
 
-## libmpv（可选播放器内核）
+## libmpv (optional playback engine)
 
-- 组件：`dev.jdtech.mpv:libmpv:0.5.1`（Android 上的 mpv 原生库封装）
-- 用途：设置页选择「mpv 软解」内核时启用；默认内核为 ExoPlayer，不加载 mpv。
-- 许可证：mpv 上游为 GPL-2.0-or-later；部分构建配置下其库可按 LGPL-2.1-or-later 分发。
-  Android 依赖包 `dev.jdtech.mpv:libmpv` 的准确许可条款以其发布仓库为准。
-- 源码获取：mpv 上游源码见 https://github.com/mpv-player/mpv ；Android 封装见 https://github.com/jdtech/linux-native 。
-- 分发提示：若你重新分发包含 mpv 内核的 APK，需要自行核实该依赖的实际许可证并履行对应义务
-  （提供许可证文本与对应源码获取方式）。如需纯 MIT 分发，可从 `app/build.gradle` 移除该依赖及
-  `MpvPlayerActivity`，此时设置页的内核切换将不可用。
+- Component: `dev.jdtech.mpv:libmpv:0.5.1` (Android wrapper for the mpv native library)
+- Purpose: enabled when the "mpv" engine is selected in Settings or on the player page; the default engine is ExoPlayer and mpv is not loaded then.
+- License: mpv upstream is GPL-2.0-or-later; under some build configurations its libraries may be distributed under LGPL-2.1-or-later. The exact terms for the Android package `dev.jdtech.mpv:libmpv` are governed by its distribution repository.
+- Source: mpv upstream source is at https://github.com/mpv-player/mpv ; the Android wrapper is at https://github.com/jdtech/linux-native .
+- Distribution note: if you redistribute an APK containing the mpv engine, you must verify the dependency's actual license and comply with its obligations (include the license text and instructions for obtaining the corresponding source). For a pure MIT distribution, remove the dependency and `MpvPlayerActivity` from `app/build.gradle`; engine switching in Settings will then be unavailable.
 
 ## TMDB
 
-- 元数据来自 The Movie Database（TMDB），默认关闭，用户手动开启后才会请求 `api.themoviedb.org`。
-- TMDB 服务条款要求在其服务上注册的 API Key 使用者遵守其署名要求；本项目不内置任何生产密钥。
+- Metadata comes from The Movie Database (TMDB). It is disabled by default and only requests `api.themoviedb.org` when the user enables it manually.
+- TMDB's terms of service require API key users to comply with its attribution requirements; this project bundles no production API key.
 
-## 其他
+## Other
 
-- ExoPlayer / Media3、OkHttp、Coil、Compose 等 AndroidX 与 Kotlin 生态组件按其各自许可证分发。
-- 本项目不提供任何影视内容；所有播放地址由用户自行提供。
+- ExoPlayer / Media3, OkHttp, Coil, Compose and other AndroidX and Kotlin ecosystem components are distributed under their respective licenses.
+- This project provides no media content; all playback addresses are supplied by the user.

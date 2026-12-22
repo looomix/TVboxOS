@@ -4,9 +4,9 @@
 
 <h1 align="center">TVbox OS</h1>
 
-<p align="center"><b>Android 影视播放壳 · 自备源 · 电视与手机双端</b></p>
+<p align="center"><b>Android media player shell · bring your own sources · TV & phone</b></p>
 
-<p align="center">TVBox 接口 · 直播 / 节目单 · 离线下载 · 字幕 / 图形字幕 · mpv 内核 · 局域网遥控</p>
+<p align="center">TVBox API · Live TV / EPG · Offline downloads · Subtitles / bitmap subs · mpv engine · LAN remote</p>
 
 <p align="center">
   <img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="license">
@@ -16,165 +16,165 @@
 </p>
 
 <p align="center">
-  <b>简体中文</b> | <a href="README.en.md">English</a> | <a href="README.zh-Hant.md">繁體中文</a> | <a href="README.fr.md">Français</a> | <a href="README.de.md">Deutsch</a> | <a href="README.es.md">Español</a> | <a href="README.pt.md">Português</a> | <a href="README.ja.md">日本語</a> | <a href="README.ko.md">한국어</a> | <a href="README.ru.md">Русский</a> | <a href="README.hi.md">हिन्दी</a>
+  <a href="README.zh-Hans.md">简体中文</a> | <b>English</b> | <a href="README.zh-Hant.md">繁體中文</a> | <a href="README.fr.md">Français</a> | <a href="README.de.md">Deutsch</a> | <a href="README.es.md">Español</a> | <a href="README.pt.md">Português</a> | <a href="README.ja.md">日本語</a> | <a href="README.ko.md">한국어</a> | <a href="README.ru.md">Русский</a> | <a href="README.hi.md">हिन्दी</a>
 </p>
 
 ---
 
-Android 影视播放壳，Kotlin + Jetpack Compose 一套代码，同时产出**电视端**与**手机端**。
+An Android media-player shell written in Kotlin + Jetpack Compose: one codebase builds both the **TV** and the **mobile** versions.
 
-只提供播放能力，不内置、不托管、不推荐任何影视内容、直播源或接口地址；导入你自己的 TVBox 接口 / m3u 后才有内容。
+It only provides playback. It does not bundle, host or recommend any video content, live sources or API addresses — content appears only after you import your own TVBox API / m3u.
 
-官网与下载：https://looomix.github.io/TVboxOS/ ｜ 当前版本 1.7.4 ｜ MIT License
+Website & downloads: https://looomix.github.io/TVboxOS/ ｜ Current version 1.7.4 ｜ MIT License
 
-## 功能详解
+## Features
 
-### 接口与配置
+### API & configuration
 
-- TVBox 单仓 JSON、多仓 JSON（`urls` 数组）都能读；多仓并行拉取（最多 24 个子仓，单仓 6 秒超时），合并去重。
-- 配置解析前做白名单校验：站点必须是 http(s)、缺字段的直接丢弃，脏配置不会把界面带进空屏。
-- 拉取失败自动回落到上次缓存，并在界面保留「已使用上次缓存」提示。
-- 支持把整段 JSON 配置粘到剪贴板直接导入；也支持扫码局域网推配置（见下）。
-- 接口默认每天首次启动静默更新一次（可在设置关闭）；失败保留旧配置，不会因为一次网络抖动变空。
+- Reads TVBox single-repo JSON and multi-repo JSON (`urls` array); multi-repo is fetched in parallel (up to 24 sub-repos, 6 s timeout each), then merged and de-duplicated.
+- Whitelist validation before parsing: sites must be http(s) and entries missing fields are dropped, so a dirty config never leaves you on a blank screen.
+- On fetch failure it falls back to the last cache and shows "using last cache" in the UI.
+- You can paste a whole JSON config from the clipboard, or push it by scanning a LAN QR code (see below).
+- The API updates silently once a day on first launch (can be disabled in Settings); failures keep the old config, so one network hiccup never empties the app.
 
-### 首页与浏览
+### Home & browsing
 
-- 首页包含 Hero、继续观看、站点网格；「继续观看」「站点列表」两个模块可在设置里单独关闭。
-- 站点支持**置顶**与**隐藏**：置顶排在最前，隐藏只在首页不展示，不删除接口里的配置。
-- 站点请求失败会累计次数并在首页标黄，设置页可查看失败清单并一键清除。
-- 进入分类浏览后保留分类、分页；加载更多按页追加，到底给出明确提示。
-- 详情页展示海报、评分/备注、年份地区、剧情简介（可展开）、多线路、选集分页、正序/倒序。
+- Home contains Hero, Continue watching and a site grid; the "Continue watching" and "Site list" sections can each be turned off in Settings.
+- Sites can be **pinned** and **hidden**: pinned sites come first; hidden sites are only removed from the home page, not from the API config.
+- Failed site requests are counted and highlighted in yellow on the home page; Settings shows the failure list with a one-tap clear.
+- Category browsing keeps category and page state; "Load more" appends page by page and tells you when you reach the end.
+- Detail page shows poster, rating/remark, year and region, expandable synopsis, multiple sources, paged episode list, and ascending/descending order.
 
-### 搜索
+### Search
 
-- 多个站点并发搜索（最多 32 个，单批 12 路并发），单站失败不影响其他站点；站点声明 `searchable=0` 时不参与聚合搜索。
-- 结果按归一化标题合并去重：同一部片只出现一次，卡片上标注来源站点与「N 个源」。
-- 标题完全命中/包含关键词的结果排前面。
-- 保留最近 20 条搜索历史，可一键清空。
+- Concurrent multi-site search (up to 32 sites, 12 concurrent per batch); one failing site does not affect the others; sites declaring `searchable=0` are skipped.
+- Results are merged and de-duplicated by normalized title: one card per title, labelled with the source site and "N sources".
+- Exact and substring title matches rank first.
+- Keeps the latest 20 search history entries, clearable in one tap.
 
-### 播放器
+### Player
 
-- Media3 ExoPlayer，支持 HLS / DASH / RTMP；RTSP 与 16KB 页设备上的 RTMP 自动改走 mpv 内核（ffmpeg 内置协议）；请求头（UA / Referer / 自定义头）按每条地址独立下发，跟随 http→https 重定向。
-- 断点续播：按「站点 + 影片 + 线路 + 集数」精确匹配，换线路不会跳错位置。
-- 播放失败按错误类型分层处理：网络类先同源头重连（默认 1 次），解码类先尝试切 mpv 软解，解析/HTTP 错误才换线路（默认最多 2 条，可在设置里改 1~3 条），DRM/输出类直接给明确提示；换源保留当前进度。
-- 倍速 0.75x / 1x / 1.25x / 1.5x / 2x，**按站点记忆**，换集沿用。
-- 画幅四档：适应 / 裁剪 / 拉伸 / 铺满，全局记忆。
-- 遥控/键盘：短按左右 ±10 秒，**按住左右 2x 播放，松手回原速**；上下切集/切台；OK 暂停/继续。
-- 手机：单击显隐控制层，双击左右两侧 ±10 秒，横向拖动进度，左侧竖滑调亮度、右侧竖滑调音量，双指缩放画面，长按锁定触控，控制层 4.5 秒自动隐藏。
-- 音轨选择：自动或手动指定（列出前三条音轨，带语言/名称标签）。
-- 片头片尾：在当前位置记「片头结束」「片尾开始」，按影片记忆，可开自动跳过；片尾按距结尾时长记，换集不用重记。
-- 一集播完出现 5 秒倒计时再播下一集，可「立即」或「取消」；最后一集不再空转。
-- 播放中保持屏幕常亮；退出时写回观看记录。
-- 起播看门狗：点播 20 秒、直播 9 秒没出首帧就先原地重连一次，仍不行则换源（直播直接换下一个频道），不会无限停在「正在连接」。
-- 缓冲看门狗：曾经出过画、之后连续 12 秒停在缓冲且没有报错，自动原地重连，专治「WiFi 切换后画面冻住也不报错」。
-- 直播追帧：`LiveConfiguration` 主动落后直播边缘 4 秒做缓冲，遇到 `BEHIND_LIVE_WINDOW` 先 `seekToDefaultPosition()` 回到直播边缘（不是整源重连），6 秒没恢复才重连。
+- Media3 ExoPlayer with HLS / DASH / RTMP; RTSP and RTMP on 16 KB page devices automatically fall back to the mpv engine (ffmpeg built-in protocols). Request headers (UA / Referer / custom) are sent per URL and survive http→https redirects.
+- Resume: matched by "site + title + source + episode", so switching sources never jumps to the wrong position.
+- Failures are handled by error class: network errors reconnect to the same source first (default 1 try), decode errors try mpv software decoding first, resolve/HTTP errors switch source (default up to 2 sources, adjustable 1–3 in Settings), DRM/output errors show a clear message; switching sources keeps your position.
+- Speed 0.75x / 1x / 1.25x / 1.5x / 2x, **remembered per site** and kept across episodes.
+- Four aspect modes: Fit / Crop / Stretch / Fill, remembered globally.
+- Remote/keyboard: tap left/right ±10 s, **hold left/right for 2x playback, release to return to normal speed**; up/down switches episode or channel; OK pauses/resumes.
+- Phone: tap to toggle controls, double-tap left/right ±10 s, drag horizontally to seek, swipe vertically on the left for brightness and on the right for volume, pinch to zoom, long-press to lock touch; controls hide after 4.5 s.
+- Audio tracks: auto or manual (first three tracks listed with language/name labels).
+- Intro/outro: mark "intro end" and "outro start" at the current position, remembered per title, with optional auto-skip; outro is stored as time from the end, so you don't re-mark it for other episodes.
+- After an episode ends a 5-second countdown plays the next one; "Now" or "Cancel"; the last episode does not spin.
+- The screen stays on during playback; watch progress is saved on exit.
+- Startup watchdog: on-demand 20 s, live 9 s without a first frame reconnects in place once, then switches source (live directly switches to the next channel) — never stuck on "Connecting".
+- Buffer watchdog: if playback has produced frames and then stays buffering for 12 s without an error, it reconnects in place, fixing frozen pictures after switching Wi-Fi.
+- Live catch-up: `LiveConfiguration` stays 4 s behind the live edge as a buffer; on `BEHIND_LIVE_WINDOW` it calls `seekToDefaultPosition()` back to the live edge (not a full reconnect) and only reconnects if not recovered within 6 s.
 
-### 字幕
+### Subtitles
 
-- 外挂 srt / ass / vtt；UTF-8 解出乱码自动按 GBK 再解一次。
-- 进入点播时自动探测播放地址同目录的 `同名.srt / .ass / .vtt`，命中即加载。
-- 也可在播放器「字幕」面板手填 http(s) 地址、重新自动查找、关闭字幕。
-- 字号 12–44sp、延迟 ±1 秒步进（±60 秒范围），全局记忆。
-- ExoPlayer 内核为纯文本渲染，不做特效字幕，不渲染图形字幕；切到 mpv 内核后可原生显示 PGS / VobSub 等图形字幕。
+- External srt / ass / vtt; if UTF-8 decoding gives garbled text it retries with GBK.
+- On entering on-demand playback it probes the same directory for same-name `.srt / .ass / .vtt` and loads it when found.
+- In the player's Subtitles panel you can also enter an http(s) URL, auto-search again, or turn subtitles off.
+- Font size 12–44 sp, delay in ±1 s steps (±60 s range), remembered globally.
+- The ExoPlayer engine renders plain text only — no styled or bitmap subtitles; the mpv engine natively shows PGS / VobSub bitmap subtitles.
 
-### 直播与节目单
+### Live TV & TV guide
 
-- m3u / m3u8 / txt（`#genre#` 分组）解析；频道按 url 去重。
-- 分组切换、频道收藏（长按）、并发测速、仅看可用、**按延迟排序**。
-- 数字键换台：1.2 秒内连按数字拼成频道号，直接跳转。
-- 直播缓冲两档：稳定 / 低延迟（下次打开播放器生效）。
-- XMLTV 节目单：今明两天、一天 8 页（每页 3 小时）的「频道 × 时间」网格；当前时间线每 30 秒走一次，正在播的节目高亮。
-- 频道卡片显示「正在播」；节目单入口常驻，未配置或还没数据时给出提示，不会白屏。
-- 源标签会标注「· 无频道」，页面副标题统计「N 个源没频道」，坏源不会再看起来和好源一样；源加载失败的提示统一本地化（连不上 / 域名解析不了 / 超时 / 403 / 404 …），不再直接抛 `Failed to connect to …` 原文。
+- Parses m3u / m3u8 / txt (`#genre#` groups); channels are de-duplicated by URL.
+- Group switching, channel favorites (long-press), concurrent speed test, "Available only", **sort by latency**.
+- Numeric channel entry: press digits within 1.2 s to jump to that channel number.
+- Two live buffer modes: Stable / Low latency (takes effect next time the player opens).
+- XMLTV TV guide: today and tomorrow, 8 pages a day (3 hours each) in a "channel × time" grid; the current-time line advances every 30 s and the current programme is highlighted.
+- Channel cards show "Now playing"; the guide entry is always present and shows a hint when unconfigured or empty — never a blank screen.
+- Source tabs are labelled "· no channels" and the subtitle counts "N sources have no channels", so broken sources no longer look healthy; source load errors are localized (cannot connect / DNS / timeout / 403 / 404 …) instead of raw `Failed to connect to …`.
 
-### 画中画
+### Picture-in-picture
 
-- 手机端（Android 8+）播放中按返回直接进系统小窗，16:9；控制层、字幕、设置面板自动收起。
-- 回到应用恢复全屏与原播放进度；电视端不启用。
+- On phones (Android 8+) pressing back during playback enters the system PiP window at 16:9; controls, subtitles and settings panels collapse.
+- Returning to the app restores full screen and the original position; not enabled on TV.
 
-### 收藏、历史与数据
+### Favorites, history & data
 
-- 收藏点播影片，支持「在追 / 看完 / 弃剧」分组筛选。
-- 观看历史最多 60 条，显示集数与进度；可清空。
-- 设置、收藏、直播收藏、历史可打包成一段 JSON 备份，粘贴即可恢复。
-- 历史可导出 CSV（Excel 直接打开）或 Markdown 表格到剪贴板。
-- 清理图片缓存只删海报与网络缓存，收藏、历史、配置与设置都保留。
+- Favorite on-demand titles and filter by "Watching / Finished / Dropped".
+- Up to 60 watch-history entries showing episode and progress; clearable.
+- Settings, favorites, live favorites and history can be exported as one JSON snippet and restored by pasting.
+- History can be exported as CSV (opens in Excel) or a Markdown table to the clipboard.
+- Clearing the image cache only removes posters and network cache; favorites, history, config and settings are kept.
 
-### 局域网配置与手机遥控
+### LAN config & phone remote
 
-- 电视上打开「手机配置电视」，本机 8899 端口起一个网页并显示二维码。
-- 手机扫码后可做三件事：推送接口地址、远程输入搜索词（发到电视自动开搜）、当遥控器用（方向/确认/返回/菜单、数字选台、上下集）。
-- 会话带随机 token，5 分钟后自动失效，退出页面即停止监听，降低同网段误触风险。
-- 播放器已接入 MediaSession 与音频焦点：系统媒体通知/蓝牙按键/语音助手可控制，来电或耳机断开自动暂停，熄屏停止解码。
+- Open "Configure TV from phone" on the TV: a web page starts on port 8899 and a QR code is shown.
+- After scanning, the phone can push an API URL, type a search query remotely (sent to the TV and searched), and act as a remote (direction/OK/back/menu, numeric channel entry, previous/next episode).
+- The session uses a random token, expires after 5 minutes and stops listening when the page closes, reducing accidental access on the same subnet.
+- The player integrates MediaSession and audio focus: system media notifications, Bluetooth keys and voice assistants work; calls or unplugged headphones pause playback; decoding stops when the screen turns off.
 
-### 设置项
+### Settings
 
-- 配置接口：填 TVBox JSON 地址后「保存并加载」，也可直接粘贴剪贴板里的整段 JSON。
-- 直播源：补充 m3u / txt 地址（每行一个）。本应用不内置任何源，需自行填入。
-- 节目单（EPG）：填 XMLTV 地址并拉取；拉取失败不影响直播本身。
-- 网络：自定义请求 User-Agent，可恢复默认。
-- 外观主题：深色 / 浅色 / 跟随系统，切换即生效。
-- 语言：跟随系统 + 11 种界面语言（English、简体中文、繁體中文、Français、Deutsch、Español、Português、日本語、한국어、Русский、हिन्दी），设置页下拉选择，切换后立即刷新并记住选择。
-- 播放与首页：直播缓冲两档、首页「继续观看 / 站点列表」开关、接口每日自动更新开关。
-- 站点管理：逐站点置顶或隐藏，隐藏只影响首页展示。
-- 手机配置电视：开启 8899 局域网页面并显示二维码。
-- 备份与迁移：整包 JSON 导出 / 导入，历史导出 CSV 或 Markdown。
-- 运行状态：本次运行的失败站点与次数、上次崩溃日志。
-- 存储：显示本地占用，清理图片缓存。
-- 关于：版本号、支持范围、设备信息与开源许可。
+- API: enter a TVBox JSON URL and "Save & load", or paste a whole JSON from the clipboard.
+- Live sources: extra m3u / txt URLs, one per line. The app bundles no sources.
+- TV Guide (EPG): enter an XMLTV URL and fetch; a failure does not affect live TV.
+- Network: custom request User-Agent with a restore-default button.
+- Appearance: Dark / Light / Follow system, applied immediately.
+- Language: Follow system + 11 interface languages (English, 简体中文, 繁體中文, Français, Deutsch, Español, Português, 日本語, 한국어, Русский, हिन्दी), chosen from a dropdown in Settings; switching refreshes the UI immediately and is remembered.
+- Playback & home: two live buffer modes, toggles for the "Continue watching / Site list" home sections, daily API auto-update toggle.
+- Manage sites: pin or hide each site; hiding only affects the home page.
+- Configure TV from phone: starts the port-8899 LAN page and shows the QR code.
+- Backup & migration: export/import the whole JSON bundle; export history as CSV or Markdown.
+- Status: failed sites and counts for this session, last crash log.
+- Storage: local usage and clearing the image cache.
+- About: version, supported scope, device info and open-source license.
 
-### 稳定性与隐私
+### Stability & privacy
 
-- 全局崩溃兜底：未捕获异常写入本机 `files/last_crash.txt`，设置页可查看、可清除，不上传。
-- 低内存设备自动关闭焦点缩放动画；海报图内存缓存上限 18%、磁盘 64MB。
-- 崩溃日志、观看记录、收藏、设置全部只存本机；应用不申请通讯录、位置、存储读写等权限。
+- Global crash guard: uncaught exceptions are written to local `files/last_crash.txt`, viewable and clearable in Settings, never uploaded.
+- Focus scaling animation is disabled on low-RAM devices; poster memory cache limited to 18 %, disk cache 64 MB.
+- Crash logs, watch history, favorites and settings stay on the device; the app does not request contacts, location or storage permissions.
 
-## 功能边界
+## Scope & limitations
 
-- `type=3` 的 JS / JAR 爬虫站点；`parse type=0` 的 WebView 嗅探解析：不支持。这是空壳播放器的定位，不引入可执行任意第三方代码的爬虫运行时。
-- 播放器内核：ExoPlayer（默认）与 mpv（设置页/播放页一键切换，需 Android 8.0+）。mpv 默认走 `auto-safe` 硬解（可在 mpv 控制条手动切软解并记忆），适合图形字幕与特殊编码；软解扛不住高码率直播时会先自动转硬解，多次卡顿或起播超时则自动切回 Exo 并保留进度。mpv 依赖 libmpv（LGPL/GPL），许可证与源码获取见 `NOTICE.md`；两项内核的观看记录、按站点倍速与局域网遥控行为一致。
-- 16 KB 内存页设备（Android 15+ 部分新机型）：经 ELF 程序头校验，`libmpv.so` 与 ffmpeg 系列库均已按 16 KB 对齐；唯一仍是 4 KB 对齐的是 media3-rtmp 传递依赖 `io.antmedia:rtmp-client` 里的 `librtmp-jni.so`（上游 3.2.0 自 2021 年停更，暂无对齐版本）。因此在 16 KB 页设备上播放 RTMP 时会在起播前自动改走 mpv（ffmpeg 自带 RTMP 协议），运行中若捕获到原生库链接失败也会记录并切换，不会闪退或反复换台；普通 4 KB 页设备仍走 Exo 的 RTMP 路径。mpv 自身若 dlopen 失败会标记并隐藏入口、回落 Exo。
-- DLNA 投屏：未实现。
-- TMDB 元数据：默认关闭（opt-in）。开启后详情页会向 `api.themoviedb.org` 发起请求；可填写自己的 Bearer Token，凭证不会写入安装包。
-- 多用户档案：不做分用户存档（列表滚动与焦点位置在返回时会恢复）。
+- `type=3` JS / JAR crawler sites and `parse type=0` WebView sniffing are not supported. This is a shell player and does not include a crawler runtime that executes arbitrary third-party code.
+- Player engines: ExoPlayer (default) and mpv (switchable in Settings / on the player page, Android 8.0+). mpv uses `auto-safe` hardware decoding by default (you can switch to software decoding in the mpv control bar and it is remembered); it suits bitmap subtitles and unusual codecs. When software decoding cannot keep up with high-bitrate live streams it switches to hardware decoding first, and after repeated stutter or startup timeout it falls back to Exo keeping your position. mpv depends on libmpv (LGPL/GPL); license and source links are in `NOTICE.md`. Watch history, per-site speed and LAN remote behave identically on both engines.
+- 16 KB page devices (some Android 15+ phones): ELF program headers of `libmpv.so` and the ffmpeg libraries are 16 KB aligned; the only remaining 4 KB library is `librtmp-jni.so` inside the media3-rtmp dependency `io.antmedia:rtmp-client` (upstream 3.2.0 frozen since 2021, no aligned release). On 16 KB devices RTMP therefore switches to mpv (ffmpeg's own RTMP) before playback starts, and native link failures during playback are recorded and switched instead of crashing or switching channels in a loop; ordinary 4 KB devices keep Exo's RTMP path. If dlopen of mpv itself fails, the entry is marked and hidden and playback falls back to Exo.
+- DLNA casting: not implemented.
+- TMDB metadata: off by default (opt-in). When enabled the detail page requests `api.themoviedb.org`; you can supply your own Bearer Token — credentials are never bundled in the APK.
+- Multi-user profiles: not supported (list scroll and focus position are restored when going back).
 
-## 安装
+## Installation
 
-Release 提供两个包：
+Releases provide two packages:
 
-- `TVboxOS-TV-*.apk`：电视 / 盒子，Leanback 启动，横屏 + 遥控。
-- `TVboxOS-Mobile-*.apk`：手机 / 平板，普通启动，竖屏 + 手势。按 CPU 架构拆成 5 个手机包：`arm64-v8a`（主流手机推荐）、`armeabi-v7a`（老款 32 位手机）、`x86_64` / `x86`（模拟器与 x86 平板）、`universal`（全架构合一，体积较大）。
+- `TVboxOS-TV-*.apk`: TV / TV box, Leanback launcher, landscape + remote.
+- `TVboxOS-Mobile-*.apk`: phone / tablet, normal launcher, portrait + gestures. Split by CPU architecture into 5 phone builds: `arm64-v8a` (recommended for modern phones), `armeabi-v7a` (older 32-bit phones), `x86_64` / `x86` (emulators and x86 tablets), `universal` (all ABIs in one, larger size).
 
-电视包与各手机架构包同一套数据层与播放器，功能一致，只是清单、布局与内置 CPU 架构不同。所有手机包使用同一包名与签名，每台手机任选其中一个安装即可。配置了 release keystore 时用正式签名；没有配置时自动回退 debug 签名，只适合自用与内测（此时所有包的签名一致，可互相覆盖升级）。
+The TV build and all mobile ABI builds share the same data layer and player and have identical features; only the manifest, layout and bundled CPU architecture differ. All mobile builds use the same application ID and signature, so install only one of them per phone. With a release keystore configured they are signed with it; otherwise they fall back to the debug signature, suitable for personal use and testing (all packages then share the same signature and can upgrade each other).
 
-> 从 v1.5.0 及更早的 debug 签名版本升级到 v1.6.0 及之后的正式签名版时，因签名变更**必须先卸载旧版**再安装，否则系统会提示签名冲突。v1.6.0 起同签名版本可直接覆盖升级。首次安装需允许「安装未知来源应用」。
+> Upgrading from v1.5.0 or earlier (debug-signed) to v1.6.0+ (release-signed) requires **uninstalling the old version first** because the signature changed. From v1.6.0 on, same-signature versions upgrade in place. On first install allow "Install unknown apps".
 
-## 构建与测试
+## Build & test
 
-需要 JDK 17、Android SDK 34。
+Requires JDK 17 and Android SDK 34.
 
-本地构建 release 包若要正式签名，先设置 4 个环境变量（CI 用同名 Secrets）：
+To sign a local release build, set four environment variables (CI uses identically named Secrets):
 
 ```bash
-export TVBOX_STORE_FILE="/绝对路径/tvboxos-release.jks"
-export TVBOX_STORE_PASSWORD="keystore 密码"
+export TVBOX_STORE_FILE="/absolute/path/tvboxos-release.jks"
+export TVBOX_STORE_PASSWORD="keystore password"
 export TVBOX_KEY_ALIAS="tvboxos"
-export TVBOX_KEY_PASSWORD="key 密码"
+export TVBOX_KEY_PASSWORD="key password"
 ```
 
-不设置这些变量时，release 会回退到 debug 签名以便本地调试。构建命令：
+Without them, release falls back to the debug signature for local debugging. Build commands:
 
 ```bash
 ./gradlew :app:assembleTvRelease
 ./gradlew :app:assembleMobileRelease -PmobileAbiSplits
-./gradlew :app:testTvDebugUnitTest     # 单元/集成测试（本地 JVM，无需设备）
-# 联网用例通过 TVBOX_TEST_* 环境变量注入地址后运行，默认全部跳过（仓库不含任何源地址）
-./gradlew :app:lintTvDebug             # 0 error
+./gradlew :app:testTvDebugUnitTest     # unit/integration tests (local JVM, no device)
+# Network tests run only when TVBOX_TEST_* env vars are provided; skipped by default (no source URLs in the repo)
+./gradlew :app:lintTvDebug             # 0 errors
 ```
 
-主工程不依赖 Room / KSP，持久化用 SharedPreferences + `files/data/*.json`，保证构建稳定、包体小。
+The project does not use Room / KSP; persistence is SharedPreferences + `files/data/*.json` for stable builds and a small APK.
 
-## 目录结构
+## Project layout
 
 ```
 app/src/main/java/com/tvbox/os/
@@ -182,177 +182,177 @@ app/src/main/java/com/tvbox/os/
 │           PlaybackRecovery · PlaybackWatchdog · PlaybackHeaders · PlaybackCache · PlaybackPrefetch · PlaybackLog
 ├── ui/     MainActivity · Components · theme · screens/*
 ├── util/   Utils · Crash · Perf · LanConfigServer · NetMonitor · PlaybackLocks
-app/src/tv/      电视端清单（LEANBACK_LAUNCHER）
-app/src/mobile/  手机端清单（LAUNCHER）
-docs/index.html  官网（GitHub Pages）
+app/src/tv/      TV manifest (LEANBACK_LAUNCHER)
+app/src/mobile/  Mobile manifest (LAUNCHER)
+docs/index.html  Website (GitHub Pages)
 ```
 
-## 更新记录
+## Changelog
 
-### v1.7.4（品牌图标焕新，播放逻辑不变）
+### v1.7.4 (refreshed brand icon, playback unchanged)
 
-- 重制应用图标：深色蓝青玻璃质感的电视 + 播放键造型，去掉旧版在桌面小尺寸下糊成一团的「LM / looomix」文字，小图标辨识度更高。
-- 修复自适应图标资源尺寸不规范：旧版 `ic_bg` / `ic_fg` 只有 48~192px，系统会放大到 108~432px 导致发虚；现按 mdpi~xxxhdpi 标准生成 108 / 162 / 216 / 324 / 432px 分层资源，主体位于安全区，圆形与圆角遮罩均不裁切。
-- 同步重制 Android TV 启动器横幅（320×180），手机端与电视端视觉统一。
-- 本版仅替换图片资源与版本号，不含任何播放 / 解析逻辑改动；`testMobileDebugUnitTest` 100 项全部通过，四个变体均构建成功。
+- Redesigned app icon: dark blue-cyan glass TV with a play button; removed the old "LM / looomix" text that turned into a blur at small launcher sizes.
+- Fixed non-standard adaptive icon sizes: old `ic_bg` / `ic_fg` were only 48–192 px and got upscaled to 108–432 px; now generated per mdpi–xxxhdpi at 108 / 162 / 216 / 324 / 432 px with the subject inside the safe zone, uncropped by circle and rounded masks.
+- Remade the Android TV launcher banner (320×180); phone and TV visuals now match.
+- Only image resources and version number changed; no playback / parsing logic touched. `testMobileDebugUnitTest` 100 tests passed, all four variants built.
 
-### v1.7.3 真机回归补丁（P1/P2 十项收口，版本号不变）
+### v1.7.3 (real-device regression patch — ten P1/P2 fixes, version unchanged)
 
-- 修复 mpv 永久卡在「正在起播」：加载逻辑把 `mpvReady` 当门禁，而 `mpvReady` 只有收到 `FILE_LOADED` 才置真，等于「不 loadfile 就等不到 FILE_LOADED」。改用原生实例 `mpvInited` 作为门禁——这条修复让 mpv 内核在真机上第一次真正开始加载。
-- mpv 起播看门狗：8 秒未出画 → 原地重载一次；再 8 秒仍不行 → 自动切回 ExoPlayer 并从原进度继续，同时提示「mpv 起播超时，已切回 Exo 内核」。自动回落带一次性标记，避免 Exo↔mpv 互相反弹。
-- 直播起播看门狗收紧到 9 秒（点播仍 20 秒），第二次失败不再陷入「重连 ↔ 看门狗」死循环：直播直接换下一个频道并 Toast 说明，点播才换线路。
-- 修复看门狗误杀：原先只认 `STATE_READY`，而不少直播流常驻 `BUFFERING` 却一直在出画，会被判定成起播失败并每 9 秒自动换台；改为「出过首帧或进过 READY」都算起播成功。
-- 修复「缓冲中」假遮罩：`BUFFERING` 时若 `isPlaying` 为真不再盖遮罩；`onIsPlayingChanged(true)` 也会清掉残留的 loading。
-- 新增缓冲看门狗：出过画后连续 12 秒缓冲且无报错 → 原地重连，解决断网/切网后画面冻住、既不报错也不自愈的问题（真机 WiFi 关闭 10 秒再开，5 秒内恢复出画）。
-- 直播追帧：为直播媒体项设置 `LiveConfiguration(targetOffsetMs = 4000)`；`ERROR_CODE_BEHIND_LIVE_WINDOW` 先 `seekToDefaultPosition()` 回直播边缘，6 秒未恢复才重连（原来直接整源重连，观感是周期性地黑一下再连）。
-- 网络回调补全：WiFi ↔ 移动数据直接切换时系统只给 `onAvailable`、不给 `onLost`；现在缓冲中收到 `onAvailable` 也会重建连接。
-- 文案与一致性：源加载失败统一走 `friendlyError()` 本地化；源标签标注「· 无频道」并在副标题统计；直播结束文案与按钮一致（新增「下一个频道」按钮，直播下替代「返回换线路」）；两个内核入口统一命名（Exo 页「mpv 内核」/ mpv 页「Exo 内核」）。
-- 布局：播放页与 mpv 页的顶栏/底栏分别加 `statusBarsPadding` / `navigationBarsPadding`，竖屏不再压状态栏和手势条；mpv 控制条拆成两行（播放控制 / 切集换线路退出），不再是横向滚动被切掉一半。
-- mpv 默认改为硬解（`auto-safe`，选择持久化）：原先强制软解，4K/8K 高码率直播在手机上位置不动被误判成「mpv 失效」；卡顿自救顺序改为「软解→自动转硬解→重载→仍失败自动切回 Exo」。
-- 特殊协议路由：RTSP（工程未引入 Exo RTSP 模块）直接走 mpv；16KB 页设备或 `librtmp-jni` 加载失败时 RTMP 自动改走 mpv，并记录损坏状态避免重复尝试；新增 `KernelPolicy` 单测 5 项。
-- 测试：新增「直播起播九秒判定超时」「特殊协议内核路由」单元测试；`testMobileDebugUnitTest` 100 项全通过，四个变体 `assemble` 全部成功。
+- Fixed mpv stuck on "Starting": `mpvReady` (set only after `FILE_LOADED`) was used as a gate, which required loading to get `FILE_LOADED`. The native instance flag `mpvInited` is now the gate.
+- mpv startup watchdog: no picture for 8 s → reload in place once; 8 s more → fall back to ExoPlayer from the same position with "mpv start timed out, switched back to ExoPlayer".
+- Live startup watchdog tightened to 9 s (on-demand stays 20 s); a second failure no longer loops between reconnect and watchdog — live switches directly to the next channel with a toast, on-demand switches source.
+- Watchdog false positives fixed: some live streams stay in `BUFFERING` while producing frames; "first frame rendered or ever READY" now counts as started.
+- Fixed the fake "Buffering" overlay and stale loading state.
+- New buffer watchdog: frames rendered then 12 s of buffering without error → reconnect in place (Wi-Fi off for 10 s then on recovers within 5 s on a real device).
+- Live catch-up: `LiveConfiguration(targetOffsetMs = 4000)`; `BEHIND_LIVE_WINDOW` seeks to the live edge first and reconnects only after 6 s without recovery.
+- Network callbacks completed: Wi-Fi ↔ mobile data switches deliver only `onAvailable`; buffering now rebuilds the connection on `onAvailable` too.
+- Copy and consistency: source load failures go through localized `friendlyError()`; source tabs labelled "· no channels" and counted in the subtitle; consistent live-ended copy with a new "Next channel" button; unified engine names ("mpv engine" on the Exo player, "Exo engine" on the mpv player).
+- Layout: `statusBarsPadding` / `navigationBarsPadding` on both player pages; the mpv control bar is split into two rows.
+- mpv defaults to hardware decoding (`auto-safe`, persisted); stutter self-rescue order: software → auto hardware → reload → fall back to Exo.
+- Special protocol routing: RTSP goes straight to mpv (no Exo RTSP module); RTMP switches to mpv on 16 KB page devices or when `librtmp-jni` fails; `KernelPolicy` unit tests added (5).
+- Tests: new unit tests for the 9 s live startup rule and protocol routing; `testMobileDebugUnitTest` 100 passed, all four variants assembled.
 
-### v1.7.3（播放稳定性收口 + 全项目逻辑复核）
+### v1.7.3 (playback stability + full logic review)
 
-- 新增「播放稳定性」能力：断流按字节续传、点播磁盘缓存、错误分层自愈、看门狗、换源保进度、网络恢复续播、WiFi 高性能锁、诊断日志（详见下文「播放稳定性」）。
-- 修复请求头串台：`OkHttpDataSource.Factory` 的默认请求头是合并语义，清空传入也清不掉，直播切台会沿用上一个频道的 UA/Referer；改为每条媒体独立创建数据源（新增 `PlayerHttpDataSourceFactory`）。
-- 修复看门狗无限重连：重载媒体时把「已重试」标志清零，导致起播超时后一直原地重连、永远走不到换源；现在只在真正 READY 或用户主动换集时清零。
-- 修复 mpv 卡在「正在起播」：断流、卡死、切换硬解原先各自直接 `loadfile`，绕过了 25 秒起播超时兜底；统一改为触发同一条重载链路，并把自动恢复次数限制为每条地址 2 次（不再被 `FILE_LOADED` 清零而无限循环）。
-- 修复 WiFi 高性能锁实际不生效：缺少 `CHANGE_WIFI_STATE` 权限，`createWifiLock` 抛异常后被静默吞掉；同时加引用计数，避免多画面/切内核时先退出的页面把后退出页面的锁解掉。
-- 预取请求显式带上长度，避免 `CacheDataSink` 在未知长度下写缓存不确定；线路失败记录改为只保留最近 7 天、最多 200 条，长期使用不会撑大本地存储。
-- 设置页「清理缓存」移到 IO 线程，并刷新实际占用，不再在删除文件时卡住界面。
-- 清理死代码与冗余：删除已无调用的 `playerErrorText`、`firstFrameSeq`、`PlaybackCache.release`、`PlayerTuning` 布尔重载、`L10n.init` 的无用参数。
-- README 与实现对齐：签名说明（未配置 keystore 时为 debug 签名）、字幕能力（ExoPlayer 纯文本 / mpv 图形字幕）、换源次数可配置、请求头透传方式、目录结构。
+- New "Playback stability" features: byte-level resume of truncated streams, on-demand disk cache, layered error self-healing, watchdogs, keep-position source switching, resume after network recovery, Wi-Fi high-performance lock, diagnostic log (see "Playback stability" below).
+- Fixed header leaking: `OkHttpDataSource.Factory` merges default headers; each media item now creates its own data source (`PlayerHttpDataSourceFactory`).
+- Fixed infinite watchdog reconnect: the "retried" flag was reset on every reload; now reset only on real READY or a user episode change.
+- Fixed mpv stuck on "Starting": stream end / stall / hardware-switch paths bypassed the 25 s startup timeout; all go through the same reload path, auto-recovery limited to 2 per URL.
+- Fixed the Wi-Fi high-performance lock: missing `CHANGE_WIFI_STATE` permission made `createWifiLock` fail silently; reference counting added.
+- Prefetch requests send an explicit length; source failure records keep only the last 7 days, max 200 entries.
+- Settings "Clear cache" runs on an IO thread and refreshes actual usage.
+- Dead code removed; README aligned with the implementation.
 
-### v1.7.2（移除全部内置演示源，保持纯空壳）
+### v1.7.2 (all built-in demo sources removed, pure shell)
 
-- 移除设置页与首次引导里的所有「载入演示源」按钮，以及内置的配置源、直播源、EPG 源地址。产品是空壳，不提供任何源，用户需自行填入有权访问的地址。
-- 联网解析器测试改为通过 `TVBOX_TEST_*` 环境变量注入地址，未提供则跳过；源码与仓库中不再出现任何第三方源地址。
-- 配置接口加载超时从 12 秒放宽到 30 秒、整体兜底从 18 秒放宽到 45 秒：大型配置（数百 KB、上百站点）在慢网下单是下载加解析就会超过旧的 18 秒上限，导致明明可用却被判「接口响应超时」。现在慢网也能正常载入，死链场景仍保留超时回落缓存。
-- 全项目代码审查修复：HLS 加密分片的相对密钥 URI 现在按播放列表目录解析、解密失败改为报错而非写出密文；修复暂停/恢复时旧任务误删新任务引用与状态覆盖的竞态；切播放内核时结束旧 Activity，避免返回键回到仍在播放的实例；局域网遥控监听由单槽改为按页面区分，退出播放器后手机遥控不再失效；EPG 兼容 `+08:00` 时区写法、XMLTV gzip 解压加大小上限防 OOM；"跟随系统"语言不再被切换记录污染；DoH 解析失败回退系统 DNS。
+- Removed every "load demo source" button and every built-in config, live and EPG address. The product is a shell; users enter addresses they are authorized to access.
+- Network parser tests take addresses from `TVBOX_TEST_*` env vars and are skipped otherwise; no third-party source addresses remain in source or repo.
+- API load timeout relaxed from 12 s to 30 s (overall 45 s) so large configs load on slow networks; dead links still fall back to cache.
+- Full code review fixes: relative HLS key URIs resolved against the playlist directory, decrypt failures reported instead of writing ciphertext; pause/resume race fixed; old player activity finished on engine switch; LAN remote listener kept per page; EPG `+08:00` offsets and gzip size limit; "Follow system" language no longer polluted by switching; DoH falls back to system DNS on failure.
 
-### v1.7.1（下载不再假成功 + EPG 解析增强）
+### v1.7.1 (downloads no longer fake success + EPG parsing)
 
-- **下载不再「假完成」**：源站把网页、错误页、JSON 以 HTTP 200 返回时，过去会被存成 `.mp4` 并标记「已完成」，点播放才报错。现在下载结束会校验 Content-Type 与文件头，发现是网页/文本/播放列表就置为失败并给出人话原因（「源返回的是网页，不是视频」），同时清掉无效残片，不再白占空间。
-- **线路是网页时直接失败**：解析接口明确告知「这条线路是站点网页」时，不再静默按原地址下载，避免把 HTML 当媒体存下来。
-- **下载队列不再卡死**：任务在「解析失败 / 地址为空」等提前返回的分支里没有把任务移出运行表、也没触发补位调度，队列会卡在 2 个并发不动；现在所有出口统一收尾，30 个任务能连续跑完。
-- **「缓存本片」不再一次塞满队列**：长剧一部上千集，过去会瞬间堆出上千个任务拖垮列表与存储；现单次最多加入 30 集，并用 Toast 说明「已加入前 30 集（本线路共 N 集）」。
-- **EPG 支持 .gz 源**：不少 XMLTV 源以 gzip 包提供，过去被当文本读成乱码；现在按 gzip 魔数自动解压。
-- **EPG 数字台号**：支持把 XMLTV 里数字形式的 channel id 按 `display-name` 映射成台名。
-- **官网文案**：去掉与其它项目的比较表述，只描述本项目实际情况。
+- Downloads validate Content-Type and file headers; web pages, error pages or JSON returned with HTTP 200 are marked failed with a human-readable reason and invalid fragments are removed.
+- Sources that are website pages fail immediately instead of silently downloading HTML as media.
+- Download queue no longer stalls on early-return branches; all exits settle the task and schedule the next one.
+- "Cache this title" adds at most 30 episodes at once and explains "Added the first 30 episodes (N in this source)".
+- EPG supports `.gz` sources (auto-decompressed by gzip magic) and numeric channel ids mapped through `display-name`.
+- Website copy no longer compares with other projects.
 
-### v1.7.0（离线下载 / 图形字幕 / 多语言 / 多画面）
+### v1.7.0 (offline downloads / bitmap subtitles / languages / multi-view)
 
-- 新增离线下载（HLS 分片解析、AES-128 解密、合并成可播放文件，支持暂停/续传/重试/删除）。
-- 新增 PGS/VobSub 图形字幕支持、多语言与 RTL 布局、多画面同屏。
+- Offline downloads: HLS segment parsing, AES-128 decryption, merging into a playable file; pause/resume/retry/delete.
+- PGS/VobSub bitmap subtitles, multi-language and RTL layout, same-screen multi-view.
 
-### v1.6.9（直播列表去重 + 分组名清理）
+Earlier versions: see the Chinese [README.zh-Hans.md](README.zh-Hans.md) or the git history.
 
-- 同一个台在源里挂了几十条备用地址（东方卫视 39 条、CCTV1 31 条）时，列表过去会铺出几十张同名卡片；现在按台名只保留第一条，4089 条频道降到 2274 条，节目单也不再重复行。
-- txt 源的分组行用全角逗号（`【卫视频道】，#genre#`）时，分组名尾巴会残留一个「，」，已清掉。
-- 顺带修正了 `load()` 里 `distinctBy { it.url }` 只作用在 txt 分支、m3u 分支没去重的写法问题。
+### v1.6.9 (live list de-duplication + group name cleanup)
 
-### v1.6.8（节目单可点播 + 英文台名映射）
+- When one channel carried dozens of fallback URLs (39 for Dragon TV, 31 for CCTV-1), the list used to render dozens of duplicate cards with the same name; now only the first entry per channel name is kept — 4,089 channels dropped to 2,274, and the TV guide no longer shows duplicate rows.
+- txt sources whose group line uses a full-width comma (`【卫视频道】，#genre#`) left a trailing "，" in the group name; it is now stripped.
+- Also fixed `load()` where `distinctBy { it.url }` only ran on the txt branch and not on the m3u branch.
 
-- 节目单里点频道名（左侧台标/台名）可直接切到该频道播放，不用再退回列表找台。
-- EPG 增加英文台名 → 中文台名的常见映射（Hunan TV→湖南卫视、Beijing Satellite TV→北京卫视、Jiangsu Satellite TV→江苏卫视 等 25 个台），只有英文台名的源也能对上中文节目表。
-- 顺带修正官网电视端 APK 下载链接指向旧 tag 的问题。
+### v1.6.8 (clickable guide channels + English channel-name mapping)
 
-### v1.6.7（我的页支持直接删除 + EPG 匹配修复）
+- Tapping a channel name (logo/name on the left) in the TV guide now switches straight to that channel instead of going back to the list to find it.
+- EPG now maps 25 common English channel names to Chinese ones (Hunan TV → 湖南卫视, Beijing Satellite TV → 北京卫视, Jiangsu Satellite TV → 江苏卫视, etc.), so sources with only English names can match a Chinese programme guide.
+- Also fixed the website's TV APK download link pointing at an old tag.
 
-- 「我的」页收藏海报支持长按直接取消收藏（Toast 提示片名），不用再跳进详情页。
-- 播放记录每行新增「✕」单条删除，底部「清空播放记录」仍在；收藏/历史都是本地数据，删完即时刷新。
-- EPG 频道匹配增强：`tvg-id` 形如 `CCTV10.cn@SD` 时会逐段截短去匹配 XMLTV 的 `CCTV10`，并去掉频道名里的「(720p)」「高清」等后缀再归一化匹配。
+### v1.6.7 (direct delete on the Me tab + EPG matching fixes)
 
-### v1.6.6（详情页返回键）
+- On the "Me" tab, long-pressing a favorite poster removes it immediately (with a toast showing the title), without opening the detail page.
+- Each watch-history row now has a "✕" delete button while "Clear watch history" stays at the bottom; favorites and history are local and refresh instantly.
+- EPG channel matching improved: `tvg-id` values like `CCTV10.cn@SD` are shortened piece by piece to match XMLTV's `CCTV10`; suffixes such as "(720p)" and "HD" are stripped before normalized matching.
 
-- 详情页海报铺满状态栏区域，返回键改为下移状态栏高度，避免被系统状态栏盖住导致点不到（之前只能靠系统返回/手势）。
+### v1.6.6 (detail page back button)
 
-### v1.6.5（列表海报修复）
+- The detail page poster now extends behind the status bar, and the back button is shifted down by the status-bar height so the system bar no longer covers it (previously only the system back gesture worked).
 
-- JSON 采集站列表优先请求 `ac=detail`：苹果 CMS 的 `ac=list` 常省略 `vod_pic`，导致列表页整片空海报；`detail` 列表既带封面又带分页。
-- 站点不可用时仍然按 v1.6.4 逻辑给出可读原因与重试。
+### v1.6.5 (list poster fix)
 
-### v1.6.4（列表失败不再伪装成空分类）
+- JSON CMS sites now request `ac=detail` first for list pages: Apple CMS `ac=list` often omits `vod_pic`, leaving a whole list page with blank posters; `detail` returns both covers and pagination.
+- Unavailable sites still show a readable reason and retry button per v1.6.4.
 
-- CMS 站点网络不通或整体超时时，`CmsApi.list` 现在抛出可读异常（「站点没有响应，可能已失效」/「请求超时，站点可能已失效」），不再返回空列表。
-- 站点浏览页据此区分「分类确实为空」与「站点请求失败」，失败时给出原因并提供「重试」按钮，不再笼统显示「这个分类下没有内容」。
+### v1.6.4 (list failures no longer disguised as empty categories)
 
-### v1.6.3（真机 UI 收尾）
+- When a CMS site is unreachable or times out, `CmsApi.list` now throws a readable exception ("Site did not respond — it may be offline" / "Request timed out — the site may be offline") instead of returning an empty list.
+- The site browser now distinguishes "this category is really empty" from "the site request failed", showing the reason and a "Retry" button instead of a generic "No content in this category".
 
-- 直播 / 我的 / 设置 / 站点浏览 / 搜索 / 详情 / 节目单统一补状态栏内边距，标题不再被状态栏裁掉（真机 Android 17 上复现并验证）。
-- 设置页输入框获得焦点时页面随键盘收缩（`adjustResize` + IME 内边距），收起键盘后标题与内容位置保持不变。
+### v1.6.3 (real-device UI polish)
 
-### v1.6.2（真机体验修复）
+- Added status-bar padding across Live TV / Me / Settings / Site browser / Search / Detail / TV guide so titles are no longer clipped by the status bar (reproduced and verified on an Android 17 device).
+- On Settings, focusing an input shrinks the page with the keyboard (`adjustResize` + IME padding); after dismissing the keyboard the title and content stay in place.
 
-- 修复软键盘弹出后整页被顶起、返回后标题卡在状态栏下方的问题（输入页改 `adjustResize` 并给滚动容器加 IME 内边距）。
-- 播放器出错时自动收起字幕 / 设置弹层，错误提示不再压住面板。
-- 播放失败提示去掉 `ERROR_CODE_*` 原始码，只保留可照做的中文说明，错误码改记日志。
-- 缓冲 / 起播改为屏幕中央「缓冲中…」，取代右上角几乎看不见的小转圈。
-- 首次引导调整：填入直播源地址后提示需要再点「只看直播」才加载。
+### v1.6.2 (real-device UX fixes)
 
-### v1.6.1（稳定性与清理）
+- Fixed the whole page being pushed up when the soft keyboard opens and the title getting stuck under the status bar after going back (input pages use `adjustResize` and scroll containers get IME padding).
+- On player errors, subtitle/settings sheets now collapse automatically so the error message no longer covers the panel.
+- Playback failure messages drop raw `ERROR_CODE_*` codes and keep only actionable localized text; raw codes go to the log.
+- Buffering / starting now shows a centered "Buffering…" label instead of a tiny spinner in the top-right corner.
+- First-run guide: after entering a live source URL it now tells you to tap "Live only" to load it.
 
-- 修复局域网遥控命令在 HTTP 线程直接调用播放器的问题，统一切回主线程，避免跨线程操作 ExoPlayer 抛异常。
-- 修复局域网配置页二维码端口在服务启动前取到 `-1` 的问题，扫码地址现在始终可用。
-- 修复「换线路 / 切台」遇到两条线路共用同一个播放地址时不重新加载、停在黑屏的问题（引入加载序号）。
-- 播放器数据源改用 `DefaultDataSource`，按 scheme 分派 http / rtmp / udp / 本地文件，RTMP 链接与本地文件不再必然失败。
-- 解析失败时区分「网页分享页」与「直链」：分享页直接给出「需站点解析、换线路」的人话提示，而不是交给 ExoPlayer 报错码。
-- 解析与采集全部加整体超时（列表 / 详情 / 搜索 12 秒、单站搜索 10 秒、解析接口 5 秒），脏站点不会再把界面拖住。
-- 网络层拒绝非 2xx 响应、限制单响应 16MB，异常大响应不再可能把内存打爆。
-- 直播测速改为受控并发（32 路），200 个频道从 30 秒以上降到个位数秒；播放器复用直播页刚拉过的频道列表，不再重复下载 400KB。
-- 首页在「配置里全是 JS 爬虫站」时给出明确说明，不再只显示一个空站点区。
-- 存储层加就绪保护，未初始化时读写收藏 / 历史安全返回；清缓存优先走 Coil 的 DiskCache，不再直接删正在使用的目录。
-- 崩溃兜底在没有上层处理器时终止进程，避免异常被吞后卡在半死状态。
-- 关闭 Android 系统备份（`allowBackup=false`），数据只在本机私有目录。
-- 清理未使用的组件与字段（`Chip` / `Dot` / `Tag` / `quickSearch` / `spider` / `ext` / `UiMemory.clear` / `Repo.loading`）。
+### v1.6.1 (stability & cleanup)
 
-## 播放稳定性
+- Fixed LAN remote commands calling the player on an HTTP thread; everything dispatches to the main thread so cross-thread ExoPlayer access no longer throws.
+- Fixed the QR-code port reading `-1` before the LAN config server started; the scan URL is now always valid.
+- Fixed "switch line / channel" staying black when two lines share the same playback URL and no reload happened (added a load sequence counter).
+- Player data source now uses `DefaultDataSource`, dispatching by scheme across http / rtmp / udp / local files, so RTMP links and local files no longer always fail.
+- Parse failures now distinguish "web share page" from "direct link": share pages show "needs site parsing — switch line" instead of an ExoPlayer error code.
+- Overall timeouts added to parsing and CMS calls (list / detail / search 12 s, per-site search 10 s, parse API 5 s), so bad sites cannot freeze the UI.
+- Network layer rejects non-2xx responses and caps a single response at 16 MB, so huge responses cannot exhaust memory.
+- Live speed tests use bounded concurrency (32), cutting 200 channels from 30+ s to single digits; the player reuses the channel list just fetched by the Live tab instead of downloading 400 KB again.
+- Home now explains clearly when the config contains only JS crawler sites instead of showing an empty site section.
+- Storage layer has an initialized guard: reads/writes of favorites/history before init return safely; cache clearing prefers Coil's DiskCache instead of deleting a directory in use.
+- The crash guard terminates the process when no outer handler exists instead of leaving a half-dead state after swallowing an exception.
+- Android system backup disabled (`allowBackup=false`); data stays only in the app's private directory.
+- Removed unused components and fields (`Chip` / `Dot` / `Tag` / `quickSearch` / `spider` / `ext` / `UiMemory.clear` / `Repo.loading`).
 
-播放链路按「同源自愈 → 换线路保进度 → 跨站兜底」三层设计，所有开关都在 设置 → 播放稳定性：
+## Playback stability
 
-- **请求头可透传**：支持 `url|Referer=...|User-Agent=...`、`#EXTVLCOPT:http-referer=...` 与站点/频道自带头；直播切台会重置 header，不会串用上一个台的 UA。
-- **断流恢复**：固定长度响应被 CDN 提前掐断时，按已读字节从断点重开，连续 3 次上限，读到数据即清零。
-- **点播磁盘缓存**：默认 512MB（可关 / 256MB / 512MB / 1GB / 2GB），回拖、重播、切回同一集直接读本地；直播不写缓存，避免无限增长。
-- **错误分层**：网络类先同源从当前位置重连（默认 1 次），解码类先尝试切 mpv 软解，解析/HTTP 错误才换源，DRM/输出错误直接给明确提示。
-- **看门狗**：起播 20 秒未就绪原地重连一次；已就绪但位置和缓冲 10 秒不前进判定卡死，先重连再换源。
-- **换源保进度**：手动换线路、自动换源、跨站换源、切内核都会带当前进度与倍速；切内核还会带已解析地址与请求头，不再重新请求详情。
-- **网络与功耗**：播放期间可选保持 WiFi 高性能锁；网络恢复后从当前位置续播；切后台默认暂停并落盘进度。
-- **缓冲三档**：省流 2s/10s、标准 15s/30s、稳定 30s/120s（min/max），直播仍可单独开低延迟。
-- **下一集预取**（默认关）：只对直链、只在非计费网络，最多预取 32MB 到点播缓存。
-- **诊断日志**：内存保留最近 200 条（阶段 / host+path / 错误码 / 重连与卡死事件），设置页可导出；不记录 URL 参数。
+The playback chain is designed in three layers — "same-source self-healing → keep-position source switch → cross-site fallback". All switches are in Settings → Playback stability:
 
-已知限制：
+- **Header pass-through**: supports `url|Referer=...|User-Agent=...`, `#EXTVLCOPT:http-referer=...` and site/channel headers; live channel changes reset headers.
+- **Truncated stream recovery**: when a fixed-length response is cut early by the CDN, re-opens from the bytes already read, up to 3 consecutive times, reset as soon as data arrives.
+- **On-demand disk cache**: default 512 MB (off / 256 MB / 512 MB / 1 GB / 2 GB); seeking back, replaying or returning to the same episode reads locally; live streams are not cached.
+- **Layered errors**: network errors reconnect to the same source from the current position (default 1 try), decode errors try mpv software decoding first, resolve/HTTP errors switch source, DRM/output errors show a clear message.
+- **Watchdogs**: 20 s startup timeout reconnects in place once; once ready, 10 s without position/buffer progress is treated as stalled — reconnect first, then switch source.
+- **Keep position on source switch**: manual, automatic, cross-site source switches and engine switches all carry the current position and speed; engine switch also carries the resolved URL and headers.
+- **Network & power**: optional Wi-Fi high-performance lock while playing; resumes from the current position after network recovery; pauses and saves progress when sent to background.
+- **Three buffer profiles**: Data saver 2s/10s, Standard 15s/30s, Stable 30s/120s (min/max); live can still enable low latency separately.
+- **Next-episode prefetch** (off by default): direct links only, unmetered networks only, up to 32 MB into the on-demand cache.
+- **Diagnostic log**: keeps the latest 200 entries in memory (stage / host+path / error code / reconnect and stall events), exportable from Settings; URL parameters are never logged.
 
-- 缓存只在点播生效；关闭立即生效，改上限需要重启应用（运行中的缓存目录不能强拆）。带一次性签名且主机/路径也变化的源仍会 cache miss，这是预期行为。
-- mpv 需要 Android 8.0+ 且设备 ABI 完整；不满足时自动回落 ExoPlayer。
-- 自动切内核只尝试一次，避免两个内核之间来回跳；仍失败会提示换线路。
-- release 包默认用 debug 证书签名（未配置正式 keystore 时），仅适合自用与内测。
+Known limits:
 
-## 隐私说明
+- Cache only applies to on-demand video; disabling takes effect immediately, changing the limit needs an app restart (a cache directory in use cannot be torn down). Sources with one-time signatures that also change host/path will still miss the cache — expected.
+- mpv requires Android 8.0+ and complete device ABIs; otherwise playback falls back to ExoPlayer automatically.
+- Automatic engine switching is tried only once to avoid ping-ponging between engines; if it still fails you are asked to switch source.
+- Release builds are signed with the debug certificate unless a release keystore is configured; suitable for personal use and testing only.
 
-本项目不收集、不上传任何个人信息，也不含统计 SDK 或广告 SDK。
+## Privacy
 
-- 设置、收藏、观看记录、片头片尾标记、站点置顶/隐藏、崩溃日志只写入本机应用私有目录。
-- 所有网络请求（接口、直播源、节目单、字幕、图片）均由你的操作直接发起，指向你自己填写的第三方地址；这些第三方如何记录请求，取决于它们自己的隐私政策。
-- 局域网配置页只在你主动打开时监听 8899，关闭页面即停止；提交内容只写入本机。
-- 卸载应用会删除上述全部本地数据。
+This project collects and uploads no personal information and contains no analytics or ad SDKs.
 
-## 免责声明
+- Settings, favorites, watch history, intro/outro marks, pinned/hidden sites and crash logs are written only to the app's private directory.
+- All network requests (API, live sources, TV guide, subtitles, images) are initiated directly by your actions and point to third-party addresses you entered yourself; how those third parties log requests depends on their own privacy policies.
+- The LAN config page listens on port 8899 only while you keep it open and stops when you close it; submitted content is written only to this device.
+- Uninstalling the app deletes all of the above local data.
 
-本项目是**不含任何内容的通用播放外壳**：不内置、不托管、不推荐、不索引任何影视作品、直播流或接口地址，只解析和使用你自己填写的第三方源；不执行第三方 JS/JAR 爬虫脚本，无账号、无支付、无分成；不收集、不上传个人信息。
+## Disclaimer
 
-请在法律允许的范围内使用，并注意以下要点：
+This project is a **general-purpose playback shell that contains no content**: it does not bundle, host, recommend or index any films, live streams or API addresses; it only parses and uses third-party sources you enter yourself; it does not execute third-party JS/JAR crawler scripts; there are no accounts, payments or revenue sharing; no personal information is collected or uploaded.
 
-- 仅接入你**依法有权访问**的源（自建媒体服务器、已获授权的服务、公开许可内容）；不得用于未授权向公众提供作品、无证转播广播电视信号、规避技术措施、商业性盗播或转售。
-- 第三方源的合法性、安全性与其授权状况由该源运营者与你自己负责；维护者不作审查、监控、推荐或背书。
-- 仅从本仓库 Releases 与官网安装；第三方渠道的同名安装包可能被二次打包或植入恶意代码，与本项目无关。
-- 应用允许 HTTP 明文请求；「手机配置电视」会在本机 8899 端口监听，token 仅为弱防护——请只在可信局域网使用，不要映射到公网。
-- 本项目按「现状」提供，不作任何担保；无偿开源，无技术支持与更新义务。依法不得排除的责任不受责任限制条款影响。
-- 代码许可依 MIT License，本声明不构成对 MIT 许可的限缩；两者冲突时，代码许可事项以 `LICENSE` 为准。
+Please use it within the law and note the following:
 
-**完整条款（定义、技术边界、通知—处置程序、责任限制、适用法律与争议解决）见 [`DISCLAIMER.md`](DISCLAIMER.md)。** 下载、安装或运行即视为已阅读并同意该声明；如不同意，请停止使用并删除全部副本。本声明不构成法律意见，亦不能替代你就具体情形咨询执业律师。
+- Only connect to sources you are **lawfully authorized to access** (self-hosted media servers, licensed services, publicly licensed content). Do not use it to provide works to the public without authorization, rebroadcast broadcast signals without a license, circumvent technical measures, or commercially pirate or resell.
+- The legality, safety and licensing of third-party sources are the responsibility of the source operators and yourself; the maintainer does not review, monitor, recommend or endorse them.
+- Install only from this repository's Releases and the official website; same-name packages from third-party channels may be repackaged or contain malware and are unrelated to this project.
+- The app allows plain HTTP requests; "Configure TV from phone" listens on local port 8899 with only a weak token — use it only on trusted LANs and never expose it to the internet.
+- The project is provided "as is" without warranty of any kind; it is free and open source with no support or update obligation. Liability that cannot be excluded by law is not affected by this limitation.
+- Code is licensed under the MIT License; this statement does not restrict the MIT License; where they conflict, `LICENSE` governs code licensing matters.
 
-## 许可
+**Full terms (definitions, technical scope, notice-and-takedown, limitation of liability, governing law and dispute resolution) are in [`DISCLAIMER.md`](DISCLAIMER.md).** Downloading, installing or running the app means you have read and agreed to this statement; if not, stop using it and delete all copies. This statement is not legal advice and cannot replace consulting a licensed lawyer about your specific situation.
 
-MIT License，详见 [LICENSE](LICENSE)。
+## License
+
+MIT License, see [LICENSE](LICENSE).

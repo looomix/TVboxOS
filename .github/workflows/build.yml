@@ -46,7 +46,7 @@ jobs:
             echo "No keystore secret, release falls back to debug signing."
           fi
 
-      # 依赖下载偶发被 Maven Central 429 限流，每个 Gradle 步骤失败后自动重试，最多 3 次
+      # Maven Central occasionally rate-limits dependency downloads with 429; each Gradle step retries automatically up to 3 times
       - name: Android lint
         run: |
           for i in 1 2 3; do
