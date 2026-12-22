@@ -24,6 +24,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -106,6 +107,13 @@ private fun Hero(config: AppConfig, tv: Boolean, onOpenSearch: () -> Unit, onOpe
     // 有壁纸或深色主题时才用白色文字/深色遮罩；浅色主题无壁纸时用随主题变化的浅色卡片，避免出现大黑块
     val onDark = hasWallpaper || Palette.dark
     val shape = HeroShape
+    // 背景直接画在最外层卡片上（而不是内部 fillMaxSize 子节点），圆角裁切后整张卡片颜色连续，
+    // 不会再出现浅色主题下内层发灰/发白的方块边界；装饰光晕放进 matchParentSize 容器，也不参与卡片高度测量。
+    val bgBrush: Brush? = when {
+        hasWallpaper -> null
+        Palette.dark -> Brush.linearGradient(listOf(Color(0xFF16233D), Color(0xFF0B1220), Color(0xFF07090D)))
+        else -> Brush.linearGradient(listOf(Surface1, Surface2, Surface1))
+    }
     Box(
         Modifier
             .fillMaxWidth()
@@ -113,53 +121,46 @@ private fun Hero(config: AppConfig, tv: Boolean, onOpenSearch: () -> Unit, onOpe
             .heightIn(min = if (tv) 206.dp else 198.dp)
             .softShadow(shape, 8.dp)
             .clip(shape)
+            .then(if (bgBrush != null) Modifier.background(bgBrush) else Modifier)
             .border(1.dp, if (onDark) Color.White.copy(alpha = 0.08f) else Line, shape)
     ) {
         if (hasWallpaper) {
             AsyncImage(
                 model = config.wallpaper,
                 contentDescription = null,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.matchParentSize(),
                 contentScale = ContentScale.Crop
             )
-        } else {
-            Box(
-                Modifier.fillMaxSize().background(
-                    if (Palette.dark) {
-                        Brush.linearGradient(listOf(Color(0xFF16233D), Color(0xFF0B1220), Color(0xFF07090D)))
-                    } else {
-                        Brush.linearGradient(listOf(Surface1, Surface2, Surface1))
-                    }
-                )
-            )
         }
-        Box(
-            Modifier
-                .size(240.dp)
-                .align(Alignment.TopEnd)
-                .background(
-                    Brush.radialGradient(listOf(Brand.copy(alpha = if (Palette.dark) 0.35f else 0.22f), Color.Transparent)),
-                    RoundedCornerShape(50)
-                )
-        )
-        Box(
-            Modifier
-                .size(200.dp)
-                .align(Alignment.BottomStart)
-                .background(
-                    Brush.radialGradient(listOf(Accent.copy(alpha = if (Palette.dark) 0.18f else 0.16f), Color.Transparent)),
-                    RoundedCornerShape(50)
-                )
-        )
-        if (onDark) {
-            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0x1A000000), Color(0xF0070A14)))))
+        Box(Modifier.matchParentSize()) {
+            Box(
+                Modifier
+                    .size(240.dp)
+                    .align(Alignment.TopEnd)
+                    .background(
+                        Brush.radialGradient(listOf(Brand.copy(alpha = if (Palette.dark) 0.35f else 0.22f), Color.Transparent)),
+                        CircleShape
+                    )
+            )
+            Box(
+                Modifier
+                    .size(200.dp)
+                    .align(Alignment.BottomStart)
+                    .background(
+                        Brush.radialGradient(listOf(Accent.copy(alpha = if (Palette.dark) 0.18f else 0.16f), Color.Transparent)),
+                        CircleShape
+                    )
+            )
+            if (onDark) {
+                Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(Color(0x1A000000), Color(0xF0070A14)))))
+            }
         }
         // 居中英雄区：品牌名 + 标语 + 数据胶囊 + 操作按钮
         Column(
             Modifier
                 .align(Alignment.Center)
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp),
+                .padding(horizontal = 16.dp, vertical = 14.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
@@ -241,22 +242,23 @@ private fun QuickCard(
 ) {
     MediaCard(modifier, onClick = onClick) {
         Row(
-            Modifier.fillMaxSize().padding(horizontal = 12.dp),
+            Modifier.fillMaxSize().padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
-                Modifier.size(42.dp).background(accent.copy(alpha = 0.16f), RoundedCornerShape(Radius.sm)),
+                Modifier.size(34.dp).background(accent.copy(alpha = 0.16f), RoundedCornerShape(Radius.sm)),
                 contentAlignment = Alignment.Center
-            ) { Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(22.dp)) }
-            Spacer(Modifier.width(10.dp))
+            ) { Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(19.dp)) }
+            Spacer(Modifier.width(7.dp))
             Column(Modifier.weight(1f)) {
-                Text(title, color = TextMain, fontSize = AppType.section, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                // 两列卡片较窄：德语/俄语等长标题允许折成两行完整显示，不再被截成 “My favor…”
+                Text(title, color = TextMain, fontSize = 14.sp, lineHeight = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.height(2.dp))
-                Text(subtitle, color = TextSub, fontSize = AppType.caption, lineHeight = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(subtitle, color = TextSub, fontSize = AppType.caption, lineHeight = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
             Icon(
                 Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                contentDescription = null, tint = TextSub, modifier = Modifier.size(20.dp)
+                contentDescription = null, tint = TextSub, modifier = Modifier.size(16.dp)
             )
         }
     }

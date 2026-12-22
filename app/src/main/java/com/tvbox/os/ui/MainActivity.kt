@@ -159,16 +159,30 @@ private val STACK_SAVER = Saver<List<Dest>, String>(
 )
 
 class MainActivity : ComponentActivity() {
+    /** 系统深浅色（跟随系统配色用）。Manifest 固定了 uiMode，切换时 Activity 不重建，
+     *  这里从 onConfigurationChanged 直接取系统最新配置，避免浅色/深色切换后界面颜色不跟手。 */
+    private val systemNight = androidx.compose.runtime.mutableStateOf(false)
+
+    private fun isNight(cfg: android.content.res.Configuration): Boolean =
+        (cfg.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+            android.content.res.Configuration.UI_MODE_NIGHT_YES
+
     override fun attachBaseContext(newBase: android.content.Context) {
         // 多语言（#36）：套一层带目标 Locale / RTL 的 Context
         super.attachBaseContext(com.tvbox.os.util.L10n.wrap(newBase))
     }
 
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        systemNight.value = isNight(newConfig)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, false)
+        systemNight.value = isNight(resources.configuration)
         setContent {
-            TVBoxTheme {
+            TVBoxTheme(systemDarkOverride = systemNight.value) {
                 com.tvbox.os.ui.theme.RtlProvider {
                     SystemBarEffect()
                     AppRoot()

@@ -183,8 +183,10 @@ private fun typography(): Typography = Typography(
 )
 
 @Composable
-fun TVBoxTheme(content: @Composable () -> Unit) {
-    val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
+fun TVBoxTheme(systemDarkOverride: Boolean? = null, content: @Composable () -> Unit) {
+    // 固定了 uiMode 的 Activity 在系统切换深浅色时不会重建，isSystemInDarkTheme() 读到的配置可能滞后；
+    // 调用方可通过 onConfigurationChanged 把最新的系统深浅色传进来覆盖。
+    val systemDark = systemDarkOverride ?: androidx.compose.foundation.isSystemInDarkTheme()
     // 读取 theme 状态建立订阅，主题变化会触发本 composable 重组
     Palette.theme // 读取以订阅主题变化
     // refresh 会写 Palette.dark 状态：放进 SideEffect，避免在组合阶段产生副作用
