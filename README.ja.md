@@ -52,16 +52,17 @@ Kotlin + Jetpack Compose で書かれた Android 向け動画プレーヤーシ�
 Releases には 2 つのパッケージがあります。
 
 - `TVboxOS-TV-*.apk`：TV / TV ボックス向け。Leanback ランチャー、横画面＋リモコン。
-- `TVboxOS-Mobile-*.apk`：スマホ / タブレット向け。通常ランチャー、縦画面＋ジェスチャー。
+- `TVboxOS-Mobile-*.apk`：スマホ / タブレット向け。通常ランチャー、縦画面＋ジェスチャー。CPU アーキテクチャ別に 5 種類のスマホ用ビルドを用意：`arm64-v8a`（現行スマホ推奨）、`armeabi-v7a`（旧型 32bit スマホ）、`x86_64` / `x86`（エミュレータ・x86 タブレット）、`universal`（全 ABI 同梱・サイズ大）。
 
-両者は同じデータ層とプレーヤーを共有します。リリース用 keystore 未設定時はデバッグ署名になります（個人利用・テスト向け）。
+TV 版と各スマホ用ビルドは同じデータ層とプレーヤーを共有し、機能は同一です。違いはマニフェスト、レイアウト、同梱 CPU アーキテクチャのみ。スマホ用ビルドはすべて同じパッケージ名・署名なので、1 台につき 1 つだけインストールしてください。リリース用 keystore 未設定時はデバッグ署名になります（個人利用・テスト向け）。
 
 ## ビルド
 
 JDK 17 と Android SDK 34 が必要です。
 
 ```bash
-./gradlew :app:assembleTvRelease :app:assembleMobileRelease
+./gradlew :app:assembleTvRelease
+./gradlew :app:assembleMobileRelease -PmobileAbiSplits
 ./gradlew :app:testTvDebugUnitTest
 ./gradlew :app:lintTvDebug
 ```

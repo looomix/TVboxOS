@@ -143,9 +143,9 @@ Website & downloads: https://looomix.github.io/TVboxOS/ ｜ Current version 1.7.
 Releases provide two packages:
 
 - `TVboxOS-TV-*.apk`: TV / TV box, Leanback launcher, landscape + remote.
-- `TVboxOS-Mobile-*.apk`: phone / tablet, normal launcher, portrait + gestures.
+- `TVboxOS-Mobile-*.apk`: phone / tablet, normal launcher, portrait + gestures. Split by CPU architecture into 5 phone builds: `arm64-v8a` (recommended for modern phones), `armeabi-v7a` (older 32-bit phones), `x86_64` / `x86` (emulators and x86 tablets), `universal` (all ABIs in one, larger size).
 
-Both share the same data layer and player and have identical features; only the manifest and layout differ. With a release keystore configured they are signed with it; otherwise they fall back to the debug signature, suitable for personal use and testing (both packages then share the same signature and can upgrade each other).
+The TV build and all mobile ABI builds share the same data layer and player and have identical features; only the manifest, layout and bundled CPU architecture differ. All mobile builds use the same application ID and signature, so install only one of them per phone. With a release keystore configured they are signed with it; otherwise they fall back to the debug signature, suitable for personal use and testing (all packages then share the same signature and can upgrade each other).
 
 > Upgrading from v1.5.0 or earlier (debug-signed) to v1.6.0+ (release-signed) requires **uninstalling the old version first** because the signature changed. From v1.6.0 on, same-signature versions upgrade in place. On first install allow "Install unknown apps".
 
@@ -165,7 +165,8 @@ export TVBOX_KEY_PASSWORD="key password"
 Without them, release falls back to the debug signature for local debugging. Build commands:
 
 ```bash
-./gradlew :app:assembleTvRelease :app:assembleMobileRelease
+./gradlew :app:assembleTvRelease
+./gradlew :app:assembleMobileRelease -PmobileAbiSplits
 ./gradlew :app:testTvDebugUnitTest     # unit/integration tests (local JVM, no device)
 # Network tests run only when TVBOX_TEST_* env vars are provided; skipped by default (no source URLs in the repo)
 ./gradlew :app:lintTvDebug             # 0 errors

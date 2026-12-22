@@ -143,9 +143,9 @@ Android 影視播放殼，Kotlin + Jetpack Compose 一套程式碼，同時產�
 Release 提供兩個包：
 
 - `TVboxOS-TV-*.apk`：電視 / 盒子，Leanback 啟動，橫屏 + 遙控。
-- `TVboxOS-Mobile-*.apk`：手機 / 平板，普通啟動，豎屏 + 手勢。
+- `TVboxOS-Mobile-*.apk`：手機 / 平板，普通啟動，豎屏 + 手勢。依 CPU 架構拆成 5 個手機包：`arm64-v8a`（主流手機推薦）、`armeabi-v7a`（舊款 32 位元手機）、`x86_64` / `x86`（模擬器與 x86 平板）、`universal`（全架構合一，體積較大）。
 
-兩個包同一套資料層與播放器，功能一致，只是清單與佈局不同。配置了 release keystore 時用正式簽名；沒有配置時自動回退 debug 簽名，只適合自用與內測（此時兩個包的簽名一致，可互相覆蓋升級）。
+電視包與各手機架構包同一套資料層與播放器，功能一致，只是清單、佈局與內建 CPU 架構不同。所有手機包使用同一包名與簽名，每台手機任選其一安裝即可。配置了 release keystore 時用正式簽名；沒有配置時自動回退 debug 簽名，只適合自用與內測（此時所有包的簽名一致，可互相覆蓋升級）。
 
 > 從 v1.5.0 及更早的 debug 簽名版本升級到 v1.6.0 及之後的正式簽名版時，因簽名變更**必須先解除安裝舊版**再安裝，否則系統會提示簽名衝突。v1.6.0 起同簽名版本可直接覆蓋升級。首次安裝需允許「安裝未知來源應用」。
 
@@ -165,7 +165,8 @@ export TVBOX_KEY_PASSWORD="key 密碼"
 不設定這些變數時，release 會回退到 debug 簽名以便本地除錯。構建命令：
 
 ```bash
-./gradlew :app:assembleTvRelease :app:assembleMobileRelease
+./gradlew :app:assembleTvRelease
+./gradlew :app:assembleMobileRelease -PmobileAbiSplits
 ./gradlew :app:testTvDebugUnitTest     # 單元/整合測試（本地 JVM，無需裝置）
 # 聯網用例透過 TVBOX_TEST_* 環境變數注入地址後執行，預設全部跳過（倉庫不含任何源地址）
 ./gradlew :app:lintTvDebug             # 0 error

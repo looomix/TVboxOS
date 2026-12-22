@@ -56,16 +56,17 @@ Kotlin + Jetpack Compose में लिखा गया Android मीडि�
 Releases में दो पैकेज हैं:
 
 - `TVboxOS-TV-*.apk`: TV / TV बॉक्स, Leanback लॉन्चर, लैंडस्केप + रिमोट।
-- `TVboxOS-Mobile-*.apk`: फ़ोन / टैबलेट, सामान्य लॉन्चर, पोर्ट्रेट + जेस्चर।
+- `TVboxOS-Mobile-*.apk`: फ़ोन / टैबलेट, सामान्य लॉन्चर, पोर्ट्रेट + जेस्चर। CPU आर्किटेक्चर के अनुसार 5 मोबाइल बिल्ड: `arm64-v8a` (नए फ़ोन के लिए अनुशंसित), `armeabi-v7a` (पुराने 32-बिट फ़ोन), `x86_64` / `x86` (एमुलेटर और x86 टैबलेट), `universal` (सभी ABI एक साथ, आकार बड़ा)।
 
-दोनों एक ही डेटा परत और प्लेयर साझा करते हैं। रिलीज़ कीस्टोर न होने पर डिबग हस्ताक्षर का उपयोग होता है (व्यक्तिगत उपयोग और परीक्षण के लिए)।
+TV बिल्ड और सभी मोबाइल बिल्ड एक ही डेटा परत और प्लेयर साझा करते हैं, सुविधाएँ समान हैं; केवल मैनिफ़ेस्ट, लेआउट और शामिल CPU आर्किटेक्चर अलग हैं। सभी मोबाइल बिल्ड का package ID और हस्ताक्षर समान है, इसलिए प्रत्येक फ़ोन पर केवल एक ही इंस्टॉल करें। रिलीज़ कीस्टोर न होने पर डिबग हस्ताक्षर का उपयोग होता है (व्यक्तिगत उपयोग और परीक्षण के लिए)।
 
 ## बिल्ड
 
 JDK 17 और Android SDK 34 आवश्यक हैं।
 
 ```bash
-./gradlew :app:assembleTvRelease :app:assembleMobileRelease
+./gradlew :app:assembleTvRelease
+./gradlew :app:assembleMobileRelease -PmobileAbiSplits
 ./gradlew :app:testTvDebugUnitTest
 ./gradlew :app:lintTvDebug
 ```

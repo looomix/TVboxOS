@@ -52,16 +52,17 @@ Kotlin + Jetpack Compose로 작성된 Android 미디어 플레이어 셸입니�
 Releases에 두 가지 패키지가 있습니다.
 
 - `TVboxOS-TV-*.apk`: TV / TV 박스용. Leanback 런처, 가로 화면 + 리모컨.
-- `TVboxOS-Mobile-*.apk`: 휴대폰 / 태블릿용. 일반 런처, 세로 화면 + 제스처.
+- `TVboxOS-Mobile-*.apk`: 휴대폰 / 태블릿용. 일반 런처, 세로 화면 + 제스처. CPU 아키텍처별로 5가지 모바일 빌드 제공: `arm64-v8a`(최신 휴대폰 권장), `armeabi-v7a`(구형 32비트 휴대폰), `x86_64` / `x86`(에뮬레이터 및 x86 태블릿), `universal`(모든 ABI 통합, 용량 큼).
 
-두 패키지는 같은 데이터 계층과 플레이어를 공유합니다. 릴리스 keystore가 없으면 디버그 서명을 사용합니다(개인용/테스트용).
+TV 빌드와 모든 모바일 빌드는 동일한 데이터 계층과 플레이어를 공유하며 기능도 같습니다. 매니페스트, 레이아웃, 포함된 CPU 아키텍처만 다릅니다. 모든 모바일 빌드는 같은 패키지 ID와 서명을 사용하므로 휴대폰마다 하나만 설치하면 됩니다. 릴리스 keystore가 없으면 디버그 서명을 사용합니다(개인용/테스트용).
 
 ## 빌드
 
 JDK 17과 Android SDK 34가 필요합니다.
 
 ```bash
-./gradlew :app:assembleTvRelease :app:assembleMobileRelease
+./gradlew :app:assembleTvRelease
+./gradlew :app:assembleMobileRelease -PmobileAbiSplits
 ./gradlew :app:testTvDebugUnitTest
 ./gradlew :app:lintTvDebug
 ```

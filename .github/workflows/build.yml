@@ -65,11 +65,20 @@ jobs:
           done
           exit 1
 
-      - name: Build TV + Mobile APK
+      - name: Build TV APK
         run: |
           for i in 1 2 3; do
-            ./gradlew :app:assembleTvRelease :app:assembleMobileRelease --no-daemon && exit 0
-            echo "::warning::build attempt $i failed, retrying..."
+            ./gradlew :app:assembleTvRelease --no-daemon && exit 0
+            echo "::warning::TV build attempt $i failed, retrying..."
+            sleep $((i * 20))
+          done
+          exit 1
+
+      - name: Build Mobile APKs (arm64-v8a / armeabi-v7a / x86_64 / x86 / universal)
+        run: |
+          for i in 1 2 3; do
+            ./gradlew :app:assembleMobileRelease -PmobileAbiSplits --no-daemon && exit 0
+            echo "::warning::Mobile build attempt $i failed, retrying..."
             sleep $((i * 20))
           done
           exit 1
@@ -80,7 +89,19 @@ jobs:
           VER="${GITHUB_REF_NAME}"
           if [ -z "$VER" ]; then VER="dev"; fi
           cp app/build/outputs/apk/tv/release/*.apk "out/TVboxOS-TV-${VER}.apk"
-          cp app/build/outputs/apk/mobile/release/*.apk "out/TVboxOS-Mobile-${VER}.apk"
+          shopt -s nullglob
+          mobile_apks=(app/build/outputs/apk/mobile/release/*.apk)
+          if [ ${#mobile_apks[@]} -eq 0 ]; then
+            echo "::error::No mobile APKs were produced"
+            exit 1
+          fi
+          for f in "${mobile_apks[@]}"; do
+            base=$(basename "$f" .apk)
+            abi="${base#app-mobile-}"
+            abi="${abi%-release}"
+            if [ -z "$abi" ] || [ "$abi" = "release" ]; then abi="universal"; fi
+            cp "$f" "out/TVboxOS-Mobile-${abi}-${VER}.apk"
+          done
           cd out
           sha256sum *.apk > SHA256SUMS.txt
           cat SHA256SUMS.txt

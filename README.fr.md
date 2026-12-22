@@ -52,16 +52,17 @@ Site et téléchargements : https://looomix.github.io/TVboxOS/ ｜ Version actue
 Deux paquets sont publiés dans les Releases :
 
 - `TVboxOS-TV-*.apk` : TV / box, lanceur Leanback, paysage + télécommande.
-- `TVboxOS-Mobile-*.apk` : téléphone / tablette, lanceur normal, portrait + gestes.
+- `TVboxOS-Mobile-*.apk` : téléphone / tablette, lanceur normal, portrait + gestes. Décliné par architecture CPU en 5 versions mobiles : `arm64-v8a` (recommandé pour les téléphones récents), `armeabi-v7a` (téléphones 32 bits plus anciens), `x86_64` / `x86` (émulateurs et tablettes x86) et `universal` (toutes les ABI réunies, plus volumineux).
 
-Les deux partagent la même couche de données et le même lecteur. Sans keystore de release configuré, la signature de débogage est utilisée (usage personnel / test).
+La version TV et toutes les versions mobiles partagent la même couche de données et le même lecteur, avec des fonctionnalités identiques ; seuls le manifeste, la mise en page et l'architecture CPU intégrée diffèrent. Toutes les versions mobiles utilisent le même identifiant d'application et la même signature : n'en installez qu'une par téléphone. Sans keystore de release configuré, la signature de débogage est utilisée (usage personnel / test).
 
 ## Compilation
 
 JDK 17 et Android SDK 34 requis.
 
 ```bash
-./gradlew :app:assembleTvRelease :app:assembleMobileRelease
+./gradlew :app:assembleTvRelease
+./gradlew :app:assembleMobileRelease -PmobileAbiSplits
 ./gradlew :app:testTvDebugUnitTest
 ./gradlew :app:lintTvDebug
 ```
