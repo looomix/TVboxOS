@@ -10,6 +10,10 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,6 +38,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -52,7 +57,10 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.tvbox.os.data.Repo
+import com.tvbox.os.ui.theme.AppType
 import com.tvbox.os.ui.theme.Brand
+import com.tvbox.os.ui.theme.BrandSoft
+import com.tvbox.os.ui.theme.Line
 import com.tvbox.os.ui.theme.Surface1
 import com.tvbox.os.ui.theme.TextMain
 import com.tvbox.os.ui.theme.TextSub
@@ -188,19 +196,53 @@ private fun MultiViewScreen(channels: List<MultiViewActivity.Channel>, sourceNam
         onDispose { }
     }
 
-    Column(Modifier.fillMaxSize().background(Color.Black)) {
+    // 补上系统栏 inset：之前顶部返回键会被状态栏/刘海盖住，底部画面被手势条压住
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+    ) {
         Row(
             Modifier.fillMaxWidth().background(Surface1).padding(horizontal = 8.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            var backFocused by remember { mutableStateOf(false) }
             Box(
-                Modifier.size(36.dp).clip(RoundedCornerShape(9.dp)).clickable { onFinish() },
+                Modifier
+                    .size(36.dp)
+                    .onFocusChanged { backFocused = it.isFocused }
+                    .clip(RoundedCornerShape(9.dp))
+                    .then(if (backFocused) Modifier.border(2.dp, Brand, RoundedCornerShape(9.dp)).background(BrandSoft) else Modifier)
+                    .clickable { onFinish() },
                 contentAlignment = Alignment.Center
-            ) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("返回"), tint = TextMain) }
+            ) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("返回"), tint = if (backFocused) Brand else TextMain) }
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(tr("多画面 · %s", sourceName.ifBlank { tr("直播") }), color = TextMain, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                Text(tr("%s 路同屏 · 点击画面切换声音 · 弱网可能卡顿", slots.size), color = TextSub, fontSize = 10.sp)
+                Text(tr("%s 路同屏 · 点画面或下方「声音」切换 · 弱网可能卡顿", slots.size), color = TextSub, fontSize = 10.sp)
+            }
+        }
+
+        // 遥控器也能切换声音：顶部一排可聚焦的声音按钮，触摸用户仍然可以点画面
+        if (slots.size > 1) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .background(Surface1)
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(tr("声音"), color = TextSub, fontSize = 10.sp)
+                slots.forEachIndexed { i, ch ->
+                    AudioChip(
+                        text = "%s. %s".format(i + 1, ch.name),
+                        selected = i == audioSlot
+                    ) { audioSlot = i }
+                }
             }
         }
 
@@ -243,13 +285,19 @@ private fun MultiViewTile(
     error: String?,
     onClick: () -> Unit
 ) {
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(8.dp)
     Box(
         Modifier
             .fillMaxSize()
-            .clip(RoundedCornerShape(8.dp))
+            .onFocusChanged { focused = it.isFocused }
+            .clip(shape)
             .background(Surface1)
-            .border(if (audioOn) 2.dp else 1.dp, if (audioOn) Brand else Color.Transparent, RoundedCornerShape(8.dp))
-            .clickable { onClick() }
+            .border(
+                if (focused || audioOn) 2.dp else 1.dp,
+                if (focused) Color.White else if (audioOn) Brand else Color.Transparent,
+                shape
+            )
     ) {
         AndroidView(
             factory = { c ->
@@ -265,6 +313,8 @@ private fun MultiViewTile(
             },
             modifier = Modifier.fillMaxSize()
         )
+        // 透明点击层盖在 PlayerView 上：避免画面 View 吞掉点击，也让遥控器能把焦点落到画面上
+        Box(Modifier.matchParentSize().clickable { onClick() })
         if (error != null) {
             Box(
                 Modifier.fillMaxSize().background(Color(0xCC000000)),
@@ -295,5 +345,29 @@ private fun MultiViewTile(
                 modifier = Modifier.weight(1f)
             )
         }
+    }
+}
+
+/** 顶部声音切换按钮：带焦点态，遥控器左右移动能看到焦点、按 OK 切换 */
+@Composable
+private fun AudioChip(text: String, selected: Boolean, onClick: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(8.dp)
+    Box(
+        Modifier
+            .onFocusChanged { focused = it.isFocused }
+            .clip(shape)
+            .background(if (selected) Brand else if (focused) BrandSoft else Surface1, shape)
+            .border(if (focused) 2.dp else 1.dp, if (focused) Brand else if (selected) Brand else Line, shape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 6.dp)
+    ) {
+        Text(
+            (if (selected) "♪ " else "") + text,
+            color = if (selected) Color.White else TextMain,
+            fontSize = AppType.caption,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            maxLines = 1, overflow = TextOverflow.Ellipsis
+        )
     }
 }

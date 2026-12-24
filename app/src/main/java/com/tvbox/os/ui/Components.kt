@@ -55,6 +55,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.layout.ContentScale
@@ -104,6 +105,18 @@ fun MediaCard(
             .clickable(onClick = onClick),
         content = content
     )
+}
+
+/**
+ * 统一焦点描边：TV 遥控器选中时在控件外圈画 2dp 品牌色边框。
+ * 用于原本没有焦点态处理的 clickable，避免遥控器操作时看不出焦点停在哪。
+ */
+@Composable
+fun Modifier.focusRing(shape: Shape, color: Color = Brand, width: Dp = 2.dp): Modifier {
+    var focused by remember { mutableStateOf(false) }
+    return this
+        .onFocusChanged { focused = it.isFocused }
+        .then(if (focused) Modifier.border(width, color, shape) else Modifier)
 }
 
 /** 与桌面图标同源的新品牌标记：深空渐变徽章 + 霓虹玻璃屏 + 渐变播放三角 + 底部光条 */
@@ -322,6 +335,7 @@ fun SectionHeader(title: String, subtitle: String = "", action: String? = null, 
                 color = TextSub,
                 fontSize = 11.sp,
                 modifier = Modifier
+                    .focusRing(RoundedCornerShape(6.dp))
                     .clip(RoundedCornerShape(6.dp))
                     .clickable(onClick = onAction)
                     .padding(horizontal = 8.dp, vertical = 4.dp)
@@ -424,6 +438,7 @@ fun EmptyBox(
                 Spacer(Modifier.height(18.dp))
                 Box(
                     Modifier
+                        .focusRing(RoundedCornerShape(Radius.sm), Color.White)
                         .clip(RoundedCornerShape(Radius.sm))
                         .background(Brand)
                         .clickable(onClick = onAction)
@@ -503,12 +518,13 @@ fun Panel(title: String, content: @Composable () -> Unit) {
 
 /** 线路 / 小标签胶囊，选中态用品牌色 */
 @Composable
-fun Pill(text: String, selected: Boolean, onClick: () -> Unit) {
+fun Pill(text: String, selected: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(9.dp)
     Box(
         Modifier
-            .onFocusChanged { focused = it.isFocused }
+            .alpha(if (enabled) 1f else 0.38f)
+            .onFocusChanged { if (enabled) focused = it.isFocused }
             .clip(shape)
             .background(if (selected) Brand else if (focused) Surface2 else Surface1, shape)
             .border(
@@ -516,7 +532,7 @@ fun Pill(text: String, selected: Boolean, onClick: () -> Unit) {
                 if (selected) Color.White.copy(alpha = 0.12f) else if (focused) Brand else Line,
                 shape
             )
-            .clickable(onClick = onClick)
+            .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 13.dp, vertical = 8.dp)
     ) {
         Text(
@@ -617,27 +633,9 @@ fun SelectRow(
             ) {
                 options.forEach { (key, text) ->
                     val sel = key == selectedKey
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                open = false
-                                if (!sel) onSelect(key)
-                            }
-                            .padding(horizontal = 12.dp, vertical = 9.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text,
-                            color = if (sel) Brand else TextMain,
-                            fontSize = AppType.body,
-                            fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
-                            modifier = Modifier.weight(1f)
-                        )
-                        if (sel) Icon(
-                            Icons.Filled.Check, contentDescription = null,
-                            tint = Brand, modifier = Modifier.size(16.dp)
-                        )
+                    SelectOptionRow(text = text, selected = sel) {
+                        open = false
+                        if (!sel) onSelect(key)
                     }
                 }
             }
@@ -654,18 +652,25 @@ fun ToggleRow(
     enabled: Boolean = true,
     onChange: (Boolean) -> Unit
 ) {
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(9.dp)
     Row(
         modifier
             .fillMaxWidth()
+            .onFocusChanged { focused = it.isFocused }
+            .clip(shape)
+            .background(if (focused) Surface2 else Color.Transparent, shape)
+            .border(if (focused) 1.5.dp else 0.dp, if (focused) Brand else Color.Transparent, shape)
             .clickable(enabled = enabled) { onChange(!checked) }
-            .padding(vertical = 3.dp),
+            .padding(horizontal = 4.dp, vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(label, color = if (enabled) TextMain else TextSub, fontSize = 12.sp, modifier = Modifier.weight(1f))
         Spacer(Modifier.width(10.dp))
         Switch(
             checked = checked,
-            onCheckedChange = { if (enabled) onChange(it) },
+            // 整行已经可点：开关只负责显示，避免同一行出现两个遥控焦点而状态翻两次
+            onCheckedChange = null,
             enabled = enabled,
             colors = SwitchDefaults.colors(
                 checkedThumbColor = Color.White,
@@ -675,6 +680,37 @@ fun ToggleRow(
                 uncheckedTrackColor = Surface2,
                 uncheckedBorderColor = Line
             )
+        )
+    }
+}
+
+/** 下拉选项行：独立处理焦点态，遥控器上下移动时能看清当前选的是哪一项 */
+@Composable
+private fun SelectOptionRow(text: String, selected: Boolean, onClick: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(8.dp)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 2.dp, vertical = 0.5.dp)
+            .onFocusChanged { focused = it.isFocused }
+            .clip(shape)
+            .background(if (focused) Surface2 else Color.Transparent, shape)
+            .border(if (focused) 1.5.dp else 0.dp, if (focused) Brand else Color.Transparent, shape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text,
+            color = if (selected || focused) Brand else TextMain,
+            fontSize = AppType.body,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            modifier = Modifier.weight(1f)
+        )
+        if (selected) Icon(
+            Icons.Filled.Check, contentDescription = null,
+            tint = Brand, modifier = Modifier.size(16.dp)
         )
     }
 }

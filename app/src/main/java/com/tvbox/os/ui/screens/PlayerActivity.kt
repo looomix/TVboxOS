@@ -123,6 +123,7 @@ import com.tvbox.os.data.Site
 import com.tvbox.os.data.Vod
 import com.tvbox.os.data.Store
 import com.tvbox.os.data.Subtitle
+import com.tvbox.os.ui.focusRing
 import com.tvbox.os.ui.theme.Accent
 import com.tvbox.os.ui.theme.Brand
 import com.tvbox.os.ui.theme.Danger
@@ -217,7 +218,6 @@ private fun outroMsOf(mark: Store.PlayMark, duration: Long): Long {
 private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
     val ctx = LocalContext.current
     val mode = intent.getStringExtra("mode") ?: "vod"
-
     var title by remember { mutableStateOf(intent.getStringExtra("title") ?: "") }
     var picUrl by remember { mutableStateOf("") }
     var lines by remember { mutableStateOf<List<PlayLine>>(emptyList()) }
@@ -236,6 +236,9 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
     // 直播失效换线：记录已尝试的备用地址，避免多条线路间来回死循环
     var triedLiveUrls by remember { mutableStateOf<Set<String>>(emptySet()) }
     var controls by remember { mutableStateOf(true) }
+    // TV 上控制条刚出现时首焦点给左上角「返回」；由 OK 键唤出控制条时改回第一颗功能 chip，
+    // 避免连按 OK 误触返回/退出
+    var focusToBack by remember { mutableStateOf(true) }
     val siteKey = intent.getStringExtra("siteKey").orEmpty()
     val vodId = intent.getStringExtra("vodId").orEmpty()
     val vodKey = siteKey + "|" + vodId
@@ -313,6 +316,13 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
     var holdKey by remember { mutableStateOf<Key?>(null) }
     var digitBuf by remember { mutableStateOf("") }
     var digitJob by remember { mutableStateOf<Job?>(null) }
+    // 屏幕上方的一次性轻提示（不是错误）：边界提示、切台回显、数字换台输入回显、「再按一次返回退出」等
+    var gestureHint by remember { mutableStateOf<String?>(null) }
+    // 播放到尾（最后一集/直播结束）只提示一次，避免 800ms 轮询里反复触发
+    var endedNotified by remember { mutableStateOf(false) }
+    // 点播上下键「按两次才切集」：第一次只提示，1.6 秒内再按同一方向才真的切
+    var pendingEpDir by remember { mutableStateOf(0) }
+    var pendingEpJob by remember { mutableStateOf<Job?>(null) }
     val scope = rememberCoroutineScope()
 
     fun resetRetryBackoff() {
@@ -406,25 +416,29 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
         onDispose { runCatching { ctx.unregisterReceiver(receiver) } }
     }
 
+    // 进度落盘统一走单线程 IO：主线程只读播放器位置，写文件不卡帧；单线程也保证后写覆盖先写
+    val progressWriter = remember { java.util.concurrent.Executors.newSingleThreadExecutor() }
+    DisposableEffect(Unit) { onDispose { progressWriter.shutdown() } }
+
     /** 落一次进度：调大小时也调它，避免被系统杀进程时整段进度全丢 */
     fun saveProgress() {
         if (mode != "vod" || vodId.isBlank()) return
         // 用播放器真实位置，不用 800ms 采样值，少丢最后不到 1 秒
         val at = player.currentPosition.takeIf { it > 0 } ?: position
         if (at <= 0) return
-        Store.saveHistory(
-            HistoryItem(
-                siteKey = siteKey,
-                vodId = vodId,
-                name = title,
-                pic = picUrl,
-                lineIndex = lineIndex,
-                epIndex = epIndex,
-                position = at,
-                duration = duration.coerceAtLeast(0),
-                updatedAt = System.currentTimeMillis()
-            )
+        val item = HistoryItem(
+            siteKey = siteKey,
+            vodId = vodId,
+            name = title,
+            pic = picUrl,
+            lineIndex = lineIndex,
+            epIndex = epIndex,
+            position = at,
+            duration = duration.coerceAtLeast(0),
+            updatedAt = System.currentTimeMillis()
         )
+        // 写文件切到 IO 线程：原来每 20 秒在主线程同步读写 history.json
+        runCatching { progressWriter.execute { runCatching { Store.saveHistory(item) } } }
     }
 
     // 切后台：默认暂停；只有用户显式打开「后台播放」才继续出声
@@ -466,6 +480,8 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
         pendingSeekMs = seekMs?.takeIf { it > 2_000 }
         position = 0L
         duration = 0L
+        endedNotified = false
+        pendingEpDir = 0
         loadTick += 1
     }
 
@@ -474,14 +490,44 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
         sameRetries = 0
         switchedSources = 0
         failedLines = emptySet()
-        if (epIndex + 1 < line.episodes.size) loadEpisode(lineIndex, epIndex + 1) else err = tr("已经是最后一集")
+        val target = epIndex + 1
+        if (target < line.episodes.size) {
+            loadEpisode(lineIndex, target)
+            gestureHint = tr("第 %s 集", target + 1)
+        } else {
+            // 边界不是错误：只做轻提示，不再弹整屏红色报错层（还带「重试」让人误以为能救）
+            gestureHint = tr("已经是最后一集")
+        }
     }
 
     fun prevEpisode() {
         sameRetries = 0
         switchedSources = 0
         failedLines = emptySet()
-        if (epIndex > 0) loadEpisode(lineIndex, epIndex - 1)
+        if (epIndex > 0) {
+            val target = epIndex - 1
+            loadEpisode(lineIndex, target)
+            gestureHint = tr("第 %s 集", target + 1)
+        } else {
+            gestureHint = tr("已经是第一集")
+        }
+    }
+
+    /** 点播遥控器上下键：第一次只提示，1.6 秒内再按同方向才真正切集，避免误触直接跳集 */
+    fun requestEpisodeSwitch(dir: Int) {
+        if (pendingEpDir == dir) {
+            pendingEpJob?.cancel()
+            pendingEpDir = 0
+            if (dir < 0) prevEpisode() else nextEpisode()
+        } else {
+            pendingEpJob?.cancel()
+            pendingEpDir = dir
+            gestureHint = if (dir < 0) tr("再按一次「上」切到上一集") else tr("再按一次「下」切到下一集")
+            pendingEpJob = scope.launch {
+                delay(1600)
+                pendingEpDir = 0
+            }
+        }
     }
 
     fun switchChannel(delta: Int) {
@@ -490,6 +536,9 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
         channelIndex = next
         triedLiveUrls = emptySet()
         title = channels[next].name
+        endedNotified = false
+        // 切台后屏幕上有回显，否则控制条收起时用户不知道切到了哪一台
+        gestureHint = tr("第 %s 台 · %s", next + 1, channels[next].name)
         err = null
         sameRetries = 0
         resetRetryBackoff()
@@ -556,11 +605,17 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
     }
 
     fun jumpChannel(n: Int) {
-        if (channels.isEmpty() || n !in 1..channels.size) return
+        if (channels.isEmpty()) return
+        if (n !in 1..channels.size) {
+            gestureHint = tr("没有第 %s 个频道（共 %s 个）", n, channels.size)
+            return
+        }
         val idx = n - 1
         channelIndex = idx
         triedLiveUrls = emptySet()
         title = channels[idx].name
+        endedNotified = false
+        gestureHint = tr("第 %s 台 · %s", n, channels[idx].name)
         rawUrl = channels[idx].url
         playUrl = null
         err = null
@@ -576,6 +631,7 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
         val d = player.duration
         val target = (player.currentPosition + ms).coerceAtLeast(0).let { if (d > 0) it.coerceAtMost(d) else it }
         player.seekTo(target)
+        focusToBack = false
         controls = true
     }
 
@@ -1157,8 +1213,12 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
         }
     }
 
-    LaunchedEffect(playUrl, retryTick) {
-        val url = playUrl ?: return@LaunchedEffect
+    // 关键：以「快照值」作为 key 并捕获到局部变量，effect 体里不再回读 playUrl 状态。
+    // 否则当 playUrl 被置空又写回同一个值时（resolve 重入），key 未变而 effect 体读到 null 提前返回，
+    // 之后再不会重启加载，画面永久卡在「正在连接源…」。
+    val loadTargetUrl = playUrl
+    LaunchedEffect(loadTargetUrl, retryTick) {
+        val url = loadTargetUrl ?: return@LaunchedEffect
         runCatching {
             val headers = LinkedHashMap<String, String>().apply {
                 putAll(switchHeaders)
@@ -1227,6 +1287,7 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
             player.playWhenReady = true
             PlaybackLog.log("load", "开始加载 ${PlaybackLog.hostOf(url)} headers=${headers.keys}")
         }.onFailure {
+            PlaybackLog.log("load", "加载异常", it)
             loading = false
             err = friendlyError(it, tr("播放失败"))
         }
@@ -1236,17 +1297,22 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
         while (true) {
             position = player.currentPosition.coerceAtLeast(0)
             if (player.duration > 0) duration = player.duration
+            if (player.playbackState != Player.STATE_ENDED) endedNotified = false
             if (player.playbackState == Player.STATE_ENDED) {
                 if (mode == "vod") {
                     val eps = lines.getOrNull(lineIndex)?.episodes?.size ?: 0
                     if (epIndex + 1 < eps) {
+                        endedNotified = false
                         if (countdown == null) { countdown = 5; outroArmed = true }
-                    } else if (err == null) {
-                        err = tr("已经是最后一集")
+                    } else if (!endedNotified) {
+                        endedNotified = true
+                        // 播完最后一集不是错误：轻提示，不锁死在报错层里
+                        gestureHint = tr("已经是最后一集")
                     }
-                } else if (err == null) {
+                } else if (!endedNotified) {
                     // 直播流结束不再自动循环换台，避免 800ms 一次无限切源
-                    err = tr("直播已结束，可以按「下一个频道」继续看")
+                    endedNotified = true
+                    gestureHint = tr("直播已结束，可按「下一个」换台")
                 }
             } else if (
                 mode == "vod" && Store.autoSkipIntro && mark.skip && duration > 0 &&
@@ -1382,17 +1448,16 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
         }
     }
 
-    // 是否支持画中画：仅手机端、正在播放且无错误时可用。
-    // 注意：返回键不再自动进画中画（那样容易让用户误以为程序卡住/退不出去），
-    // 改为在「更多」面板里提供显式的「画中画小窗」按钮，按需开启。
-    val canPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !ctx.isTvUi() && isPlaying && err == null
+    // 返回键统一规则（手机与 TV、Exo 与 mpv 一致）：
+    //   面板打开 → 关面板；错误提示 → 直接退出；控制条打开 → 收起并提示「再按一次退出」；否则退出播放器。
+    // 注意：返回键不会自动进画中画（那样容易让用户误以为程序卡住/退不出去），
+    // 小窗入口在「更多」面板里显式提供。
     BackHandler(enabled = subPanel || morePanel) {
         if (subPanel) subPanel = false else morePanel = false
     }
-    // 播放中按返回：先收起控制栏，再按一次才退出播放器（符合常见播放器两步返回习惯，
-    // 且绝不把小窗强加给用户）。
-    BackHandler(enabled = !subPanel && !morePanel && canPip && controls) {
+    BackHandler(enabled = !subPanel && !morePanel && err == null && controls) {
         controls = false
+        gestureHint = tr("再按一次返回键退出")
     }
 
     LaunchedEffect(countdown) {
@@ -1406,8 +1471,10 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
         }
     }
 
-    LaunchedEffect(controls, isPlaying, dragTarget) {
-        if (controls && isPlaying && dragTarget == null) {
+    // 面板打开（字幕/更多）或下一集倒计时期间不能自动隐藏控制条：
+    // 否则面板还开着，底下的控制条已经没了，关掉面板后屏幕空无一物
+    LaunchedEffect(controls, isPlaying, dragTarget, subPanel, morePanel, countdown) {
+        if (controls && isPlaying && dragTarget == null && !subPanel && !morePanel && countdown == null) {
             delay(4500)
             controls = false
         }
@@ -1426,25 +1493,32 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
     }
 
     val focus = remember { FocusRequester() }
-    /** 控制条第一颗按钮，控制条出现时把遥控焦点交给它 */
+    /** 控制条第一颗按钮，控制条出现时把遥控焦点交给它（手机/未聚焦时兜底） */
     val firstChipFocus = remember { FocusRequester() }
+    /** TV 控制条左上角的返回按钮：控制条出现时首焦点直接落在这里，不用再按方向键往上找 */
+    val backFocus = remember { FocusRequester() }
+    /** 下一集倒计时的「立即」按钮 */
+    val countdownFocus = remember { FocusRequester() }
     /** 错误提示里的「重试」按钮 */
     val retryFocus = remember { FocusRequester() }
     val subPanelFocus = remember { FocusRequester() }
     val morePanelFocus = remember { FocusRequester() }
-    // 等第一帧布局完成再抢焦点；控制条显示时让位给第一颗按钮
+    // 等第一帧布局完成再抢焦点；控制条显示时让位给控制条里的按钮
     LaunchedEffect(Unit) {
         delay(80)
         if (!controls) runCatching { focus.requestFocus() }
     }
-    // 控制条显示 -> 焦点进控制条；隐藏 -> 焦点回播放器，保证方向键继续是快进/快退
-    LaunchedEffect(controls, subPanel, morePanel, err) {
+    // 控制条显示 -> 焦点进控制条（TV 先到「返回」）；隐藏 -> 焦点回播放器，保证方向键继续是快进/快退
+    LaunchedEffect(controls, subPanel, morePanel, err, countdown) {
         delay(60)
         when {
             err != null -> runCatching { retryFocus.requestFocus() }
             subPanel -> runCatching { subPanelFocus.requestFocus() }
             morePanel -> runCatching { morePanelFocus.requestFocus() }
-            controls -> runCatching { firstChipFocus.requestFocus() }
+            countdown != null -> runCatching { countdownFocus.requestFocus() }
+            controls -> runCatching {
+                if (ctx.isTvUi() && focusToBack) backFocus.requestFocus() else firstChipFocus.requestFocus()
+            }
             else -> runCatching { focus.requestFocus() }
         }
     }
@@ -1453,7 +1527,6 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
     // 手机手势状态：亮度 -1 表示跟随系统；锁定时只响应单击解锁
     var bright by remember { mutableStateOf(-1f) }
     var volumeGesture by remember { mutableStateOf(1f) }
-    var gestureHint by remember { mutableStateOf<String?>(null) }
     var locked by remember { mutableStateOf(false) }
     var zoom by remember { mutableStateOf(1f) }
 
@@ -1467,7 +1540,7 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
 
     LaunchedEffect(gestureHint) {
         if (gestureHint != null) {
-            delay(1200)
+            delay(1600)
             gestureHint = null
         }
     }
@@ -1480,9 +1553,17 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
             "down" -> if (mode == "live") switchChannel(1) else nextEpisode()
             "left" -> seekBy(-10_000)
             "right" -> seekBy(10_000)
-            "ok" -> { if (player.isPlaying) player.pause() else player.play(); controls = true }
-            "menu" -> controls = !controls
-            "back" -> (ctx as? Activity)?.finish()
+            "ok" -> { if (player.isPlaying) player.pause() else player.play(); focusToBack = false; controls = true }
+            "menu" -> { controls = !controls; if (controls) focusToBack = true }
+            "back" -> when {
+                subPanel -> subPanel = false
+                morePanel -> morePanel = false
+                err == null && controls -> {
+                    controls = false
+                    gestureHint = tr("再按一次返回键退出")
+                }
+                else -> (ctx as? Activity)?.finish()
+            }
             "prev" -> if (mode == "live") switchChannel(-1) else prevEpisode()
             "next" -> if (mode == "live") switchChannel(1) else nextEpisode()
             else -> cmd.toIntOrNull()?.let { if (mode == "live") jumpChannel(it) }
@@ -1505,7 +1586,12 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
             .pointerInput(mode, locked) {
                 detectTapGestures(
                     onTap = {
-                        if (locked) gestureHint = tr("已锁定 · 长按解锁") else controls = !controls
+                        if (locked) {
+                            gestureHint = tr("已锁定 · 长按解锁")
+                        } else {
+                            controls = !controls
+                            if (controls) focusToBack = true
+                        }
                     },
                     onDoubleTap = { offset ->
                         if (!locked && mode == "vod") seekBy(if (offset.x < size.width / 2) -10_000 else 10_000)
@@ -1580,7 +1666,25 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                 if (e.type != KeyEventType.KeyDown) return@onKeyEvent false
                 val key = e.key
 
-                // 直播数字键换台：连按 1.2 秒内的数字拼成频道号
+                // 控制条打开 / 面板打开 / 错误提示 / 下一集倒计时出现时，按键必须交给焦点系统，
+                // 否则根节点会把按键吃掉，遥控器永远选不到「字幕 / 更多 / 重试 / 立即」这些按钮
+                if (key == Key.Menu) {
+                    when {
+                        subPanel -> subPanel = false
+                        morePanel -> morePanel = false
+                        countdown != null -> countdown = null
+                        else -> {
+                            controls = !controls
+                            if (controls) focusToBack = true
+                        }
+                    }
+                    return@onKeyEvent true
+                }
+                if (controls || subPanel || morePanel || err != null || countdown != null) return@onKeyEvent false
+
+                // 直播数字键换台：连按 1.2 秒内的数字拼成频道号。
+                // 放在面板/控制条判断之后：在字幕面板里按数字不会再误切台；
+                // 输入过程在屏幕上方有回显（见 digitBuf 的 OSD）。
                 if (mode == "live") {
                     val d = digitOf(key)
                     if (d != null) {
@@ -1596,21 +1700,10 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                     }
                 }
 
-                // 控制条打开 / 面板打开 / 错误提示出现时，方向键必须交给焦点系统，
-                // 否则根节点会把按键吃掉，遥控器永远选不到「字幕 / 更多 / 重试」这些按钮
-                if (key == Key.Menu) {
-                    when {
-                        subPanel -> subPanel = false
-                        morePanel -> morePanel = false
-                        else -> controls = !controls
-                    }
-                    return@onKeyEvent true
-                }
-                if (controls || subPanel || morePanel || err != null) return@onKeyEvent false
-
                 when (key) {
                     Key.DirectionCenter, Key.Enter -> {
                         if (player.isPlaying) player.pause() else player.play()
+                        focusToBack = false
                         controls = true
                         true
                     }
@@ -1627,11 +1720,11 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                         true
                     }
                     Key.DirectionUp -> {
-                        if (mode == "live") switchChannel(-1) else prevEpisode()
+                        if (mode == "live") switchChannel(-1) else requestEpisodeSwitch(-1)
                         true
                     }
                     Key.DirectionDown -> {
-                        if (mode == "live") switchChannel(1) else nextEpisode()
+                        if (mode == "live") switchChannel(1) else requestEpisodeSwitch(1)
                         true
                     }
                     else -> false
@@ -1660,8 +1753,15 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
             }
         )
 
-        // 手势提示 / 锁定状态
-        if (gestureHint != null || locked) {
+        // 手势提示 / 轻提示 OSD / 数字换台输入回显 / 锁定状态
+        // 优先级：正在输入频道号 > 一次性提示 > 锁定提示
+        val osdText = when {
+            digitBuf.isNotBlank() -> tr("输入频道 %s", digitBuf)
+            gestureHint != null -> gestureHint
+            locked -> tr("触控已锁定")
+            else -> null
+        }
+        if (osdText != null) {
             Box(
                 Modifier
                     .align(Alignment.TopCenter)
@@ -1669,7 +1769,7 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                     .background(Color(0xC4000000), RoundedCornerShape(20.dp))
                     .padding(horizontal = 14.dp, vertical = 7.dp)
             ) {
-                Text(gestureHint ?: tr("触控已锁定"), color = TextMain, fontSize = 12.sp)
+                Text(osdText, color = Color.White, fontSize = 12.sp)
             }
         }
 
@@ -1684,7 +1784,7 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
             ) {
                 Text(
                     "${formatDuration(target)} / ${formatDuration(duration)}",
-                    color = TextMain, fontSize = 14.sp, fontWeight = FontWeight.Medium
+                    color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium
                 )
             }
         }
@@ -1731,18 +1831,14 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                         .padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(
-                        Modifier
-                            .size(38.dp)
-                            .background(Color(0x66000000), RoundedCornerShape(10.dp))
-                            .clickable { (ctx as? Activity)?.finish() },
-                        contentAlignment = Alignment.Center
-                    ) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = tr("返回"), tint = TextMain) }
+                    PlayerBackButton(
+                        modifier = Modifier.focusRequester(backFocus)
+                    ) { (ctx as? Activity)?.finish() }
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text(
                             title.ifBlank { tr("正在播放") },
-                            color = TextMain, fontSize = 16.sp, fontWeight = FontWeight.Medium,
+                            color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Medium,
                             maxLines = 1, overflow = TextOverflow.Ellipsis
                         )
                         val sub = if (mode == "live") {
@@ -1750,7 +1846,7 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                         } else {
                             tr("第 %s 集 · %s", epIndex + 1, lines.getOrNull(lineIndex)?.name.orEmpty())
                         }
-                        if (sub.isNotBlank()) Text(sub, color = TextSub, fontSize = 11.sp)
+                        if (sub.isNotBlank()) Text(sub, color = Color(0xCCFFFFFF), fontSize = 11.sp)
                     }
                     if (loading) {
                         CircularProgressIndicator(
@@ -1766,7 +1862,7 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                     ) {
                         CircularProgressIndicator(color = Brand, strokeWidth = 3.dp, modifier = Modifier.size(34.dp))
                         Spacer(Modifier.height(8.dp))
-                        Text(tr("本片线路不可用，正在其它站点找源…"), color = TextSub, fontSize = 12.sp)
+                        Text(tr("本片线路不可用，正在其它站点找源…"), color = Color(0xCCFFFFFF), fontSize = 12.sp)
                     }
                 } else if (loading && err == null) {
                     // 缓冲/初次起播时给一个明确的居中提示，别只在右上角转小圈
@@ -1776,7 +1872,7 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                     ) {
                         CircularProgressIndicator(color = Brand, strokeWidth = 3.dp, modifier = Modifier.size(34.dp))
                         Spacer(Modifier.height(8.dp))
-                        Text(stageText.ifBlank { tr("缓冲中…") }, color = TextSub, fontSize = 12.sp)
+                        Text(stageText.ifBlank { tr("缓冲中…") }, color = Color(0xCCFFFFFF), fontSize = 12.sp)
                     }
                 } else {
                     Box(
@@ -1787,7 +1883,7 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                             .clickable { if (player.isPlaying) player.pause() else player.play() },
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(if (isPlaying) "❚❚" else "▶", color = TextMain, fontSize = 22.sp)
+                        Text(if (isPlaying) "❚❚" else "▶", color = Color.White, fontSize = 22.sp)
                     }
                 }
 
@@ -1802,7 +1898,15 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                     if (mode == "vod" && duration > 0) {
                         Slider(
                             value = ((dragTarget ?: position).toFloat() / duration).coerceIn(0f, 1f),
-                            onValueChange = { player.seekTo((it * duration).toLong()) },
+                            // 拖动/连按只更新本地预览目标，松手（onValueChangeFinished）再真正 seek 一次：
+                            // 原来每一格直接 seekTo，遥控连按一次会连发十几次 seek，画面和缓冲一起抖
+                            onValueChange = { v ->
+                                dragTarget = (v.toDouble() * duration).toLong().coerceIn(0L, duration)
+                            },
+                            onValueChangeFinished = {
+                                dragTarget?.let { player.seekTo(it) }
+                                dragTarget = null
+                            },
                             colors = SliderDefaults.colors(
                                 thumbColor = Brand,
                                 activeTrackColor = Brand,
@@ -1811,8 +1915,8 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                             modifier = Modifier.fillMaxWidth()
                         )
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(formatDuration(dragTarget ?: position), color = TextSub, fontSize = 11.sp)
-                            Text(formatDuration(duration), color = TextSub, fontSize = 11.sp)
+                            Text(formatDuration(dragTarget ?: position), color = Color(0xCCFFFFFF), fontSize = 11.sp)
+                            Text(formatDuration(duration), color = Color(0xCCFFFFFF), fontSize = 11.sp)
                         }
                     }
                     Row(
@@ -1824,10 +1928,12 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                             if (cues.isEmpty()) tr("字幕") else tr("字幕 ✓"),
                             modifier = Modifier.focusRequester(firstChipFocus)
                         ) {
+                            focusToBack = false
                             subPanel = true
                             controls = true
                         }
                         ControlChip(tr("更多")) {
+                            focusToBack = false
                             morePanel = true
                             controls = true
                         }
@@ -1879,6 +1985,8 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
         }
 
         countdown?.let { c ->
+            var immediateFocused by remember { mutableStateOf(false) }
+            var cancelFocused by remember { mutableStateOf(false) }
             Box(
                 Modifier
                     .align(Alignment.BottomEnd)
@@ -1887,21 +1995,33 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                     .padding(horizontal = 12.dp, vertical = 9.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(tr("%ss 后播下一集", c), color = TextMain, fontSize = 12.sp)
+                    Text(tr("%ss 后播下一集", c), color = Color.White, fontSize = 12.sp)
                     Spacer(Modifier.width(8.dp))
+                    // 倒计时出现时焦点自动落到「立即」：遥控器按 OK 就是立刻下一集，而不是暂停/继续
                     Box(
                         Modifier
-                            .background(Accent.copy(alpha = 0.2f), RoundedCornerShape(7.dp))
+                            .focusRequester(countdownFocus)
+                            .onFocusChanged { immediateFocused = it.isFocused }
+                            .background(
+                                if (immediateFocused) Accent.copy(alpha = 0.45f) else Accent.copy(alpha = 0.2f),
+                                RoundedCornerShape(7.dp)
+                            )
+                            .border(if (immediateFocused) 1.5.dp else 0.dp, Accent, RoundedCornerShape(7.dp))
                             .clickable { countdown = null; nextEpisode() }
                             .padding(horizontal = 9.dp, vertical = 5.dp)
-                    ) { Text(tr("立即"), color = Accent, fontSize = 11.sp) }
+                    ) { Text(tr("立即"), color = if (immediateFocused) Color.White else Accent, fontSize = 11.sp) }
                     Spacer(Modifier.width(6.dp))
                     Box(
                         Modifier
-                            .background(Color(0x33FFFFFF), RoundedCornerShape(7.dp))
+                            .onFocusChanged { cancelFocused = it.isFocused }
+                            .background(
+                                if (cancelFocused) Color(0x55FFFFFF) else Color(0x33FFFFFF),
+                                RoundedCornerShape(7.dp)
+                            )
+                            .border(if (cancelFocused) 1.5.dp else 0.dp, Color.White, RoundedCornerShape(7.dp))
                             .clickable { countdown = null }
                             .padding(horizontal = 9.dp, vertical = 5.dp)
-                    ) { Text(tr("取消"), color = TextSub, fontSize = 11.sp) }
+                    ) { Text(tr("取消"), color = Color.White, fontSize = 11.sp) }
                 }
             }
         }
@@ -1923,7 +2043,10 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(tr("播放设置"), color = TextMain, fontSize = 17.sp, fontWeight = FontWeight.Bold)
                         Spacer(Modifier.weight(1f))
-                        Text(tr("关闭"), color = TextSub, fontSize = 12.sp, modifier = Modifier.clickable { morePanel = false })
+                        Text(
+                            tr("关闭"), color = TextSub, fontSize = 12.sp,
+                            modifier = Modifier.focusRing(RoundedCornerShape(6.dp)).clickable { morePanel = false }.padding(4.dp)
+                        )
                     }
 
                     Text(tr("音轨"), color = TextSub, fontSize = 11.sp, modifier = Modifier.padding(top = 12.dp))
@@ -2031,47 +2154,67 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                         .fillMaxWidth(0.9f)
                         .background(Surface1, RoundedCornerShape(16.dp))
                         .pointerInput(Unit) { detectTapGestures { } }
+                        // 和「更多」面板一样允许滚动：小屏横屏/软键盘弹出时底部按钮也能滚到
+                        .verticalScroll(rememberScrollState())
                         .padding(20.dp)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(tr("字幕"), color = TextMain, fontSize = 17.sp, fontWeight = FontWeight.Bold)
                         Spacer(Modifier.weight(1f))
-                        Text(tr("关闭"), color = TextSub, fontSize = 12.sp, modifier = Modifier.clickable { subPanel = false })
+                        Text(
+                            tr("关闭"), color = TextSub, fontSize = 12.sp,
+                            modifier = Modifier.focusRing(RoundedCornerShape(6.dp)).clickable { subPanel = false }.padding(4.dp)
+                        )
                     }
                     Text(
                         tr("外挂 srt / ass / vtt 地址，也可以自动找同名文件"),
                         color = TextSub, fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp)
                     )
-                    BasicTextField(
-                        value = subInput,
-                        onValueChange = { subInput = it },
-                        singleLine = true,
-                        textStyle = TextStyle(color = TextMain, fontSize = 13.sp),
-                        cursorBrush = SolidColor(Brand),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 10.dp)
-                            .background(Surface2, RoundedCornerShape(9.dp))
-                            .border(1.dp, Line, RoundedCornerShape(9.dp))
-                            .padding(horizontal = 12.dp, vertical = 11.dp)
-                    )
+                    if (ctx.isTvUi()) {
+                        // TV 端一般没有输入法，手动输 URL 只会卡在输入框上：
+                        // 改为明确指引，首焦点也顺延到「自动查找」
+                        Text(
+                            tr("电视端不支持手动输入地址：可改用同名字幕自动查找，或在手机端字幕设置里推送。"),
+                            color = TextSub, fontSize = 11.sp, lineHeight = 16.sp,
+                            modifier = Modifier.padding(top = 10.dp)
+                        )
+                    } else {
+                        BasicTextField(
+                            value = subInput,
+                            onValueChange = { subInput = it },
+                            singleLine = true,
+                            textStyle = TextStyle(color = TextMain, fontSize = 13.sp),
+                            cursorBrush = SolidColor(Brand),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 10.dp)
+                                .background(Surface2, RoundedCornerShape(9.dp))
+                                .border(1.dp, Line, RoundedCornerShape(9.dp))
+                                .padding(horizontal = 12.dp, vertical = 11.dp)
+                        )
+                    }
                     Row(
                         Modifier.fillMaxWidth().padding(top = 12.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        ControlChip(tr("加载"), modifier = Modifier.focusRequester(subPanelFocus)) {
-                            val u = subInput.trim()
-                            if (u.isBlank() || !u.startsWith("http")) {
-                                subMsg = tr("先填一个 http(s) 字幕地址")
-                            } else {
-                                subMsg = tr("加载中…")
-                                scope.launch(Dispatchers.Main) {
-                                    val ok = runCatching { loadSub(u) }.getOrDefault(false)
-                                    if (!ok) subMsg = tr("没加载到，检查链接或格式")
+                        if (!ctx.isTvUi()) {
+                            ControlChip(tr("加载"), modifier = Modifier.focusRequester(subPanelFocus)) {
+                                val u = subInput.trim()
+                                if (u.isBlank() || !u.startsWith("http")) {
+                                    subMsg = tr("先填一个 http(s) 字幕地址")
+                                } else {
+                                    subMsg = tr("加载中…")
+                                    scope.launch(Dispatchers.Main) {
+                                        val ok = runCatching { loadSub(u) }.getOrDefault(false)
+                                        if (!ok) subMsg = tr("没加载到，检查链接或格式")
+                                    }
                                 }
                             }
                         }
-                        ControlChip(tr("自动查找")) {
+                        ControlChip(
+                            tr("自动查找"),
+                            modifier = if (ctx.isTvUi()) Modifier.focusRequester(subPanelFocus) else Modifier
+                        ) {
                             subMsg = tr("查找中…")
                             scope.launch(Dispatchers.Main) {
                                 val ok = runCatching { autoFind() }.getOrDefault(false)
@@ -2137,6 +2280,7 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                         Box(
                             Modifier
                                 .focusRequester(retryFocus)
+                                .focusRing(RoundedCornerShape(8.dp), Color.White)
                                 .background(Accent.copy(alpha = 0.18f), RoundedCornerShape(8.dp))
                                 .clickable {
                                     controls = true
@@ -2153,6 +2297,7 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                         if (mode == "live" && channels.size > 1) {
                             Box(
                                 Modifier
+                                    .focusRing(RoundedCornerShape(8.dp), Color.White)
                                     .background(Color(0x33FFFFFF), RoundedCornerShape(8.dp))
                                     .clickable {
                                         controls = true
@@ -2161,14 +2306,15 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
                                         switchChannel(1)
                                     }
                                     .padding(horizontal = 14.dp, vertical = 8.dp)
-                            ) { Text(tr("下一个频道"), color = TextMain, fontSize = 12.sp) }
+                            ) { Text(tr("下一个频道"), color = Color.White, fontSize = 12.sp) }
                         } else {
                             Box(
                                 Modifier
+                                    .focusRing(RoundedCornerShape(8.dp), Color.White)
                                     .background(Color(0x33FFFFFF), RoundedCornerShape(8.dp))
                                     .clickable { (ctx as? Activity)?.finish() }
                                     .padding(horizontal = 14.dp, vertical = 8.dp)
-                            ) { Text(tr("返回换线路"), color = TextMain, fontSize = 12.sp) }
+                            ) { Text(tr("返回换线路"), color = Color.White, fontSize = 12.sp) }
                         }
                     }
                 }
@@ -2187,6 +2333,24 @@ private fun ControlChip(label: String, modifier: Modifier = Modifier, onClick: (
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 8.dp)
     ) {
-        Text(label, color = TextMain, fontSize = 12.sp)
+        Text(label, color = Color.White, fontSize = 12.sp)
+    }
+}
+
+/** 控制条左上角返回按钮：带焦点态（TV 控制条出现时首焦点就在这里，不再需要摸黑往上找） */
+@Composable
+private fun PlayerBackButton(modifier: Modifier = Modifier, onClick: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(10.dp)
+    Box(
+        modifier
+            .size(38.dp)
+            .onFocusChanged { focused = it.isFocused }
+            .background(if (focused) Color(0x99FFFFFF) else Color(0x66000000), shape)
+            .border(if (focused) 2.dp else 0.dp, if (focused) Color.White else Color.Transparent, shape)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = tr("返回"), tint = Color.White)
     }
 }

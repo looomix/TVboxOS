@@ -11,7 +11,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="license">
   <img src="https://img.shields.io/badge/platform-Android%208.0%2B-green.svg" alt="platform">
-  <img src="https://img.shields.io/badge/version-1.7.4-orange.svg" alt="version">
+  <img src="https://img.shields.io/badge/version-1.7.5-orange.svg" alt="version">
   <img src="https://img.shields.io/badge/build-GitHub%20Actions-4c4c4c.svg" alt="build">
 </p>
 
@@ -25,7 +25,7 @@
 
 Приложение даёт только воспроизведение: никакие фильмы, трансляции или адреса API не встроены и не рекомендуются. Контент появляется только после импорта собственного API TVBox / m3u.
 
-Сайт и загрузки: https://looomix.github.io/TVboxOS/ ｜ Текущая версия 1.7.4 ｜ Лицензия MIT
+Сайт и загрузки: https://looomix.github.io/TVboxOS/ ｜ Текущая версия 1.7.5 ｜ Лицензия MIT
 
 ## Возможности
 

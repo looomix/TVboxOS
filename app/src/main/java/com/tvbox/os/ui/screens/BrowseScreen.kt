@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItems
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -29,7 +30,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -40,11 +45,13 @@ import com.tvbox.os.ui.EmptyBox
 import com.tvbox.os.ui.Pill
 import com.tvbox.os.ui.PosterCard
 import com.tvbox.os.ui.PosterGridSkeleton
+import com.tvbox.os.ui.ScreenMemory
 import com.tvbox.os.ui.TopBar
 import com.tvbox.os.ui.theme.AppType
 import com.tvbox.os.ui.theme.Line
 import com.tvbox.os.ui.theme.Radius
 import com.tvbox.os.ui.theme.Surface1
+import com.tvbox.os.ui.theme.Surface2
 import com.tvbox.os.ui.theme.TextMain
 import com.tvbox.os.ui.theme.TextSub
 import kotlinx.coroutines.CancellationException
@@ -70,20 +77,46 @@ fun BrowseScreen(
         return
     }
 
-    var categories by remember(site.key) { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
-    var selected by remember(site.key) { mutableStateOf("" to "") }
-    var list by remember(site.key) { mutableStateOf<List<Vod>>(emptyList()) }
-    var page by remember(site.key) { mutableStateOf(1) }
-    var pageCount by remember(site.key) { mutableStateOf(1) }
-    var loading by remember(site.key) { mutableStateOf(true) }
-    var more by remember(site.key) { mutableStateOf(false) }
-    var error by remember(site.key) { mutableStateOf<String?>(null) }
-    var moreError by remember(site.key) { mutableStateOf<String?>(null) }
+    // 进详情再返回时从 ScreenMemory 恢复分类 / 页码 / 已加载列表 / 滚动位置，不重新请求
+    val mem = remember(site.key) { ScreenMemory.browse(site.key) }
+    var categories by remember { mutableStateOf(mem.categories) }
+    var selected by remember { mutableStateOf(mem.selectedId to mem.selectedName) }
+    var list by remember { mutableStateOf(mem.list) }
+    var page by remember { mutableStateOf(mem.page) }
+    var pageCount by remember { mutableStateOf(mem.pageCount) }
+    var loading by remember { mutableStateOf(!mem.loaded) }
+    var more by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var moreError by remember { mutableStateOf<String?>(null) }
+    var moreFocused by remember { mutableStateOf(false) }
+    val gridState = rememberLazyGridState(mem.scrollIndex, mem.scrollOffset)
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     // 请求序号 + 可取消 Job：快速切分类时旧请求即使后返回也丢弃，避免结果串台
     val seqRef = remember(site.key) { intArrayOf(0) }
     val jobRef = remember(site.key) { arrayOfNulls<Job>(1) }
+
+    // 滚动位置持续记到内存里（离开页面时组合被销毁，只有内存里的值还在）
+    LaunchedEffect(gridState) {
+        snapshotFlow { gridState.firstVisibleItemIndex to gridState.firstVisibleItemScrollOffset }
+            .collect { (i, o) -> mem.scrollIndex = i; mem.scrollOffset = o }
+    }
+    // 离开页面（进详情）时保存当前列表状态；加载失败/空列表不保存，返回后重新加载
+    DisposableEffect(site.key) {
+        onDispose {
+            if (!loading && error == null && list.isNotEmpty()) {
+                mem.loaded = true
+                mem.categories = categories
+                mem.selectedId = selected.first
+                mem.selectedName = selected.second
+                mem.list = list
+                mem.page = page
+                mem.pageCount = pageCount
+            } else {
+                mem.loaded = false
+            }
+        }
+    }
 
     fun loadFirst(typeId: String, force: Boolean = false) {
         jobRef[0]?.cancel()
@@ -115,6 +148,8 @@ fun BrowseScreen(
     }
 
     LaunchedEffect(site.key) {
+        // 从内存恢复过的页面不再重新请求
+        if (mem.loaded && list.isNotEmpty()) return@LaunchedEffect
         // 首次进入：分类失败不阻塞列表，列表失败再看缓存兜底
         runCatching { CmsApi.categories(site) }.onSuccess { categories = it }
         loadFirst("")
@@ -168,6 +203,7 @@ fun BrowseScreen(
                     contentPadding = PaddingValues(16.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
+                    state = gridState,
                     modifier = Modifier.fillMaxSize()
                 ) {
                     gridItems(list, key = { _, vod -> "v:${vod.siteKey}|${vod.id}" }) { _, vod ->
@@ -182,8 +218,14 @@ fun BrowseScreen(
                             val activeSeq = seqRef[0]
                             Box(
                                 Modifier
-                                    .background(Surface1, RoundedCornerShape(Radius.sm))
-                                    .border(1.dp, Line, RoundedCornerShape(Radius.sm))
+                                    .alpha(if (canMore || more) 1f else 0.55f)
+                                    .onFocusChanged { moreFocused = it.isFocused && canMore }
+                                    .background(if (moreFocused) Surface2 else Surface1, RoundedCornerShape(Radius.sm))
+                                    .border(
+                                        if (moreFocused) 2.dp else 1.dp,
+                                        if (moreFocused) com.tvbox.os.ui.theme.Brand else Line,
+                                        RoundedCornerShape(Radius.sm)
+                                    )
                                     .clickable(enabled = canMore && !more) {
                                         val nextPage = page + 1
                                         val typeId = selected.first

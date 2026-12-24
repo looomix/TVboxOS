@@ -9,8 +9,11 @@ import android.os.Bundle
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -39,11 +42,19 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -67,16 +78,27 @@ import com.tvbox.os.ui.theme.TVBoxTheme
 import com.tvbox.os.util.PlaybackLocks
 import com.tvbox.os.util.RemoteBus
 import com.tvbox.os.util.formatDuration
+import com.tvbox.os.util.isTvUi
 import dev.jdtech.mpv.MPVLib
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import java.util.Locale
 import com.tvbox.os.util.tr
 
-/** mpv 单次起播等待上限：超时就重载一次，再超时直接切回 Exo 内核 */
-private const val MPV_STARTUP_TIMEOUT_MS = 8_000L
+/** mpv 单次起播等待上限：超时就重载一次，再超时直接切回 Exo 内核。
+ *  实测慢 HLS 源（每片 1~3s 慢慢下）起播要 10~15s，给到 20s 才够；
+ *  期间只要 mpv 还在持续输出日志（在下载/重试）就不会被打断。 */
+private const val MPV_STARTUP_TIMEOUT_MS = 20_000L
+
+/** mpv 连续这么久没有任何原生日志 = 真卡死（连重试都没有），可提前结束等待 */
+private const val MPV_STALL_TIMEOUT_MS = 8_000L
+
+/** 至少要等这么久之后，才允许用「无日志」判定卡死（避免刚 loadfile 还没出日志就被误判） */
+private const val MPV_STALL_GRACE_MS = 12_000L
 
 /** mpv 轨道信息（从 track-list JSON 解析），subPanel 用它列出字幕轨供选择 */
 private data class MpvTrack(
@@ -200,6 +222,24 @@ private fun MpvScreen(
     var loading by remember { mutableStateOf(true) }
     var err by remember { mutableStateOf<String?>(null) }
     var controls by remember { mutableStateOf(true) }
+    // TV 上控制条刚出现时首焦点给「返回」；由 OK 键唤出时改回第一颗功能 chip，避免连按 OK 误触退出
+    var focusToBack by remember { mutableStateOf(true) }
+    // 轻提示 OSD（边界提示/切台回显/数字换台输入回显/「再按一次返回退出」），不是错误
+    var gestureHint by remember { mutableStateOf<String?>(null) }
+    var digitBuf by remember { mutableStateOf("") }
+    var digitJob by remember { mutableStateOf<Job?>(null) }
+    // 点播上下键「按两次才切集」
+    var pendingEpDir by remember { mutableStateOf(0) }
+    var pendingEpJob by remember { mutableStateOf<Job?>(null) }
+    // 进度条拖动预览值：松手后才真正 seek
+    var dragTarget by remember { mutableStateOf<Long?>(null) }
+    var endedNotified by remember { mutableStateOf(false) }
+    // eof-reached 每次到结尾只处理一次，避免同一位置重复触发切集/提示
+    val eofHandled = remember { booleanArrayOf(false) }
+    val scope = rememberCoroutineScope()
+    val focus = remember { FocusRequester() }
+    val backFocus = remember { FocusRequester() }
+    val firstChipFocus = remember { FocusRequester() }
 
     // mpv 属性
     var isPlaying by remember { mutableStateOf(true) }
@@ -210,6 +250,10 @@ private fun MpvScreen(
     // 原生实例是否已经 init 完成。以前拿 mpvReady 当门禁，而 mpvReady 只有收到
     // FILE_LOADED 才会变 true，于是「不 loadfile 就等不到 FILE_LOADED」——永久卡在正在起播
     var mpvInited by remember { mutableStateOf(false) }
+    // SurfaceView 的 Surface 是否已创建并挂到 libmpv（mpv 初始化必须等它）
+    var surfaceReady by remember { mutableStateOf(false) }
+    // mpv 最近一次输出原生日志的时刻（判断起播时是否还在干活）
+    val mpvLastActivity = remember { java.util.concurrent.atomic.AtomicLong(0L) }
     // 默认硬解（auto-safe）：软解在手机/盒子上扛不住 4K/8K 高码率直播；
     // 用户手动切过之后用 Store 记住，切内核再回来不重置
     var softDecode by remember { mutableStateOf(!Store.mpvHwDec) }
@@ -392,24 +436,92 @@ private fun MpvScreen(
         rawUrl = line.episodes[epIndex].url
         playUrl = null
         err = null
+        endedNotified = false
+        pendingEpDir = 0
     }
 
     fun nextEpisode() {
         if (mode == "live") {
-            if (channelIndex + 1 < channels.size) { channelIndex++; rawUrl = channels[channelIndex].url; title = channels[channelIndex].name }
-            else err = tr("已经是最后一个频道")
+            if (channelIndex + 1 < channels.size) {
+                channelIndex++
+                rawUrl = channels[channelIndex].url
+                title = channels[channelIndex].name
+                endedNotified = false
+                gestureHint = tr("第 %s 台 · %s", channelIndex + 1, title)
+            } else gestureHint = tr("已经是最后一个频道")
         } else {
             val line = lines.getOrNull(lineIndex) ?: return
-            if (epIndex + 1 < line.episodes.size) loadEpisode(lineIndex, epIndex + 1) else err = tr("已经是最后一集")
+            val target = epIndex + 1
+            if (target < line.episodes.size) {
+                loadEpisode(lineIndex, target)
+                gestureHint = tr("第 %s 集", target + 1)
+            } else {
+                // 边界不是错误：轻提示即可，不再把整页盖成「播放出错」
+                gestureHint = tr("已经是最后一集")
+            }
         }
     }
 
     fun prevEpisode() {
         if (mode == "live") {
-            if (channelIndex > 0) { channelIndex--; rawUrl = channels[channelIndex].url; title = channels[channelIndex].name }
+            if (channelIndex > 0) {
+                channelIndex--
+                rawUrl = channels[channelIndex].url
+                title = channels[channelIndex].name
+                endedNotified = false
+                gestureHint = tr("第 %s 台 · %s", channelIndex + 1, title)
+            } else gestureHint = tr("已经是第一个频道")
         } else {
-            if (epIndex > 0) loadEpisode(lineIndex, epIndex - 1)
+            if (epIndex > 0) {
+                val target = epIndex - 1
+                loadEpisode(lineIndex, target)
+                gestureHint = tr("第 %s 集", target + 1)
+            } else gestureHint = tr("已经是第一集")
         }
+    }
+
+    /** 直播数字换台：越界给提示，不静默忽略 */
+    fun jumpChannel(n: Int) {
+        if (channels.isEmpty()) return
+        if (n !in 1..channels.size) {
+            gestureHint = tr("没有第 %s 个频道（共 %s 个）", n, channels.size)
+            return
+        }
+        val idx = n - 1
+        channelIndex = idx
+        rawUrl = channels[idx].url
+        title = channels[idx].name
+        endedNotified = false
+        gestureHint = tr("第 %s 台 · %s", n, title)
+    }
+
+    /** 点播遥控器上下键：第一次只提示，1.6 秒内再按同方向才真正切集，避免误触直接跳集 */
+    fun requestEpisodeSwitch(dir: Int) {
+        if (pendingEpDir == dir) {
+            pendingEpJob?.cancel()
+            pendingEpDir = 0
+            if (dir < 0) prevEpisode() else nextEpisode()
+        } else {
+            pendingEpJob?.cancel()
+            pendingEpDir = dir
+            gestureHint = if (dir < 0) tr("再按一次「上」切到上一集") else tr("再按一次「下」切到下一集")
+            pendingEpJob = scope.launch {
+                delay(1600)
+                pendingEpDir = 0
+            }
+        }
+    }
+
+    /** 相对跳转 ± 秒，并把目标时间显示在 OSD 上 */
+    fun seekRelative(deltaSec: Int) {
+        MPVLib.command(arrayOf("seek", deltaSec.toString(), "relative"))
+        val target = (position + deltaSec * 1000L).let { t ->
+            if (duration > 0) t.coerceIn(0L, duration) else t.coerceAtLeast(0L)
+        }
+        position = target
+        gestureHint = formatDuration(target)
+        focusToBack = false
+        controls = true
     }
 
     // ---------- mpv 实例生命周期 ----------
@@ -426,18 +538,31 @@ private fun MpvScreen(
         val handler: (String) -> Unit = handler@ { msg ->
             if (!msg.startsWith("key:")) return@handler
             when (val cmd = msg.removePrefix("key:")) {
-                "up", "prev" -> prevEpisode()
-                "down", "next" -> nextEpisode()
-                "left" -> MPVLib.command(arrayOf("add", "time-pos", "-10"))
-                "right" -> MPVLib.command(arrayOf("add", "time-pos", "10"))
-                "ok" -> { MPVLib.setPropertyBoolean("pause", isPlaying); controls = true }
-                "menu" -> controls = !controls
-                "back" -> onFinish()
-                else -> cmd.toIntOrNull()?.let { n ->
-                    if (mode == "live" && n in channels.indices) {
-                        channelIndex = n; rawUrl = channels[n].url; title = channels[n].name
-                    }
+                "up" -> if (mode == "live") prevEpisode() else requestEpisodeSwitch(-1)
+                "down" -> if (mode == "live") nextEpisode() else requestEpisodeSwitch(1)
+                "prev" -> prevEpisode()
+                "next" -> nextEpisode()
+                "left" -> seekRelative(-10)
+                "right" -> seekRelative(10)
+                "ok" -> {
+                    MPVLib.setPropertyBoolean("pause", isPlaying)
+                    focusToBack = false
+                    controls = true
                 }
+                "menu" -> {
+                    subPanel = false
+                    controls = !controls
+                    if (controls) focusToBack = true
+                }
+                "back" -> when {
+                    subPanel -> subPanel = false
+                    err == null && controls -> {
+                        controls = false
+                        gestureHint = tr("再按一次返回键退出")
+                    }
+                    else -> onFinish()
+                }
+                else -> cmd.toIntOrNull()?.let { n -> if (mode == "live") jumpChannel(n) }
             }
         }
         RemoteBus.register("player", handler)
@@ -447,6 +572,15 @@ private fun MpvScreen(
     DisposableEffect(Unit) {
         // 原生库已在 Activity.onCreate 验证可加载
         MPVLib.create(appCtx)
+        // mpv 原生日志观察者：只把警告/错误（level<=30）落到 logcat，详细日志太刷屏；
+        // 但它「有消息在来」本身是起播阶段判断 mpv 是否还在干活（下载/重试）的脉搏
+        val mpvLogObserver = object : MPVLib.LogObserver {
+            override fun logMessage(prefix: String, level: Int, text: String) {
+                mpvLastActivity.set(android.os.SystemClock.elapsedRealtime())
+                if (level <= 30) android.util.Log.w("TVboxMpv", "$level|$prefix|${text.trimEnd()}")
+            }
+        }
+        runCatching { MPVLib.addLogObserver(mpvLogObserver) }
         MPVLib.setOptionString("vo", "gpu")
         // 默认硬解；用户在控制条切到软解后，Store.mpvHwDec=false，这里跟随
         MPVLib.setOptionString("hwdec", if (softDecode) "no" else "auto-safe")
@@ -466,7 +600,7 @@ private fun MpvScreen(
         runCatching {
             MPVLib.setOptionString(
                 "stream-lavf-o",
-                "reconnect=1,reconnect_streamed=1,reconnect_delay_max=5"
+                "reconnect=1,reconnect_streamed=1,reconnect_delay_max=5,http_persistent=0"
             )
         }
         val observer = object : MPVLib.EventObserver {
@@ -489,7 +623,21 @@ private fun MpvScreen(
                 if (p == "pause") mainHandler.post { isPlaying = !value }
                 else if (p == "eof-reached") {
                     mainHandler.post { eofReached = value }
-                    if (value && mode == "vod") mainHandler.post { nextEpisode() }
+                    if (value) {
+                        mainHandler.post {
+                            if (!eofHandled[0]) {
+                                eofHandled[0] = true
+                                if (mode == "vod") {
+                                    nextEpisode()
+                                } else if (!endedNotified) {
+                                    endedNotified = true
+                                    gestureHint = tr("直播已结束，可按「下一个」换台")
+                                }
+                            }
+                        }
+                    } else {
+                        mainHandler.post { eofHandled[0] = false }
+                    }
                 }
             }
             override fun eventProperty(p: String, value: String) {}
@@ -507,9 +655,12 @@ private fun MpvScreen(
                     }
                 }
                 if (eventId == MPVLib.MPV_EVENT_FILE_LOADED) mainHandler.post {
+                    PlaybackLog.log("mpv", "FILE_LOADED 就绪 ${PlaybackLog.hostOf(playUrl.orEmpty())}")
                     loading = false
                     mpvReady = true
                     eofReached = false
+                    eofHandled[0] = false
+                    endedNotified = false
                     skipOutroDone = false
                     MPVLib.setPropertyDouble("speed", speed.toDouble())
                     // 字幕样式（与 ExoPlayer 版共享同一组设置）
@@ -531,27 +682,40 @@ private fun MpvScreen(
             }
         }
         MPVLib.addObserver(observer)
-        MPVLib.observeProperty("time-pos", MPVLib.MPV_FORMAT_DOUBLE)
-        MPVLib.observeProperty("duration", MPVLib.MPV_FORMAT_DOUBLE)
-        MPVLib.observeProperty("pause", MPVLib.MPV_FORMAT_FLAG)
-        MPVLib.observeProperty("eof-reached", MPVLib.MPV_FORMAT_FLAG)
-        MPVLib.init()
-        mpvInited = true
+        // 注意：MPVLib.init() 及 observeProperty 不在这里调用。
+        // vo=gpu 的 android 上下文初始化时必须已有 Surface，否则报 “Missing surface pointer” 直接放弃 VO，
+        // 表现为永远不出画（起播超时）。改为等 SurfaceView 的 surfaceCreated 回调就绪后再 init。
         onDispose {
             runCatching {
                 MPVLib.removeObserver(observer)
+                MPVLib.removeLogObserver(mpvLogObserver)
                 MPVLib.detachSurface()
                 MPVLib.destroy()
             }
         }
     }
 
+    // Surface 就绪后再初始化 libmpv（见上：init 前必须有 Surface，observeProperty 也必须在 init 之后）
+    LaunchedEffect(surfaceReady) {
+        if (!surfaceReady || mpvInited) return@LaunchedEffect
+        runCatching {
+            MPVLib.observeProperty("time-pos", MPVLib.MPV_FORMAT_DOUBLE)
+            MPVLib.observeProperty("duration", MPVLib.MPV_FORMAT_DOUBLE)
+            MPVLib.observeProperty("pause", MPVLib.MPV_FORMAT_FLAG)
+            MPVLib.observeProperty("eof-reached", MPVLib.MPV_FORMAT_FLAG)
+            MPVLib.init()
+        }
+        mpvInited = true
+    }
+
     // 换地址（切集/换台/换线路）才重置自动恢复额度；原地重载不清零
     LaunchedEffect(playUrl) { recoveries = 0 }
 
     // 真正把 URL 交给 mpv：首次加载与原地重载共用这条链路
-    LaunchedEffect(playUrl, mpvInited, reloadTick) {
-        val url = playUrl ?: return@LaunchedEffect
+    // 以快照值作 key 并捕获到局部变量，避免 effect 体回读 playUrl 状态时读到被置空的值而提前返回
+    val mpvLoadUrl = playUrl
+    LaunchedEffect(mpvLoadUrl, mpvInited, reloadTick) {
+        val url = mpvLoadUrl ?: return@LaunchedEffect
         if (!mpvInited) return@LaunchedEffect
         loading = true
         err = null
@@ -575,24 +739,32 @@ private fun MpvScreen(
             MPVLib.setPropertyBoolean("pause", false)
             isPlaying = true
         }
+        mpvLastActivity.set(android.os.SystemClock.elapsedRealtime())
         startLoad()
-        // 起播超时兜底：坏源/被墙/16KB 页设备上 FILE_LOADED 永远不来。
-        // 8s 内没出画先原地重载一次，再 8s 仍不行就直接切回 Exo 内核，
-        // 绝不把用户丢在「正在起播…」里干等（那是最像「卡死」的观感）。
+        // 起播兜底：坏源/被墙/16KB 页设备上 FILE_LOADED 永远不来。
+        // 但慢源（HLS 每片要 1~3s 才下完）其实一直在干活：只要 mpv 还在持续输出日志就不打断它；
+        // 单次最多等 20s，或「连续 8s 一点动静都没有」才判定卡死 → 原地重载一次；
+        // 重载后仍不行为就直接切回 Exo 内核，绝不把用户丢在「正在起播…」里干等。
+        fun mpvStalled(): Boolean =
+            android.os.SystemClock.elapsedRealtime() - mpvLastActivity.get() > MPV_STALL_TIMEOUT_MS
         var waited = 0L
         while (loading && waited < MPV_STARTUP_TIMEOUT_MS) {
             delay(500)
             waited += 500
+            // 慢源（还在持续下载/重试）不打断；等了 12s 之后仍连续 8s 毫无原生日志才算真卡死
+            if (waited >= MPV_STALL_GRACE_MS && mpvStalled()) break
         }
         if (loading) {
             pendingSeek = position.takeIf { it > 2_000 } ?: pendingSeek
             loading = true
-            PlaybackLog.log("mpv", "起播 8s 未就绪，原地重载一次")
+            PlaybackLog.log("mpv", "起播 ${MPV_STARTUP_TIMEOUT_MS / 1000}s 未就绪或卡死，原地重载一次")
+            mpvLastActivity.set(android.os.SystemClock.elapsedRealtime())
             startLoad()
             waited = 0L
             while (loading && waited < MPV_STARTUP_TIMEOUT_MS) {
                 delay(500)
                 waited += 500
+                if (waited >= MPV_STALL_GRACE_MS && mpvStalled()) break
             }
         }
         if (loading) {
@@ -603,7 +775,7 @@ private fun MpvScreen(
                     appCtx, tr("mpv 起播超时，已切回 Exo 内核"), android.widget.Toast.LENGTH_SHORT
                 ).show()
             }
-            fallbackToExo(position, speed, PlaybackHeaders.toJson(activeHeaders), playUrl, autoFallback = true)
+            fallbackToExo(position, speed, PlaybackHeaders.toJson(activeHeaders), url, autoFallback = true)
         }
     }
 
@@ -695,7 +867,99 @@ private fun MpvScreen(
         }
     }
 
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
+    // 返回键统一规则：字幕面板打开 → 关面板；控制条打开 → 收起并提示；否则退出。
+    // 之前 mpv 页没有任何 BackHandler：面板开着按返回直接退出整个播放器。
+    BackHandler(enabled = subPanel) { subPanel = false }
+    BackHandler(enabled = !subPanel && err == null && controls) {
+        controls = false
+        gestureHint = tr("再按一次返回键退出")
+    }
+
+    // 控制条 4.5 秒自动隐藏（暂停、面板打开、错误提示时不隐藏）
+    LaunchedEffect(controls, isPlaying, subPanel, err, dragTarget) {
+        if (controls && isPlaying && !subPanel && err == null && dragTarget == null) {
+            delay(4500)
+            controls = false
+        }
+    }
+    // 控制条显示 -> 焦点进控制条（TV 先到「返回」）；隐藏 -> 焦点回播放器根节点，方向键才能继续快进/快退
+    LaunchedEffect(controls, subPanel, err) {
+        delay(60)
+        when {
+            err != null -> runCatching { backFocus.requestFocus() }
+            controls -> runCatching {
+                if (appCtx.isTvUi() && focusToBack) backFocus.requestFocus() else firstChipFocus.requestFocus()
+            }
+            else -> runCatching { focus.requestFocus() }
+        }
+    }
+    // 轻提示 1.6 秒后自动消失
+    LaunchedEffect(gestureHint) {
+        if (gestureHint != null) {
+            delay(1600)
+            gestureHint = null
+        }
+    }
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            .focusRequester(focus)
+            .focusable()
+            .onKeyEvent { e ->
+                if (e.type == KeyEventType.KeyUp) return@onKeyEvent false
+                if (e.type != KeyEventType.KeyDown) return@onKeyEvent false
+                val key = e.key
+                if (key == Key.Menu) {
+                    when {
+                        subPanel -> subPanel = false
+                        else -> {
+                            controls = !controls
+                            if (controls) focusToBack = true
+                        }
+                    }
+                    return@onKeyEvent true
+                }
+                // 控制条 / 字幕面板 / 错误层打开时，按键交给焦点系统，方便遥控器选按钮
+                if (controls || subPanel || err != null) return@onKeyEvent false
+
+                if (mode == "live") {
+                    val d = mpvDigitOf(key)
+                    if (d != null) {
+                        digitBuf = (digitBuf + d).takeLast(3)
+                        digitJob?.cancel()
+                        digitJob = scope.launch {
+                            delay(1200)
+                            val n = digitBuf.toIntOrNull()
+                            digitBuf = ""
+                            if (n != null) jumpChannel(n)
+                        }
+                        return@onKeyEvent true
+                    }
+                }
+
+                when (key) {
+                    Key.DirectionCenter, Key.Enter -> {
+                        MPVLib.setPropertyBoolean("pause", isPlaying)
+                        focusToBack = false
+                        controls = true
+                        true
+                    }
+                    Key.DirectionLeft -> { seekRelative(-10); true }
+                    Key.DirectionRight -> { seekRelative(10); true }
+                    Key.DirectionUp -> {
+                        if (mode == "live") prevEpisode() else requestEpisodeSwitch(-1)
+                        true
+                    }
+                    Key.DirectionDown -> {
+                        if (mode == "live") nextEpisode() else requestEpisodeSwitch(1)
+                        true
+                    }
+                    else -> false
+                }
+            }
+    ) {
         // mpv 渲染面：SurfaceView 通过 holder 回调挂载到 libmpv
         AndroidView(
             factory = { ctx ->
@@ -703,9 +967,11 @@ private fun MpvScreen(
                     holder.addCallback(object : SurfaceHolder.Callback {
                         override fun surfaceCreated(holder: SurfaceHolder) {
                             runCatching { MPVLib.attachSurface(holder.surface) }
+                            surfaceReady = true
                         }
                         override fun surfaceChanged(holder: SurfaceHolder, f: Int, w: Int, h: Int) {}
                         override fun surfaceDestroyed(holder: SurfaceHolder) {
+                            surfaceReady = false
                             runCatching { MPVLib.detachSurface() }
                         }
                     })
@@ -718,12 +984,33 @@ private fun MpvScreen(
         Box(
             Modifier
                 .fillMaxSize()
-                .clickable { controls = !controls }
+                .clickable {
+                    controls = !controls
+                    if (controls) focusToBack = true
+                }
         )
+
+        // 轻提示 OSD（切台回显 / 边界提示 / 数字换台输入回显 / 再按一次返回退出）
+        val osdText = when {
+            digitBuf.isNotBlank() -> tr("输入频道 %s", digitBuf)
+            gestureHint != null -> gestureHint
+            else -> null
+        }
+        if (osdText != null) {
+            Box(
+                Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 56.dp)
+                    .background(Color(0xC4000000), RoundedCornerShape(20.dp))
+                    .padding(horizontal = 14.dp, vertical = 7.dp)
+            ) {
+                Text(osdText, color = Color.White, fontSize = 12.sp)
+            }
+        }
 
         if (loading && err == null) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text(tr("正在起播…（mpv 软解）"), color = TextSub, fontSize = 13.sp)
+                Text(tr("正在起播…（mpv 软解）"), color = Color(0xCCFFFFFF), fontSize = 13.sp)
             }
         }
 
@@ -751,17 +1038,15 @@ private fun MpvScreen(
                     .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(
-                    Modifier.size(38.dp).clip(RoundedCornerShape(10.dp))
-                        .background(Color(0x66000000)).clickable { onFinish() },
-                    contentAlignment = Alignment.Center
-                ) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("返回"), tint = TextMain) }
+                MpvBackButton(
+                    modifier = Modifier.focusRequester(backFocus)
+                ) { onFinish() }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(title.ifBlank { tr("正在播放") }, color = TextMain, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(title.ifBlank { tr("正在播放") }, color = Color.White, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     val sub = if (mode == "live") tr("直播 · mpv · %s", if (softDecode) tr("软解") else tr("硬解"))
                     else tr("第 %s 集 · mpv · %s", epIndex + 1, if (softDecode) tr("软解") else tr("硬解"))
-                    Text(sub, color = TextSub, fontSize = 11.sp)
+                    Text(sub, color = Color(0xCCFFFFFF), fontSize = 11.sp)
                 }
                 MpvChip(tr("Exo 内核")) { fallbackToExo(position, speed, PlaybackHeaders.toJson(activeHeaders), playUrl) }
             }
@@ -777,32 +1062,45 @@ private fun MpvScreen(
                     .padding(horizontal = 16.dp, vertical = 12.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(formatDuration(position), color = TextSub, fontSize = 11.sp)
+                    Text(formatDuration(dragTarget ?: position), color = Color(0xCCFFFFFF), fontSize = 11.sp)
                     Slider(
-                        value = if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f,
-                        onValueChange = {
+                        value = if (duration > 0) ((dragTarget ?: position).toFloat() / duration).coerceIn(0f, 1f) else 0f,
+                        // 拖动/连按只更新本地预览，松手才真正 seek 一次（原来每一格都发一条 seek 命令）
+                        onValueChange = { v ->
                             if (duration > 0) {
-                                val targetSec = (it * duration / 1000f)
-                                MPVLib.command(arrayOf("seek", targetSec.toString(), "absolute"))
-                                position = (targetSec * 1000f).toLong()
+                                dragTarget = (v.toDouble() * duration).toLong().coerceIn(0L, duration)
                             }
+                        },
+                        onValueChangeFinished = {
+                            dragTarget?.let { t ->
+                                MPVLib.command(arrayOf("seek", (t / 1000.0).toString(), "absolute"))
+                                position = t
+                            }
+                            dragTarget = null
                         },
                         modifier = Modifier.weight(1f).height(28.dp)
                     )
-                    Text(formatDuration(duration), color = TextSub, fontSize = 11.sp)
+                    Text(formatDuration(duration), color = Color(0xCCFFFFFF), fontSize = 11.sp)
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    MpvChip(tr("字幕")) { subPanel = !subPanel; refreshSubTracks() }
-                    MpvChip("◀◀") { MPVLib.command(arrayOf("seek", "-10", "relative")) }
+                    MpvChip(
+                        tr("字幕"),
+                        modifier = Modifier.focusRequester(firstChipFocus)
+                    ) {
+                        focusToBack = false
+                        subPanel = !subPanel
+                        refreshSubTracks()
+                    }
+                    MpvChip("◀◀") { seekRelative(-10) }
                     MpvChip(if (isPlaying) "❚❚" else "▶") {
                         MPVLib.setPropertyBoolean("pause", isPlaying)
                         isPlaying = !isPlaying
                     }
-                    MpvChip("▶▶") { MPVLib.command(arrayOf("seek", "10", "relative")) }
+                    MpvChip("▶▶") { seekRelative(10) }
                     MpvChip("${String.format(Locale.US, "%.1f", speed)}x") {
                         val next = if (speed >= 3f) 0.5f else (speed + 0.25f)
                         speed = next
@@ -850,7 +1148,7 @@ private fun MpvScreen(
                     Spacer(Modifier.height(10.dp))
                     Text(
                         tr("字幕轨道 · PGS / VobSub 等图形字幕由 mpv 软解渲染"),
-                        color = TextSub, fontSize = 11.sp,
+                        color = Color(0xCCFFFFFF), fontSize = 11.sp,
                         modifier = Modifier.padding(bottom = 6.dp)
                     )
                     Row(
@@ -879,7 +1177,7 @@ private fun MpvScreen(
                             MpvChip((if (t.selected) "✓ " else "") + t.label) { selectSub(t.id) }
                         }
                         if (subTracks.none { it.type == "sub" }) {
-                            Text(tr("没检测到字幕轨（外挂/内封都没有）"), color = TextSub, fontSize = 11.sp)
+                            Text(tr("没检测到字幕轨（外挂/内封都没有）"), color = Color(0xCCFFFFFF), fontSize = 11.sp)
                         }
                     }
                 }
@@ -889,19 +1187,53 @@ private fun MpvScreen(
 }
 
 @Composable
-private fun MpvChip(label: String, onClick: () -> Unit) {
+private fun MpvChip(label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     Text(
         label,
-        color = TextMain,
+        color = Color.White,
         fontSize = 12.sp,
-        modifier = Modifier
+        modifier = modifier
             .clip(RoundedCornerShape(16.dp))
-            .background(if (focused) Color(0x66FFFFFF) else Surface1)
+            .background(if (focused) Color(0x66FFFFFF) else Color(0x33FFFFFF))
+            .border(if (focused) 1.5.dp else 0.dp, if (focused) Color.White else Color.Transparent, RoundedCornerShape(16.dp))
             .onFocusChanged { focused = it.isFocused }
             .clickable { onClick() }
             .padding(horizontal = 12.dp, vertical = 7.dp)
     )
+}
+
+/** mpv 控制条左上角返回按钮：带焦点态，TV 上控制条出现时首焦点就在这里 */
+@Composable
+private fun MpvBackButton(modifier: Modifier = Modifier, onClick: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(10.dp)
+    Box(
+        modifier
+            .size(38.dp)
+            .onFocusChanged { focused = it.isFocused }
+            .background(if (focused) Color(0x99FFFFFF) else Color(0x66000000), shape)
+            .border(if (focused) 2.dp else 0.dp, if (focused) Color.White else Color.Transparent, shape)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("返回"), tint = Color.White)
+    }
+}
+
+/** 数字键 → 频道号输入用（与 ExoPlayer 版 digitOf 保持一致） */
+private fun mpvDigitOf(key: Key): Int? = when (key) {
+    Key.Zero -> 0
+    Key.One -> 1
+    Key.Two -> 2
+    Key.Three -> 3
+    Key.Four -> 4
+    Key.Five -> 5
+    Key.Six -> 6
+    Key.Seven -> 7
+    Key.Eight -> 8
+    Key.Nine -> 9
+    else -> null
 }
 
 /** 片尾距离：优先比例（换集时长不同不误跳），旧数据回退毫秒 */

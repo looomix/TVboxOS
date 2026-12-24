@@ -11,7 +11,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="license">
   <img src="https://img.shields.io/badge/platform-Android%208.0%2B-green.svg" alt="platform">
-  <img src="https://img.shields.io/badge/version-1.7.4-orange.svg" alt="version">
+  <img src="https://img.shields.io/badge/version-1.7.5-orange.svg" alt="version">
   <img src="https://img.shields.io/badge/build-GitHub%20Actions-4c4c4c.svg" alt="build">
 </p>
 
@@ -25,7 +25,7 @@ Android 影视播放壳，Kotlin + Jetpack Compose 一套代码，同时产出**
 
 只提供播放能力，不内置、不托管、不推荐任何影视内容、直播源或接口地址；导入你自己的 TVBox 接口 / m3u 后才有内容。
 
-官网与下载：https://looomix.github.io/TVboxOS/ ｜ 当前版本 1.7.4 ｜ MIT License
+官网与下载：https://looomix.github.io/TVboxOS/ ｜ 当前版本 1.7.5 ｜ MIT License
 
 ## 功能详解
 
@@ -188,6 +188,18 @@ docs/index.html  官网（GitHub Pages）
 ```
 
 ## 更新记录
+
+### v1.7.5（操作细节收口 27 项 + mpv 内核根因修复）
+
+- 两个播放器（Exo / mpv、手机 / TV）返回键规则统一：面板打开 → 关面板；控制条打开 → 收起并提示「再按一次返回键退出」；否则退出。mpv 播放页此前没有注册 BackHandler，按返回会直接退出整个 App，节目单、详情页面板也有同样的漏口。
+- 控制条 4.5 秒自动隐藏（暂停 / 面板打开 / 报错时不隐藏）；快进到边界、切台回显、数字换台输入改为轻提示 OSD，不再把整页盖成报错层。
+- TV 遥控器：控制条出现时首焦点落在左上角「返回」（用 OK 唤出时落第一颗功能 chip，连按 OK 不会误触退出）；点播上下键第一次只提示、1.6 秒内再按才切集；通用行、开关和下拉项补统一焦点描边。
+- 页面状态记忆（ScreenMemory）：从详情返回浏览 / 搜索 / 直播 / 我的页时恢复分类、页码、已加载列表、搜索结果和滚动位置，不再重新请求或对全部站点重搜；从播放器返回详情页会刷新「继续第 N 集」和收藏状态。
+- 删除下载、清空已完成、清空搜索历史均加二次确认；同关键词重搜保留旧结果不闪骨架屏；提示条 4.5 秒自动收起；设置页加载配置成功后不再自动弹回。
+- 多画面补系统栏 inset 与遥控器可聚焦的声音按钮；直播测速最多并发探测 200 个频道并明示截断。
+- 修复 Compose 竞态：切换内核 / 回退时 effect 读到被置空的 URL 快照，会永久卡在「正在连接源…」。
+- mpv 内核：等 SurfaceView 的 Surface 就绪后再初始化 libmpv（修「Missing surface pointer」导致 VO 配不上、永不出画）；关闭 FFmpeg HLS 的 keepalive 探测（`stream-lavf-o` 加 `http_persistent=0`，该 CDN 对每片探测一律回 400）；起播超时由固定 8 秒改为 20 秒「有日志就不打断」的看门狗——mpv 还在输出原生日志（在下载 / 重试）就继续等，卡住就原地重载一次，再不行切回 Exo。真机实测慢 HLS 源约 8 秒出画并实时播放；诊断日志已清理，只保留警告 / 错误。
+- 版本号 1.7.5（versionCode 24）。
 
 ### v1.7.4（品牌图标焕新，播放逻辑不变）
 

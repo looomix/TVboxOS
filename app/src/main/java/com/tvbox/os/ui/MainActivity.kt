@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -61,6 +62,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalView
+import android.view.KeyEvent
+import android.view.View
+import android.os.SystemClock
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -361,14 +365,67 @@ private fun MainShell(ctx: Context, tv: Boolean, config: AppConfig) {
     var tab by rememberSaveable { mutableStateOf(0) }
     var stack by rememberSaveable(stateSaver = STACK_SAVER) { mutableStateOf<List<Dest>>(emptyList()) }
 
-    BackHandler(enabled = stack.isNotEmpty()) { stack = stack.dropLast(1) }
+    // 「我的」页的 tab / 收藏分组 / 列表滚动位置提升到这一层：进详情再返回时不会被重置回第一页
+    var mineTab by rememberSaveable { mutableStateOf(0) }
+    var mineFavFilter by rememberSaveable { mutableStateOf("全部") }
+    val mineFavGridState = rememberLazyGridState()
+    val mineHistoryListState = rememberLazyListState()
+    val mineFollowListState = rememberLazyListState()
 
-    // 手机扫码发来的搜索词：无论当前在哪个页面都切到搜索页并自动开搜
+    fun pop() {
+        val last = stack.lastOrNull() ?: return
+        // 页面真正出栈才清缓存；进详情再返回（页面仍在栈里）要保留
+        when (last) {
+            is Dest.Browse -> ScreenMemory.clearBrowse(last.siteKey)
+            is Dest.Search -> ScreenMemory.clearSearch(last.initialKeyword)
+            else -> {}
+        }
+        stack = stack.dropLast(1)
+    }
+
+    fun switchTab(t: Int) {
+        stack.forEach { d ->
+            when (d) {
+                is Dest.Browse -> ScreenMemory.clearBrowse(d.siteKey)
+                is Dest.Search -> ScreenMemory.clearSearch(d.initialKeyword)
+                else -> {}
+            }
+        }
+        stack = emptyList()
+        tab = t
+    }
+
+    BackHandler(enabled = stack.isNotEmpty()) { pop() }
+
+    val rootView = LocalView.current
+    // 手机遥控页：search: 发送搜索词；key: 映射为方向/确定/返回，在主界面也能用
     DisposableEffect(Unit) {
         val handler: (String) -> Unit = { msg ->
-            if (msg.startsWith("search:")) {
-                val kw = msg.removePrefix("search:").trim()
-                if (kw.isNotBlank()) stack = listOf(Dest.Search(kw))
+            when {
+                msg.startsWith("search:") -> {
+                    val kw = msg.removePrefix("search:").trim()
+                    if (kw.isNotBlank()) {
+                        // 新一轮手机推送：丢掉该词的旧搜索缓存，保证真的按新词重新搜
+                        ScreenMemory.clearSearch(kw)
+                        stack = listOf(Dest.Search(kw))
+                    }
+                }
+                msg.startsWith("key:") -> when (val cmd = msg.removePrefix("key:")) {
+                    "back" -> {
+                        if (stack.isNotEmpty()) pop()
+                        else if (tab != 0) tab = 0
+                    }
+                    "up" -> sendDpad(rootView, KeyEvent.KEYCODE_DPAD_UP)
+                    "down" -> sendDpad(rootView, KeyEvent.KEYCODE_DPAD_DOWN)
+                    "left" -> sendDpad(rootView, KeyEvent.KEYCODE_DPAD_LEFT)
+                    "right" -> sendDpad(rootView, KeyEvent.KEYCODE_DPAD_RIGHT)
+                    "ok" -> sendDpad(rootView, KeyEvent.KEYCODE_DPAD_CENTER)
+                    "menu" -> sendDpad(rootView, KeyEvent.KEYCODE_MENU)
+                    "prev", "next" -> {}
+                    else -> cmd.toIntOrNull()?.let {
+                        // 主界面没有数字换台语义，忽略即可
+                    }
+                }
             }
         }
         RemoteBus.register("main", handler)
@@ -434,6 +491,13 @@ private fun MainShell(ctx: Context, tv: Boolean, config: AppConfig) {
                     )
                     else -> MineScreen(
                         tv = tv,
+                        tab = mineTab,
+                        onTab = { mineTab = it },
+                        favFilter = mineFavFilter,
+                        onFavFilter = { mineFavFilter = it },
+                        favGridState = mineFavGridState,
+                        historyListState = mineHistoryListState,
+                        followListState = mineFollowListState,
                         onOpenDetail = ::openDetail,
                         onOpenSettings = { stack = stack + Dest.Settings },
                         onOpenDownloads = { stack = stack + Dest.Downloads }
@@ -442,14 +506,14 @@ private fun MainShell(ctx: Context, tv: Boolean, config: AppConfig) {
                 is Dest.Browse -> BrowseScreen(
                     site = Repo.siteByKey(dest.siteKey),
                     tv = tv,
-                    onBack = { stack = stack.dropLast(1) },
+                    onBack = { pop() },
                     onOpenDetail = ::openDetail
                 )
                 is Dest.Detail -> DetailScreen(
                     site = Repo.siteByKey(dest.siteKey),
                     vodId = dest.vodId,
                     tv = tv,
-                    onBack = { stack = stack.dropLast(1) },
+                    onBack = { pop() },
                     onPlay = { siteKey, vodId, line, ep ->
                         PlayerLaunch.vod(ctx, siteKey, vodId, line, ep)
                     }
@@ -459,17 +523,19 @@ private fun MainShell(ctx: Context, tv: Boolean, config: AppConfig) {
                     sites = config.playableSites.filter { it.searchable },
                     tv = tv,
                     initialKeyword = dest.initialKeyword,
-                    onBack = { stack = stack.dropLast(1) },
+                    onBack = { pop() },
                     onOpenDetail = ::openDetail
                 )
                 Dest.Settings -> SettingsScreen(
                     config = config,
-                    onBack = { stack = stack.dropLast(1) },
-                    onReload = { stack = emptyList() }
+                    onBack = { pop() },
+                    // 加载成功后不再把设置页整页弹掉：页面本身读的是响应式 Repo.config，
+                    // 留在这里才能看到「加载成功：N 个站点」的提示
+                    onReload = {}
                 )
                 Dest.Downloads -> DownloadScreen(
                     onPlayLocal = { path, title -> PlayerLaunch.local(ctx, path, title) },
-                    onBack = { stack = stack.dropLast(1) }
+                    onBack = { pop() }
                 )
             }
         }
@@ -479,7 +545,7 @@ private fun MainShell(ctx: Context, tv: Boolean, config: AppConfig) {
         Row(Modifier.fillMaxSize().background(Bg)) {
             NavRail(
                 selected = tab,
-                onSelect = { tab = it; stack = emptyList() },
+                onSelect = { switchTab(it) },
                 onSettings = { stack = stack + Dest.Settings },
                 onSearch = { stack = stack + Dest.Search() }
             )
@@ -488,7 +554,7 @@ private fun MainShell(ctx: Context, tv: Boolean, config: AppConfig) {
     } else {
         Column(Modifier.fillMaxSize().background(Bg)) {
             Box(Modifier.weight(1f).fillMaxWidth()) { body() }
-            BottomBar(selected = tab, onSelect = { tab = it; stack = emptyList() })
+            BottomBar(selected = tab, onSelect = { switchTab(it) })
         }
     }
 }
@@ -605,5 +671,14 @@ private fun BottomBar(selected: Int, onSelect: (Int) -> Unit) {
                 }
             }
         }
+    }
+}
+
+/** 把手机遥控页发来的方向/确定键转成一次真实的遥控按键事件，交给当前焦点系统处理 */
+private fun sendDpad(view: View, keyCode: Int) {
+    val now = SystemClock.uptimeMillis()
+    runCatching {
+        view.dispatchKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0))
+        view.dispatchKeyEvent(KeyEvent(now, now + 16, KeyEvent.ACTION_UP, keyCode, 0))
     }
 }

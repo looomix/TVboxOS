@@ -31,7 +31,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -44,6 +46,11 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.unit.TextUnit
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import kotlinx.coroutines.launch
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -261,6 +268,34 @@ fun DetailScreen(
     var reversed by remember { mutableStateOf(false) }
     var epPage by remember { mutableStateOf(0) }
     var tmdb by remember { mutableStateOf<Tmdb.Meta?>(null) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val scope = rememberCoroutineScope()
+
+    // 从播放器返回时刷新「继续第 N 集」和收藏状态：详情页一直活在播放器下面，
+    // 首屏那次 LaunchedEffect 不会重跑，不刷新的话按钮文案和高亮会停在旧集数。
+    DisposableEffect(lifecycleOwner, site?.key, vodId) {
+        val obs = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME && site != null) {
+                scope.launch {
+                    val h = withContext(Dispatchers.IO) { Store.history() }
+                        .firstOrNull { it.siteKey == site.key && it.vodId == vodId }
+                    favorite = Store.isFavorite(site.key, vodId)
+                    val d = detail ?: return@launch
+                    val playable = d.lines
+                        .map { line -> line.copy(episodes = line.episodes.filter { e -> e.url.isNotBlank() }) }
+                        .filter { line -> line.episodes.isNotEmpty() }
+                    val ep = h?.epIndex ?: -1
+                    if (h != null && h.lineIndex == lineIndex &&
+                        playable.getOrNull(lineIndex)?.episodes?.indices?.contains(ep) == true
+                    ) {
+                        continueEp = ep
+                    }
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(obs)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
+    }
 
     LaunchedEffect(site?.key, vodId) {
         if (site == null) {
@@ -458,17 +493,10 @@ fun DetailScreen(
                                 maxLines = if (expanded) 60 else 3,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            Text(
+                            DetailTextAction(
                                 if (expanded) tr("收起") else tr("展开全部"),
-                                color = Brand,
-                                fontSize = AppType.sub,
-                                fontWeight = FontWeight.Medium,
-                                modifier = Modifier
-                                    .padding(top = 6.dp)
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .clickable { expanded = !expanded }
-                                    .padding(vertical = 2.dp)
-                            )
+                                modifier = Modifier.padding(top = 6.dp)
+                            ) { expanded = !expanded }
                         }
                     }
                 }
@@ -485,14 +513,10 @@ fun DetailScreen(
                                 color = TextSub, fontSize = AppType.sub
                             )
                             Spacer(Modifier.weight(1f))
-                            Text(
+                            DetailTextAction(
                                 if (reversed) tr("倒序") else tr("正序"),
-                                color = TextSub, fontSize = AppType.sub,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .clickable { reversed = !reversed; epPage = 0 }
-                                    .padding(horizontal = 10.dp, vertical = 6.dp)
-                            )
+                                color = TextSub
+                            ) { reversed = !reversed; epPage = 0 }
                         }
                     }
 
@@ -538,14 +562,14 @@ fun DetailScreen(
                                 Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Pill(tr("上一页"), false) { if (epPage > 0) epPage-- }
+                                Pill(tr("上一页"), false, enabled = epPage > 0) { if (epPage > 0) epPage-- }
                                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                                     Text(
                                         "${epPage + 1} / $pageCount",
                                         color = TextSub, fontSize = AppType.sub
                                     )
                                 }
-                                Pill(tr("下一页"), false) { if (epPage < pageCount - 1) epPage++ }
+                                Pill(tr("下一页"), false, enabled = epPage < pageCount - 1) { if (epPage < pageCount - 1) epPage++ }
                             }
                         }
                     }
@@ -628,4 +652,30 @@ private fun TmdbCard(m: Tmdb.Meta, tv: Boolean) {
             }
         }
     }
+}
+
+/** 详情页的行内文字操作（展开/收起、正序/倒序）：带焦点底色和描边，TV 遥控器能看清焦点 */
+@Composable
+private fun DetailTextAction(
+    text: String,
+    color: Color = Brand,
+    fontSize: TextUnit = AppType.sub,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(6.dp)
+    Text(
+        text,
+        color = if (focused) Brand else color,
+        fontSize = fontSize,
+        fontWeight = FontWeight.Medium,
+        modifier = modifier
+            .onFocusChanged { focused = it.isFocused }
+            .clip(shape)
+            .background(if (focused) Surface2 else Color.Transparent, shape)
+            .border(if (focused) 1.5.dp else 0.dp, if (focused) Brand else Color.Transparent, shape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 4.dp)
+    )
 }

@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -27,7 +29,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -39,6 +43,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -74,14 +79,21 @@ import com.tvbox.os.util.tr
 @Composable
 fun MineScreen(
     tv: Boolean,
+    tab: Int,
+    onTab: (Int) -> Unit,
+    favFilter: String,
+    onFavFilter: (String) -> Unit,
+    favGridState: LazyGridState,
+    historyListState: LazyListState,
+    followListState: LazyListState,
     onOpenDetail: (Vod) -> Unit,
     onOpenSettings: () -> Unit,
     onOpenDownloads: () -> Unit
 ) {
-    var tab by remember { mutableStateOf(0) }
-    var favFilter by remember { mutableStateOf("全部") }
+    // tab / 收藏分组 / 列表滚动位置由 MainShell 持有：进详情再返回不会被重置回「收藏」第一页
     var refresh by remember { mutableStateOf(0) }
     var pendingUndo by remember { mutableStateOf<HistoryItem?>(null) }
+    var confirmClear by remember { mutableStateOf(false) }
     val ctx = LocalContext.current
 
     // 从播放器返回时重新读一遍收藏/历史，避免停留在旧列表
@@ -127,9 +139,9 @@ fun MineScreen(
             Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Pill(tr("收藏 %s", favorites.size), tab == 0) { tab = 0 }
-            Pill(tr("历史 %s", history.size), tab == 1) { tab = 1 }
-            Pill(tr("追更日历"), tab == 2) { tab = 2 }
+            Pill(tr("收藏 %s", favorites.size), tab == 0) { onTab(0) }
+            Pill(tr("历史 %s", history.size), tab == 1) { onTab(1) }
+            Pill(tr("追更日历"), tab == 2) { onTab(2) }
         }
 
         if (tab == 0 && favorites.isNotEmpty()) {
@@ -138,7 +150,7 @@ fun MineScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 items(listOf("全部", "在追", "看完", "弃剧")) { g ->
-                    Pill(tr(g), favFilter == g) { favFilter = g }
+                    Pill(tr(g), favFilter == g) { onFavFilter(g) }
                 }
             }
         }
@@ -162,6 +174,7 @@ fun MineScreen(
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 20.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
+                    state = favGridState,
                     modifier = Modifier.fillMaxSize()
                 ) {
                     gridItems(shownFavs, key = { _, vod -> "fav:${vod.siteKey}|${vod.id}" }) { _, vod ->
@@ -198,17 +211,24 @@ fun MineScreen(
                         LazyColumn(
                             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 24.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
+                            state = followListState,
                             modifier = Modifier.fillMaxSize()
                         ) {
                             items(follow, key = { (_, vod) -> "follow:${vod.siteKey}|${vod.id}" }) { (day, vod) ->
                                 val shape = RoundedCornerShape(Radius.md)
+                                var focused by remember { mutableStateOf(false) }
                                 Row(
                                     Modifier
                                         .fillMaxWidth()
+                                        .onFocusChanged { focused = it.isFocused }
                                         .softShadow(shape, 4.dp)
                                         .clip(shape)
-                                        .background(if (day == todayIdx) Surface2 else Surface1)
-                                        .border(1.dp, if (day == todayIdx) Brand.copy(alpha = 0.45f) else Line, shape)
+                                        .background(if (focused || day == todayIdx) Surface2 else Surface1)
+                                        .border(
+                                            if (focused) 2.dp else 1.dp,
+                                            if (focused) Brand else if (day == todayIdx) Brand.copy(alpha = 0.45f) else Line,
+                                            shape
+                                        )
                                         .clickable { onOpenDetail(vod) }
                                         .padding(12.dp),
                                     verticalAlignment = Alignment.CenterVertically
@@ -243,17 +263,20 @@ fun MineScreen(
                 else -> LazyColumn(
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
+                    state = historyListState,
                     modifier = Modifier.fillMaxSize()
                 ) {
                     items(history, key = { "h:${it.siteKey}|${it.vodId}" }) { h ->
                         val shape = RoundedCornerShape(Radius.md)
+                        var focused by remember { mutableStateOf(false) }
                         Row(
                             Modifier
                                 .fillMaxWidth()
+                                .onFocusChanged { focused = it.isFocused }
                                 .softShadow(shape, 4.dp)
                                 .clip(shape)
-                                .background(Surface1)
-                                .border(1.dp, Line, shape)
+                                .background(if (focused) Surface2 else Surface1)
+                                .border(if (focused) 2.dp else 1.dp, if (focused) Brand else Line, shape)
                                 .clickable { onOpenDetail(Vod(h.siteKey, h.vodId, h.name, h.pic)) }
                                 .padding(10.dp),
                             verticalAlignment = Alignment.CenterVertically
@@ -301,10 +324,7 @@ fun MineScreen(
                     }
                     item {
                         Row(Modifier.padding(top = 6.dp)) {
-                            TextButtonSmall(tr("清空播放记录")) {
-                                Store.clearHistory()
-                                refresh += 1
-                            }
+                            TextButtonSmall(tr("清空播放记录")) { confirmClear = true }
                         }
                     }
                 }
@@ -345,6 +365,26 @@ fun MineScreen(
                 }
             }
         }
+    }
+
+    if (confirmClear) {
+        AlertDialog(
+            onDismissRequest = { confirmClear = false },
+            title = { Text(tr("清空全部播放记录？"), color = TextMain) },
+            text = { Text(tr("共 %s 条记录，清空后无法恢复；收藏和设置不受影响。", history.size), color = TextSub, fontSize = AppType.sub) },
+            confirmButton = {
+                TextButton(onClick = {
+                    Store.clearHistory()
+                    confirmClear = false
+                    pendingUndo = null
+                    refresh += 1
+                }) { Text(tr("清空"), color = Brand) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmClear = false }) { Text(tr("取消"), color = TextSub) }
+            },
+            containerColor = Surface1
+        )
     }
 }
 

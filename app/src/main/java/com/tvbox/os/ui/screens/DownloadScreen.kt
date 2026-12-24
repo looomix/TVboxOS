@@ -17,7 +17,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -61,6 +63,9 @@ fun DownloadScreen(onPlayLocal: (path: String, title: String) -> Unit, onBack: (
     LaunchedEffect(doneCount, tasks.size) {
         usedMb = withContext(Dispatchers.IO) { Downloads.downloadedBytes() / 1024f / 1024f }
     }
+    // 删除会直接删掉已下载的文件，清空已完成也是批量删文件：都走二次确认
+    var pendingDelete by remember { mutableStateOf<Downloads.Task?>(null) }
+    var confirmClear by remember { mutableStateOf(false) }
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         PageTitle(
@@ -82,20 +87,68 @@ fun DownloadScreen(onPlayLocal: (path: String, title: String) -> Unit, onBack: (
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 20.dp)
             ) {
                 items(tasks, key = { it.id }) { t ->
-                    DownloadRow(task = t, onPlayLocal = onPlayLocal)
+                    DownloadRow(task = t, onPlayLocal = onPlayLocal, onDelete = { pendingDelete = t })
                 }
                 item {
                     Row(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
-                        TextButtonSmall(tr("清除已完成")) { Downloads.clearDone() }
+                        TextButtonSmall(tr("清除已完成")) { confirmClear = true }
                     }
                 }
             }
         }
     }
+
+    pendingDelete?.let { t ->
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            title = { Text(tr("删除这个下载任务？"), color = TextMain) },
+            text = {
+                Text(
+                    if (t.status == Downloads.DONE) tr("「%s」已下载的文件会一起删除，无法恢复。", t.epName)
+                    else tr("「%s」的下载进度和已下载的部分会被删除。", t.epName),
+                    color = TextSub, fontSize = AppType.sub
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    Downloads.remove(t.id)
+                    pendingDelete = null
+                }) { Text(tr("删除"), color = Danger) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDelete = null }) { Text(tr("取消"), color = TextSub) }
+            },
+            containerColor = Surface1
+        )
+    }
+
+    if (confirmClear) {
+        val doneCountNow = tasks.count { it.status == Downloads.DONE }
+        AlertDialog(
+            onDismissRequest = { confirmClear = false },
+            title = { Text(tr("清除全部已完成？"), color = TextMain) },
+            text = {
+                Text(
+                    tr("将删除 %s 个已完成任务及其本地文件，无法恢复；未完成的任务不受影响。", doneCountNow),
+                    color = TextSub, fontSize = AppType.sub
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    Downloads.clearDone()
+                    confirmClear = false
+                }) { Text(tr("清除"), color = Danger) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmClear = false }) { Text(tr("取消"), color = TextSub) }
+            },
+            containerColor = Surface1
+        )
+    }
 }
 
 @Composable
-private fun DownloadRow(task: Downloads.Task, onPlayLocal: (String, String) -> Unit) {
+private fun DownloadRow(task: Downloads.Task, onPlayLocal: (String, String) -> Unit, onDelete: () -> Unit) {
     val pct = if (task.total > 0) (task.bytes.toFloat() / task.total).coerceIn(0f, 1f) else 0f
     val statusText = when (task.status) {
         Downloads.DOWNLOADING -> tr("下载中 %s%%", "%.0f".format(pct * 100))
@@ -154,7 +207,7 @@ private fun DownloadRow(task: Downloads.Task, onPlayLocal: (String, String) -> U
                 TextButtonSmall(tr("播放")) { onPlayLocal(task.localFile.absolutePath, task.title + " " + task.epName) }
             }
             Spacer(Modifier.weight(1f))
-            TextButtonSmall(tr("删除")) { Downloads.remove(task.id) }
+            TextButtonSmall(tr("删除"), onDelete)
         }
     }
 }

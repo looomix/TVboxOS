@@ -11,7 +11,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="license">
   <img src="https://img.shields.io/badge/platform-Android%208.0%2B-green.svg" alt="platform">
-  <img src="https://img.shields.io/badge/version-1.7.4-orange.svg" alt="version">
+  <img src="https://img.shields.io/badge/version-1.7.5-orange.svg" alt="version">
   <img src="https://img.shields.io/badge/build-GitHub%20Actions-4c4c4c.svg" alt="build">
 </p>
 
@@ -25,7 +25,7 @@ An Android media-player shell written in Kotlin + Jetpack Compose: one codebase 
 
 It only provides playback. It does not bundle, host or recommend any video content, live sources or API addresses — content appears only after you import your own TVBox API / m3u.
 
-Website & downloads: https://looomix.github.io/TVboxOS/ ｜ Current version 1.7.4 ｜ MIT License
+Website & downloads: https://looomix.github.io/TVboxOS/ ｜ Current version 1.7.5 ｜ MIT License
 
 ## Features
 
@@ -188,6 +188,18 @@ docs/index.html  Website (GitHub Pages)
 ```
 
 ## Changelog
+
+### v1.7.5 (operation-detail pass — 27 UX fixes + mpv engine root-cause fixes)
+
+- Unified back-key rules on both players (Exo / mpv, phone / TV): panel open → close panel; controls open → hide them and show "press back again to exit"; otherwise exit. The mpv player page had no BackHandler at all — BACK used to quit the whole app, and the EPG guide and detail-page panels had the same leak.
+- Control bar auto-hides after 4.5 s (stays while paused, a panel or an error is shown); seek boundary / channel-switch echo / numeric channel input are light OSD hints instead of a full-screen error overlay.
+- TV remote: when the controls appear the first focus lands on the back button (or on the first chip when opened with OK, so double-OK never exits by accident); episode up/down needs a second press within 1.6 s; shared focus outline added to plain rows, switches and dropdown options.
+- Page state memory (ScreenMemory): coming back from a detail page restores category / page / loaded list / search results / scroll position on Browse, Search, Live and Mine — no re-fetch and no re-search of every site; returning from the player refreshes "Continue ep N" and the favourite state on the detail page.
+- Destructive actions ask for confirmation (delete download, clear finished, clear search history); re-searching the same keyword keeps the old results on screen instead of flashing a skeleton; toasts dismiss themselves after 4.5 s; a successful config load no longer pops the Settings page.
+- Multi-view: system-bar insets and remote-focusable audio buttons; live speed test probes up to 200 channels concurrently and says when the list was truncated.
+- Fixed a Compose race: after a failed switch / fallback the effect could read a null URL snapshot and stay stuck on "connecting to source…" forever.
+- mpv engine: initialise libmpv only after the SurfaceView surface exists (fixes "Missing surface pointer" → VO never configures → no picture → startup timeout); disable FFmpeg's HLS keepalive probe via `stream-lavf-o=…,http_persistent=0` (this CDN answers 400 to the probe on every segment); replace the fixed 8 s startup timeout with a 20 s progress-aware watchdog — keep waiting while mpv still emits native log messages, reload once when stalled, then fall back to Exo. Verified on device: mpv starts the slow HLS source in ~8 s and plays in real time; verbose diagnostics removed (warnings/errors only).
+- `versionCode` 24 / `versionName` 1.7.5.
 
 ### v1.7.4 (refreshed brand icon, playback unchanged)
 

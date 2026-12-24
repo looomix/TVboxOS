@@ -58,6 +58,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -172,6 +173,7 @@ fun SettingsScreen(config: AppConfig, onBack: () -> Unit, onReload: () -> Unit) 
     var ua by remember { mutableStateOf(Store.userAgent) }
     var msg by remember { mutableStateOf<String?>(null) }
     var msgOk by remember { mutableStateOf(true) }
+    var msgTick by remember { mutableStateOf(0) }
     var busy by remember { mutableStateOf(false) }
     var showLan by remember { mutableStateOf(false) }
     var showSites by remember { mutableStateOf(false) }
@@ -227,6 +229,15 @@ fun SettingsScreen(config: AppConfig, onBack: () -> Unit, onReload: () -> Unit) 
     fun say(text: String, ok: Boolean = true) {
         msg = text
         msgOk = ok
+        msgTick += 1
+    }
+
+    // 提示条 4.5 秒后自动收起：之前会一直挂在页面底部，下次操作时分不清是新提示还是旧提示
+    LaunchedEffect(msgTick) {
+        if (msg != null) {
+            delay(4500)
+            msg = null
+        }
     }
 
     // 下拉选项：显示文案跟随当前语言实时生成
@@ -807,12 +818,14 @@ fun SettingsScreen(config: AppConfig, onBack: () -> Unit, onReload: () -> Unit) 
                 Modifier
                     .fillMaxWidth()
                     .background(Surface1)
+                    .clickable { msg = null }
                     .padding(horizontal = 18.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(Modifier.size(6.dp).background(if (msgOk) Accent else Danger, RoundedCornerShape(50)))
                 Spacer(Modifier.width(8.dp))
                 Text(it, color = if (msgOk) TextMain else Danger, fontSize = AppType.sub, modifier = Modifier.weight(1f))
+                Text(tr("点按关闭"), color = TextSub, fontSize = 10.sp)
             }
         }
     }

@@ -24,6 +24,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -33,7 +34,9 @@ import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -62,6 +65,7 @@ import com.tvbox.os.ui.EmptyBox
 import com.tvbox.os.ui.LoadingBox
 import com.tvbox.os.ui.PageTitle
 import com.tvbox.os.ui.Pill
+import com.tvbox.os.ui.ScreenMemory
 import com.tvbox.os.ui.TextButtonSmall
 import com.tvbox.os.ui.theme.Accent
 import com.tvbox.os.ui.theme.AppType
@@ -75,6 +79,8 @@ import com.tvbox.os.ui.theme.TextSub
 import com.tvbox.os.ui.theme.Radius
 import com.tvbox.os.ui.theme.softShadow
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -93,20 +99,43 @@ private val Warn = com.tvbox.os.ui.theme.Warning
 fun LiveScreen(config: AppConfig, tv: Boolean, onSettings: () -> Unit) {
     val ctx = LocalContext.current
     val sources = remember(config) { ConfigRepo.liveSourcesFromConfig(config) }
-    var selectedSource by remember(config) { mutableStateOf(0) }
-    var channels by remember(config) { mutableStateOf<List<LiveChannel>>(emptyList()) }
-    var loading by remember { mutableStateOf(true) }
+    // 切到别的 tab 再回来时直接恢复上次解析出的频道/筛选/测速结果/滚动位置，不再重新联网解析
+    val mem = remember { ScreenMemory.live }
+    val initSource = mem.selectedSource.coerceIn(0, (sources.size - 1).coerceAtLeast(0))
+    val restorable = sources.getOrNull(initSource)?.url == mem.loadedUrl && mem.channels.isNotEmpty()
+    var selectedSource by remember(config) { mutableStateOf(initSource) }
+    var channels by remember(config) { mutableStateOf(if (restorable) mem.channels else emptyList<LiveChannel>()) }
+    var loading by remember { mutableStateOf(!restorable) }
     var error by remember { mutableStateOf<String?>(null) }
-    var filter by remember { mutableStateOf("全部") }
-    var latency by remember { mutableStateOf<Map<String, Long>>(emptyMap()) }
+    var filter by remember { mutableStateOf(if (restorable) mem.filter else "全部") }
+    var latency by remember { mutableStateOf(if (restorable) mem.latency else emptyMap<String, Long>()) }
     var testing by remember { mutableStateOf(false) }
-    var onlyOk by remember { mutableStateOf(false) }
-    var sortByLatency by remember { mutableStateOf(false) }
+    var testProgress by remember { mutableStateOf(0 to 0) }
+    var testJob by remember { mutableStateOf<Job?>(null) }
+    var onlyOk by remember { mutableStateOf(if (restorable) mem.onlyOk else false) }
+    var sortByLatency by remember { mutableStateOf(if (restorable) mem.sortByLatency else false) }
     var favVersion by remember { mutableStateOf(0) }
     var guideOpen by remember { mutableStateOf(false) }
     var epgReady by remember { mutableStateOf(Epg.isLoaded) }
     // 已经确认「拉不到/没有频道」的源地址：源标签上标出来，别让坏源看起来和好源一样
-    var failedSources by remember(config) { mutableStateOf<Set<String>>(emptySet()) }
+    var failedSources by remember(config) { mutableStateOf(if (restorable) mem.failedSources else emptySet<String>()) }
+    val gridState = rememberLazyGridState(mem.scrollIndex, mem.scrollOffset)
+
+    LaunchedEffect(gridState) {
+        snapshotFlow { gridState.firstVisibleItemIndex to gridState.firstVisibleItemScrollOffset }
+            .collect { (i, o) -> mem.scrollIndex = i; mem.scrollOffset = o }
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            mem.selectedSource = selectedSource
+            mem.channels = channels
+            mem.filter = filter
+            mem.onlyOk = onlyOk
+            mem.sortByLatency = sortByLatency
+            mem.latency = latency
+            mem.failedSources = failedSources
+        }
+    }
     // 当前节目靠时间判断，不刷新的话「正在播」会一直停在打开页面那一刻
     var nowTick by remember { mutableStateOf(0) }
     LaunchedEffect(Unit) {
@@ -121,6 +150,11 @@ fun LiveScreen(config: AppConfig, tv: Boolean, onSettings: () -> Unit) {
 
     LaunchedEffect(source?.url) {
         val s = source ?: run { loading = false; return@LaunchedEffect }
+        // 同一份源刚从内存恢复：不重新联网，也不重置筛选/测速结果
+        if (mem.loadedUrl == s.url && channels.isNotEmpty()) {
+            loading = false
+            return@LaunchedEffect
+        }
         loading = true
         error = null
         filter = "全部"
@@ -134,6 +168,8 @@ fun LiveScreen(config: AppConfig, tv: Boolean, onSettings: () -> Unit) {
         }
         if (channels.isEmpty() && error == null) error = tr("这个源没解析出频道")
         failedSources = if (channels.isEmpty()) failedSources + s.url else failedSources - s.url
+        mem.loadedUrl = if (channels.isEmpty()) "" else s.url
+        mem.channels = channels
         loading = false
         val epg = Store.epgUrl
         if (epg.isNotBlank()) {
@@ -204,23 +240,44 @@ fun LiveScreen(config: AppConfig, tv: Boolean, onSettings: () -> Unit) {
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             TextButtonSmall(tr("节目单")) { guideOpen = true }
-            TextButtonSmall(if (testing) tr("测速中…") else tr("测速")) {
-                if (testing) return@TextButtonSmall
+            TextButtonSmall(
+                if (testing) tr("取消测速 %s/%s", testProgress.first, testProgress.second) else tr("测速")
+            ) {
+                if (testing) { testJob?.cancel(); return@TextButtonSmall }
+                val target = channels.take(200)
+                if (target.isEmpty()) return@TextButtonSmall
+                val total = target.size
+                val done = java.util.concurrent.atomic.AtomicInteger(0)
+                testProgress = 0 to total
                 testing = true
-                scope.launch {
-                    // 200 个频道并发探测，用信号量压住并发数；原来的分批串行要等到 30 秒以上
-                    val pairs = withContext(Dispatchers.IO) {
-                        val sem = Semaphore(MEASURE_CONCURRENCY)
-                        coroutineScope {
-                            channels.take(200).map { ch ->
-                                async {
-                                    sem.withPermit { ch.url to Repo.net.probe(ch.url, MEASURE_TIMEOUT_MS) }
-                                }
-                            }.awaitAll()
+                // 200 个频道并发探测，用信号量压住并发数；原来的分批串行要等到 30 秒以上
+                testJob = scope.launch {
+                    try {
+                        val pairs = withContext(Dispatchers.IO) {
+                            val sem = Semaphore(MEASURE_CONCURRENCY)
+                            coroutineScope {
+                                target.map { ch ->
+                                    async {
+                                        val r = sem.withPermit { ch.url to Repo.net.probe(ch.url, MEASURE_TIMEOUT_MS) }
+                                        testProgress = done.incrementAndGet() to total
+                                        r
+                                    }
+                                }.awaitAll()
+                            }
                         }
+                        latency = latency + pairs.toMap()
+                        // 超过 200 个频道时明确告诉用户只测了前 200 个，而不是静默截断
+                        if (channels.size > total) {
+                            android.widget.Toast.makeText(
+                                ctx, tr("已测前 %s 个频道（共 %s 个）", total, channels.size),
+                                android.widget.Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } finally {
+                        testing = false
                     }
-                    latency = latency + pairs.toMap()
-                    testing = false
                 }
             }
             TextButtonSmall(tr("多画面")) {
@@ -285,11 +342,13 @@ fun LiveScreen(config: AppConfig, tv: Boolean, onSettings: () -> Unit) {
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 20.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
+                    state = gridState,
                     modifier = Modifier.fillMaxSize()
                 ) {
                     gridItemsIndexed(shown, key = { _, ch -> "ch:${ch.url}" }) { _, ch ->
                         ChannelCard(
                             ch = ch,
+                            tv = tv,
                             tick = nowTick,
                             isFav = favorites.any { it.url == ch.url },
                             latencyMs = latency[ch.url],
@@ -310,6 +369,7 @@ fun LiveScreen(config: AppConfig, tv: Boolean, onSettings: () -> Unit) {
 @Composable
 private fun ChannelCard(
     ch: LiveChannel,
+    tv: Boolean,
     tick: Int,
     isFav: Boolean,
     latencyMs: Long?,
@@ -371,15 +431,20 @@ private fun ChannelCard(
                         when {
                             now.isNotBlank() -> now
                             ch.group.isNotBlank() -> ch.group
-                            else -> tr("点按播放")
+                            else -> if (tv) tr("按 OK 播放 · 长按收藏") else tr("点按播放")
                         },
                         color = TextSub, fontSize = AppType.caption, maxLines = 1, overflow = TextOverflow.Ellipsis
                     )
                 }
             }
             // 收藏星标直接可点（保留长按整卡收藏），触摸区放大到 36dp 更好按
+            // TV 端星标只做展示、不参与焦点：否则每个频道多一个焦点停靠点，按 OK 会变成收藏而不是播放；
+            // 遥控器收藏走整卡长按（onToggleFav）。
             Box(
-                Modifier.size(36.dp).clip(RoundedCornerShape(50)).clickable(onClick = onToggleFav),
+                Modifier
+                    .size(36.dp)
+                    .clip(RoundedCornerShape(50))
+                    .then(if (tv) Modifier else Modifier.clickable(onClick = onToggleFav)),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(

@@ -1,5 +1,6 @@
 package com.tvbox.os.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -33,6 +34,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -71,6 +73,8 @@ fun EpgGuide(
     onClose: () -> Unit,
     onPick: ((LiveChannel) -> Unit)? = null
 ) {
+    // 节目单是直播页内部状态，没有注册返回键时按 BACK 会直接退出整个 App
+    BackHandler { onClose() }
     val now = remember { System.currentTimeMillis() }
     val todayStart = remember { startOfDay(now) }
     var clock by remember { mutableStateOf(now) }
@@ -80,9 +84,11 @@ fun EpgGuide(
     var page by remember(dayOffset) { mutableStateOf(if (dayOffset == 0) pageNow else 0) }
 
     // 频道只保留真正有节目单的，切分组时按传入列表重建
-    val rows = remember(channels, epgReady) {
-        channels.filter { Epg.programmes(it).isNotEmpty() }.take(80)
+    val allRows = remember(channels, epgReady) {
+        channels.filter { Epg.programmes(it).isNotEmpty() }
     }
+    // 最多显示 80 行，超出时标题里明确写出来，避免让人以为总共只有 80 个频道
+    val rows = remember(allRows) { allRows.take(80) }
 
     // 时间线要跟着走，30 秒刷新一次就够了
     LaunchedEffect(Unit) {
@@ -101,8 +107,11 @@ fun EpgGuide(
                 Text(tr("节目单"), color = TextMain, fontSize = 22.sp, fontWeight = FontWeight.Bold)
                 Text(
                     if (rows.isEmpty()) tr("还没有节目单数据")
-                    else if (onPick != null) tr("%s 个频道 · 今明两天 · 点频道名直接播放", rows.size)
-                    else tr("%s 个频道 · 今明两天", rows.size),
+                    else {
+                        val base = if (allRows.size > rows.size) tr("%s 个频道（只显示前 %s 个）", allRows.size, rows.size)
+                        else tr("%s 个频道", rows.size)
+                        base + (if (onPick != null) tr(" · 今明两天 · 点频道名直接播放") else tr(" · 今明两天"))
+                    },
                     color = TextSub, fontSize = 11.sp
                 )
             }
@@ -167,13 +176,23 @@ fun EpgGuide(
             LazyColumn(Modifier.fillMaxSize()) {
                 itemsIndexed(rows, key = { i, _ -> "epg:$i" }) { _, ch ->
                     val segs = remember(ch, from) { segments(Epg.slice(Epg.programmes(ch), from, to), from, to) }
+                    var nameFocused by remember { mutableStateOf(false) }
+                    val nameShape = RoundedCornerShape(6.dp)
                     Row(
                         Modifier.fillMaxWidth().height(ROW_H).padding(vertical = 2.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Row(
                             Modifier.width(NAME_W).padding(end = 6.dp)
-                                .then(if (onPick != null) Modifier.clickable { onPick(ch) } else Modifier),
+                                .onFocusChanged { nameFocused = it.isFocused }
+                                .clip(nameShape)
+                                .then(
+                                    if (nameFocused) Modifier.background(BrandSoft, nameShape)
+                                        .border(1.5.dp, Brand, nameShape)
+                                    else Modifier
+                                )
+                                .then(if (onPick != null) Modifier.clickable { onPick(ch) } else Modifier)
+                                .padding(horizontal = 2.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             if (ch.logo.isNotBlank()) {
