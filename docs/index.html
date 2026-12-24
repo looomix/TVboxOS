@@ -284,6 +284,12 @@
     h1{font-size:38px;}
   }
 </style>
+<link rel="alternate" hreflang="en" href="https://looomix.github.io/TVboxOS/">
+<link rel="alternate" hreflang="zh-Hans" href="https://looomix.github.io/TVboxOS/zh-Hans/">
+<script>
+/* Auto language: Chinese browser -> /zh-Hans/ ; an explicit choice is remembered in localStorage. */
+(function(){try{var s=localStorage.getItem('tvbox-lang');var l=(s||(navigator.languages&&navigator.languages[0])||navigator.language||'en').toLowerCase();if(l.indexOf('zh')===0){location.replace('zh-Hans/'+location.hash);}}catch(e){}})();
+</script>
 </head>
 <body>
 
@@ -299,6 +305,7 @@
       <a href="#faq">FAQ</a>
     </div>
     <div class="nav-actions">
+      <a class="gh" href="zh-Hans/" onclick="try{localStorage.setItem('tvbox-lang','zh-Hans')}catch(e){}">中文</a>
       <a class="gh" href="https://github.com/looomix/TVboxOS" target="_blank" rel="noopener">GitHub ↗</a>
       <a class="nav-cta" href="#download">Download</a>
     </div>
@@ -385,7 +392,7 @@
 <section class="stats">
   <div class="wide">
     <div class="stat"><b>6</b><span>1 TV APK + 5 Mobile ABI APKs</span></div>
-    <div class="stat"><b>100</b><span>Automated tests, 0 failures</span></div>
+    <div class="stat"><b>103</b><span>Automated tests, 0 failures</span></div>
     <div class="stat"><b>164</b><span>Real live-source parsing samples</span></div>
     <div class="stat"><b>0</b><span>Media content bundled</span></div>
   </div>
