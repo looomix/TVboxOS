@@ -15,7 +15,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="license">
   <img src="https://img.shields.io/badge/platform-Android%208.0%2B-green.svg" alt="platform">
-  <img src="https://img.shields.io/badge/version-1.7.5-orange.svg" alt="version">
+  <img src="https://img.shields.io/badge/version-1.7.6-orange.svg" alt="version">
   <img src="https://img.shields.io/badge/build-GitHub%20Actions-4c4c4c.svg" alt="build">
 </p>
 
@@ -25,7 +25,7 @@ Android 影视播放壳，Kotlin + Jetpack Compose 一套代码，同时产出**
 
 只提供播放能力，不内置、不托管、不推荐任何影视内容、直播源或接口地址；导入你自己的 TVBox 接口 / m3u 后才有内容。
 
-官网与下载：https://looomix.github.io/TVboxOS/ ｜ 当前版本 1.7.5 ｜ MIT License
+官网与下载：https://looomix.github.io/TVboxOS/ ｜ 当前版本 1.7.6 ｜ MIT License
 
 ## 功能详解
 
@@ -188,6 +188,18 @@ docs/index.html  官网（GitHub Pages）
 ```
 
 ## 更新记录
+
+### v1.7.6（全量代码审查修复）
+
+- 切内核不再丢集数：Exo ⇄ mpv 现在传递当前真实线路 / 集数，切换后 mpv 页的集数显示、历史记录以及切回 Exo 的续播不再对到启动时的旧集。
+- 离线下载：被取消的旧任务不再覆盖已重试 / 已移除任务的状态（HLS 暂停与失败处理统一判断是否仍在下载中，与 HTTP 分支一致）；HLS 续传按真实续传基准计数，并在每个分片写完后落盘索引，残留索引不会导致漏片或重片。
+- 字幕：修复长字幕与短字幕重叠时被跳过、显示空白的定位问题。
+- 配置刷新：被新请求作废的刷新不再返回成功，「保存并加载」不会在旧配置生效时误存新地址。
+- 直播收藏遇到单条坏数据只跳过该条，不再把整份收藏清空。
+- 拼接相对封面地址时保留接口的非默认端口。
+- TMDB：设置里填的 v3 API Key 现在走 `api_key` 参数（仅 v4 token 走 Authorization）；修改 EPG 时区偏移后立即重新解析节目单。
+- 详情页：从播放页返回后所选线路与「继续第 N 集」跟随历史记录；浏览页加载失败后按上次所选分类重试；跨站换源被取消后不再把「正在搜索」标志卡死。
+- 版本号 1.7.6（versionCode 25）；106 项单元测试通过、0 失败（执行 97 项，9 项联网测试跳过）。
 
 ### v1.7.5（操作细节收口 27 项 + mpv 内核根因修复）
 

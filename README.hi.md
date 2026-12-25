@@ -15,7 +15,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="license">
   <img src="https://img.shields.io/badge/platform-Android%208.0%2B-green.svg" alt="platform">
-  <img src="https://img.shields.io/badge/version-1.7.5-orange.svg" alt="version">
+  <img src="https://img.shields.io/badge/version-1.7.6-orange.svg" alt="version">
   <img src="https://img.shields.io/badge/build-GitHub%20Actions-4c4c4c.svg" alt="build">
 </p>
 
@@ -28,7 +28,7 @@ Kotlin + Jetpack Compose में लिखा गया Android मीडि�
 
 यह केवल प्लेबैक क्षमता देता है; कोई वीडियो सामग्री, लाइव स्रोत या API पता इसमें शामिल या अनुशंसित नहीं है। आपके द्वारा आयात किए गए TVBox API / m3u के बाद ही सामग्री दिखाई देती है।
 
-वेबसाइट और डाउनलोड: https://looomix.github.io/TVboxOS/ ｜ वर्तमान संस्करण 1.7.5 ｜ MIT लाइसेंस
+वेबसाइट और डाउनलोड: https://looomix.github.io/TVboxOS/ ｜ वर्तमान संस्करण 1.7.6 ｜ MIT लाइसेंस
 
 ## विशेषताएँ
 

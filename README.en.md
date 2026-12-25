@@ -15,7 +15,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="license">
   <img src="https://img.shields.io/badge/platform-Android%208.0%2B-green.svg" alt="platform">
-  <img src="https://img.shields.io/badge/version-1.7.5-orange.svg" alt="version">
+  <img src="https://img.shields.io/badge/version-1.7.6-orange.svg" alt="version">
   <img src="https://img.shields.io/badge/build-GitHub%20Actions-4c4c4c.svg" alt="build">
 </p>
 
@@ -25,7 +25,7 @@ An Android media-player shell written in Kotlin + Jetpack Compose: one codebase 
 
 It only provides playback. It does not bundle, host or recommend any video content, live sources or API addresses — content appears only after you import your own TVBox API / m3u.
 
-Website & downloads: https://looomix.github.io/TVboxOS/ ｜ Current version 1.7.5 ｜ MIT License
+Website & downloads: https://looomix.github.io/TVboxOS/ ｜ Current version 1.7.6 ｜ MIT License
 
 ## Features
 
@@ -188,6 +188,18 @@ docs/index.html  Website (GitHub Pages)
 ```
 
 ## Changelog
+
+### v1.7.6 (full code-review bug fixes)
+
+- Kernel switching no longer loses the episode: Exo ⇄ mpv now pass the current line / episode index, so the mpv page, history and resume after switching back no longer point at the episode the player was launched with.
+- Offline downloads: a cancelled old task can no longer overwrite the state of a retried / removed task (HLS pause and failure handlers now check the task is still downloading, same as HTTP); HLS resume counts from the real resume base and persists the segment index after every segment, so a stale index can no longer skip or duplicate segments.
+- Subtitles: fixed the cue lookup that skipped a long cue when it overlapped shorter ones.
+- Config reload: a superseded reload no longer reports success, so "load & save" can no longer save a new URL while an old config takes effect.
+- Live favourites tolerate one malformed record instead of wiping the whole list.
+- Relative cover URLs keep the API's non-default port when resolved.
+- TMDB: a user-supplied v3 API key is sent as `api_key` (only v4 tokens go to Authorization); changing the EPG timezone offset re-parses the guide immediately.
+- Detail page: after returning from the player the selected line and "Continue ep N" follow the history; Browse retries the last selected category; a cancelled cross-source search no longer wedges its busy flag.
+- `versionCode` 25 / `versionName` 1.7.6; 106 unit tests pass with 0 failures (97 executed + 9 network tests skipped).
 
 ### v1.7.5 (operation-detail pass — 27 UX fixes + mpv engine root-cause fixes)
 

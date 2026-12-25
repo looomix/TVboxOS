@@ -15,7 +15,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="license">
   <img src="https://img.shields.io/badge/platform-Android%208.0%2B-green.svg" alt="platform">
-  <img src="https://img.shields.io/badge/version-1.7.5-orange.svg" alt="version">
+  <img src="https://img.shields.io/badge/version-1.7.6-orange.svg" alt="version">
   <img src="https://img.shields.io/badge/build-GitHub%20Actions-4c4c4c.svg" alt="build">
 </p>
 
@@ -25,7 +25,7 @@ Kotlin + Jetpack Compose로 작성된 Android 미디어 플레이어 셸입니�
 
 재생 기능만 제공합니다. 영상 콘텐츠, 라이브 소스, API 주소를 포함하거나 추천하지 않으며, 직접 가져온 TVBox API / m3u를 넣어야 콘텐츠가 나타납니다.
 
-웹사이트 및 다운로드: https://looomix.github.io/TVboxOS/ ｜ 현재 버전 1.7.5 ｜ MIT License
+웹사이트 및 다운로드: https://looomix.github.io/TVboxOS/ ｜ 현재 버전 1.7.6 ｜ MIT License
 
 ## 기능
 

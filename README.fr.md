@@ -15,7 +15,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="license">
   <img src="https://img.shields.io/badge/platform-Android%208.0%2B-green.svg" alt="platform">
-  <img src="https://img.shields.io/badge/version-1.7.5-orange.svg" alt="version">
+  <img src="https://img.shields.io/badge/version-1.7.6-orange.svg" alt="version">
   <img src="https://img.shields.io/badge/build-GitHub%20Actions-4c4c4c.svg" alt="build">
 </p>
 
@@ -25,7 +25,7 @@ Coque de lecture multimédia pour Android, écrite en Kotlin + Jetpack Compose :
 
 Elle ne fournit que la lecture : aucune œuvre, aucun flux ni aucune adresse d'API n'est intégré ou recommandé. Le contenu n'apparaît qu'après avoir importé votre propre API TVBox / m3u.
 
-Site et téléchargements : https://looomix.github.io/TVboxOS/ ｜ Version actuelle 1.7.5 ｜ Licence MIT
+Site et téléchargements : https://looomix.github.io/TVboxOS/ ｜ Version actuelle 1.7.6 ｜ Licence MIT
 
 ## Fonctionnalités
 

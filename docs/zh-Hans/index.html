@@ -315,7 +315,7 @@
 <!-- ===== Hero ===== -->
 <header class="hero" id="top">
   <div class="container hero-inner">
-    <span class="eyebrow"><span class="dot"></span>v1.7.5 · Android 5.0+ · 6 个 APK</span>
+    <span class="eyebrow"><span class="dot"></span>v1.7.6 · Android 5.0+ · 6 个 APK</span>
     <h1>一个外壳，<span class="grad">玩转你带来的所有源。</span></h1>
     <p class="lead">用 Kotlin 与 Jetpack Compose 重写的 TVBox 播放壳。导入一个 JSON 接口或一条 m3u 链接即可开播；一套代码同时产出电视端与手机端，不内置任何媒体内容。</p>
     <div class="cta-row">
@@ -324,7 +324,7 @@
       <a class="btn btn-ghost" href="https://github.com/looomix/TVboxOS" target="_blank" rel="noopener">查看源码</a>
     </div>
     <div class="hero-meta">
-      <span><span>103 项自动化测试</span></span><i></i>
+      <span><span>106 项自动化测试</span></span><i></i>
       <span>Lint 0 错误</span><i></i>
       <span>电视与手机共用一套内核</span><i></i>
       <span>MIT 开源</span>
@@ -392,7 +392,7 @@
 <section class="stats">
   <div class="wide">
     <div class="stat"><b>6</b><span>1 个电视 APK + 5 个手机 ABI APK</span></div>
-    <div class="stat"><b>103</b><span>项自动化测试，0 失败</span></div>
+    <div class="stat"><b>106</b><span>项自动化测试，0 失败</span></div>
     <div class="stat"><b>164</b><span>条真实直播源解析样例</span></div>
     <div class="stat"><b>0</b><span>内置媒体内容</span></div>
   </div>
@@ -569,7 +569,7 @@
         <div class="num">01</div>
         <h3>安装</h3>
         <p>手机安装 Mobile APK（大多数新手机选 arm64-v8a，老款 32 位手机选 armeabi-v7a，拿不准就选 universal）；电视 / 盒子安装 TV APK（U 盘或 adb install）。所有包均为 release 签名，可直接侧载；从 v1.5.0 及更早版本升级需先卸载旧版。</p>
-        <div class="code">adb install TVboxOS-TV-v1.7.5.apk</div>
+        <div class="code">adb install TVboxOS-TV-v1.7.6.apk</div>
       </div>
       <div class="step">
         <div class="num">02</div>
@@ -592,13 +592,12 @@
   <div class="container">
     <div class="sec-head">
       <span class="kicker">下载</span>
-      <h2>v1.7.5</h2>
+      <h2>v1.7.6</h2>
       <p style="color:var(--dim);font-size:12px;line-height:1.9;max-width:720px;margin-bottom:14px;">
-        v1.7.5 是一次操作细节打磨（双端播放器、列表页与电视遥控焦点共 27 项体验修复），并修复了 mpv 内核的三处根因：
-        libmpv 改为在 SurfaceView 的 Surface 就绪后初始化；针对对该探测返回 400 的 CDN 关闭了 FFmpeg 的 HLS keepalive 探测；
-        起播看门狗由固定 8 秒改为带进度判断的 20 秒。返回键规则统一（面板 → 控制条 → 退出），控制条自动隐藏，
-        触达边界改用轻量 OSD 提示，详情页返回后保留页面状态，破坏性操作会二次确认。
-        真机验证：该慢速 HLS 源在 mpv 下约 8 秒起播，之后实时流畅播放。
+        v1.7.6 是一次全量代码审查修复：共修复 10 处真实缺陷，覆盖播放器切内核、离线下载、字幕定位、配置刷新、直播收藏与详情页状态。
+        双端切换内核现在会带上当前真实线路与集数；HLS 续传不再漏片或重片；重叠字幕不再被跳过；
+        被作废的配置刷新不再误存新地址；修改 EPG 时区偏移立即生效。
+        106 项单元测试全部通过，所有正式包与此前版本同签名，可直接覆盖 v1.7.5 安装并保留数据。
       </p>
       <p class="sec-sub">一套代码、同一个播放器，共 6 个 APK：1 个电视版 + 5 个按 CPU ABI 拆分的手机版（功能完全一致，仅内置架构不同）。5 个手机包共用同一个包名与签名——每台手机只装一个；v1.6.0 起可直接覆盖升级。</p>
     </div>
@@ -608,11 +607,11 @@
         <div class="meta"><span>arm64-v8a ~14 MB</span><span>armeabi-v7a ~14 MB</span><span>x86_64 / x86 ~15 MB</span><span>universal ~46 MB</span><span>minSdk 21</span><span>竖屏 + 手势</span></div>
         <p class="desc">底栏导航，左右双击快进快退，横向拖动调节进度。<b>arm64-v8a</b> 适配几乎所有近年手机；<b>armeabi-v7a</b> 面向老款 32 位手机；<b>x86_64 / x86</b> 用于模拟器和 x86 平板；<b>universal</b> 内置全部架构，拿不准就选它。5 个包共用同一包名与签名——每台手机只装一个。</p>
         <div class="actions" style="flex-wrap:wrap;">
-          <a class="btn btn-primary" href="https://github.com/looomix/TVboxOS/releases/download/v1.7.5/TVboxOS-Mobile-arm64-v8a-v1.7.5.apk">arm64-v8a</a>
-          <a class="btn btn-primary" href="https://github.com/looomix/TVboxOS/releases/download/v1.7.5/TVboxOS-Mobile-armeabi-v7a-v1.7.5.apk">armeabi-v7a</a>
-          <a class="btn btn-primary" href="https://github.com/looomix/TVboxOS/releases/download/v1.7.5/TVboxOS-Mobile-x86_64-v1.7.5.apk">x86_64</a>
-          <a class="btn btn-primary" href="https://github.com/looomix/TVboxOS/releases/download/v1.7.5/TVboxOS-Mobile-x86-v1.7.5.apk">x86</a>
-          <a class="btn btn-primary" href="https://github.com/looomix/TVboxOS/releases/download/v1.7.5/TVboxOS-Mobile-universal-v1.7.5.apk">universal</a>
+          <a class="btn btn-primary" href="https://github.com/looomix/TVboxOS/releases/download/v1.7.6/TVboxOS-Mobile-arm64-v8a-v1.7.6.apk">arm64-v8a</a>
+          <a class="btn btn-primary" href="https://github.com/looomix/TVboxOS/releases/download/v1.7.6/TVboxOS-Mobile-armeabi-v7a-v1.7.6.apk">armeabi-v7a</a>
+          <a class="btn btn-primary" href="https://github.com/looomix/TVboxOS/releases/download/v1.7.6/TVboxOS-Mobile-x86_64-v1.7.6.apk">x86_64</a>
+          <a class="btn btn-primary" href="https://github.com/looomix/TVboxOS/releases/download/v1.7.6/TVboxOS-Mobile-x86-v1.7.6.apk">x86</a>
+          <a class="btn btn-primary" href="https://github.com/looomix/TVboxOS/releases/download/v1.7.6/TVboxOS-Mobile-universal-v1.7.6.apk">universal</a>
         </div>
         <div class="actions" style="margin-top:10px;">
           <a class="btn btn-ghost" href="https://github.com/looomix/TVboxOS/releases" target="_blank" rel="noopener">全部版本</a>
@@ -624,7 +623,7 @@
         <div class="meta"><span>~46 MB</span><span>leanback</span><span>横屏 + 遥控</span></div>
         <p class="desc">侧边栏导航：方向键移动焦点，OK 暂停，左右 ±10 秒，上下切换频道 / 剧集。</p>
         <div class="actions">
-          <a class="btn btn-primary" href="https://github.com/looomix/TVboxOS/releases/download/v1.7.5/TVboxOS-TV-v1.7.5.apk">下载 APK</a>
+          <a class="btn btn-primary" href="https://github.com/looomix/TVboxOS/releases/download/v1.7.6/TVboxOS-TV-v1.7.6.apk">下载 APK</a>
           <a class="btn btn-ghost" href="https://github.com/looomix/TVboxOS/actions" target="_blank" rel="noopener">CI 构建</a>
         </div>
         <div class="sha">SHA256 4db3439d768c800b… · com.tvbox.os.tv</div>
@@ -710,7 +709,7 @@
     <h2>内容归你，播放交给外壳。</h2>
     <p class="sec-sub">一套代码，6 个 APK：电视 / 盒子用 TV 版；手机 / 平板按 CPU ABI 选 Mobile 版。</p>
     <div class="cta-row">
-      <a class="btn btn-primary" href="#download">下载 v1.7.5</a>
+      <a class="btn btn-primary" href="#download">下载 v1.7.6</a>
       <a class="btn btn-ghost" href="https://github.com/looomix/TVboxOS" target="_blank" rel="noopener">GitHub 仓库</a>
     </div>
   </div>

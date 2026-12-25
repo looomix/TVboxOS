@@ -15,7 +15,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="license">
   <img src="https://img.shields.io/badge/platform-Android%208.0%2B-green.svg" alt="platform">
-  <img src="https://img.shields.io/badge/version-1.7.5-orange.svg" alt="version">
+  <img src="https://img.shields.io/badge/version-1.7.6-orange.svg" alt="version">
   <img src="https://img.shields.io/badge/build-GitHub%20Actions-4c4c4c.svg" alt="build">
 </p>
 
@@ -25,7 +25,7 @@ Kotlin + Jetpack Compose で書かれた Android 向け動画プレーヤーシ�
 
 再生機能だけを提供します。動画コンテンツ・ライブソース・API アドレスは一切内蔵せず、推奨もしません。自分でインポートした TVBox API / m3u を入れて初めてコンテンツが表示されます。
 
-公式サイト・ダウンロード：https://looomix.github.io/TVboxOS/ ｜ 現在のバージョン 1.7.5 ｜ MIT License
+公式サイト・ダウンロード：https://looomix.github.io/TVboxOS/ ｜ 現在のバージョン 1.7.6 ｜ MIT License
 
 ## 機能
 

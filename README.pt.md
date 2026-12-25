@@ -15,7 +15,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="license">
   <img src="https://img.shields.io/badge/platform-Android%208.0%2B-green.svg" alt="platform">
-  <img src="https://img.shields.io/badge/version-1.7.5-orange.svg" alt="version">
+  <img src="https://img.shields.io/badge/version-1.7.6-orange.svg" alt="version">
   <img src="https://img.shields.io/badge/build-GitHub%20Actions-4c4c4c.svg" alt="build">
 </p>
 
@@ -25,7 +25,7 @@ Capa de reprodutor de mídia para Android, escrita em Kotlin + Jetpack Compose: 
 
 Oferece apenas reprodução: não inclui, hospeda nem recomenda conteúdos, fontes ao vivo ou endereços de API. O conteúdo só aparece depois de importar sua própria API TVBox / m3u.
 
-Site e downloads: https://looomix.github.io/TVboxOS/ ｜ Versão atual 1.7.5 ｜ Licença MIT
+Site e downloads: https://looomix.github.io/TVboxOS/ ｜ Versão atual 1.7.6 ｜ Licença MIT
 
 ## Recursos
 

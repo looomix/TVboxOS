@@ -15,7 +15,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="license">
   <img src="https://img.shields.io/badge/platform-Android%208.0%2B-green.svg" alt="platform">
-  <img src="https://img.shields.io/badge/version-1.7.5-orange.svg" alt="version">
+  <img src="https://img.shields.io/badge/version-1.7.6-orange.svg" alt="version">
   <img src="https://img.shields.io/badge/build-GitHub%20Actions-4c4c4c.svg" alt="build">
 </p>
 
@@ -25,7 +25,7 @@ Eine Android-Medienplayer-Hülle in Kotlin + Jetpack Compose: eine Codebasis erz
 
 Sie bietet nur die Wiedergabe. Keine Inhalte, Live-Quellen oder API-Adressen sind integriert oder empfohlen – Inhalte erscheinen erst nach dem Import einer eigenen TVBox-API / m3u.
 
-Website und Downloads: https://looomix.github.io/TVboxOS/ ｜ Aktuelle Version 1.7.5 ｜ MIT-Lizenz
+Website und Downloads: https://looomix.github.io/TVboxOS/ ｜ Aktuelle Version 1.7.6 ｜ MIT-Lizenz
 
 ## Funktionen
 

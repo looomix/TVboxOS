@@ -15,7 +15,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="license">
   <img src="https://img.shields.io/badge/platform-Android%208.0%2B-green.svg" alt="platform">
-  <img src="https://img.shields.io/badge/version-1.7.5-orange.svg" alt="version">
+  <img src="https://img.shields.io/badge/version-1.7.6-orange.svg" alt="version">
   <img src="https://img.shields.io/badge/build-GitHub%20Actions-4c4c4c.svg" alt="build">
 </p>
 
@@ -25,7 +25,7 @@ Carcasa de reproductor multimedia para Android, escrita en Kotlin + Jetpack Comp
 
 Solo ofrece reproducción: no incluye, aloja ni recomienda contenidos, fuentes en directo ni direcciones de API. El contenido aparece únicamente tras importar tu propia API de TVBox / m3u.
 
-Web y descargas: https://looomix.github.io/TVboxOS/ ｜ Versión actual 1.7.5 ｜ Licencia MIT
+Web y descargas: https://looomix.github.io/TVboxOS/ ｜ Versión actual 1.7.6 ｜ Licencia MIT
 
 ## Funciones
 
