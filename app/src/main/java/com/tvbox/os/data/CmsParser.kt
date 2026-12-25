@@ -270,6 +270,8 @@ object CmsParser {
         val scheme = base?.scheme ?: "https"
         val host = base?.host ?: return p
         if (host.isBlank()) return p
-        return if (p.startsWith("/")) "$scheme://$host$p" else "$scheme://$host/$p"
+        // 接口带非默认端口时（http://host:8080/api.php）必须保留端口，否则拼出来的封面地址是错的
+        val authority = if (base.port > 0) "$host:${base.port}" else host
+        return if (p.startsWith("/")) "$scheme://$authority$p" else "$scheme://$authority/$p"
     }
 }

@@ -89,24 +89,33 @@ object Subtitle {
 
     /** 当前时间点的字幕文本，没有就返回空串 */
     fun cueAt(cues: List<Cue>, timeMs: Long): String {
+        if (cues.isEmpty()) return ""
+        // 先二分找到开始时间 <= timeMs 的最后一条（cues 按 start 升序）。
+        // 不能按 end 直接二分排除：相邻字幕可能重叠，一条长字幕的结束时间可能比后一条还晚，
+        // 按 end 排除会把它连同前面的候选一起跳过，导致明明有字幕却显示空
         var lo = 0
         var hi = cues.size - 1
-        var found = -1
+        var idx = -1
         while (lo <= hi) {
             val mid = (lo + hi) / 2
-            val c = cues[mid]
-            if (timeMs < c.start) hi = mid - 1
-            else if (timeMs > c.end) lo = mid + 1
-            else {
-                found = mid
-                break
+            if (cues[mid].start <= timeMs) {
+                idx = mid
+                lo = mid + 1
+            } else {
+                hi = mid - 1
             }
         }
-        if (found < 0) return ""
-        // 相邻字幕可能重叠，取开始时间最晚的那条
-        var i = found
-        while (i + 1 < cues.size && cues[i + 1].start <= timeMs && cues[i + 1].end >= timeMs) i++
-        return cues[i].text
+        if (idx < 0) return ""
+        // 从 idx 往前找「开始最晚且覆盖当前时刻」的一条；限次回看避免异常字幕表拖慢每帧查询
+        var i = idx
+        var steps = 0
+        while (i >= 0 && steps < 64) {
+            val c = cues[i]
+            if (timeMs <= c.end) return c.text
+            i--
+            steps++
+        }
+        return ""
     }
 
     /** 同目录同名的 srt / ass / vtt，很多自建库就是这样放的 */

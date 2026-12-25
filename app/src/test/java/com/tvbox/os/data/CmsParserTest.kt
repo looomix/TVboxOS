@@ -140,4 +140,14 @@ class CmsParserTest {
         assertEquals(0, CmsParser.jsonList("{bad json", jsonSite, 1).items.size)
         assertEquals(null, CmsParser.jsonDetail("{\"list\":[]}", jsonSite))
     }
+
+    @Test
+    fun `相对封面拼接保留接口端口`() {
+        val portSite = Site("p", "端口站", 1, "http://127.0.0.1:8080/api.php/provide/vod/")
+        val json = """{"list":[{"vod_id":"1","vod_name":"片名","vod_pic":"upload/1.jpg"},{"vod_id":"2","vod_name":"第二部","vod_pic":"/img/2.jpg"}]}"""
+        val page = CmsParser.jsonList(json, portSite, 1)
+        assertEquals(2, page.items.size)
+        assertEquals("http://127.0.0.1:8080/upload/1.jpg", page.items[0].pic)
+        assertEquals("http://127.0.0.1:8080/img/2.jpg", page.items[1].pic)
+    }
 }

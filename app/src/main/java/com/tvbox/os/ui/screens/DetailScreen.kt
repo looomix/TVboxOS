@@ -285,10 +285,18 @@ fun DetailScreen(
                         .map { line -> line.copy(episodes = line.episodes.filter { e -> e.url.isNotBlank() }) }
                         .filter { line -> line.episodes.isNotEmpty() }
                     val ep = h?.epIndex ?: -1
-                    if (h != null && h.lineIndex == lineIndex &&
-                        playable.getOrNull(lineIndex)?.episodes?.indices?.contains(ep) == true
-                    ) {
-                        continueEp = ep
+                    if (h != null) {
+                        // 播放页里可能换过线路：以历史记录里的线路为准，否则「继续第 N 集」会停留在旧线路/旧集数上
+                        val hitLine = h.lineIndex.takeIf { it in playable.indices }
+                        if (hitLine != null && playable[hitLine].episodes.indices.contains(ep)) {
+                            if (hitLine != lineIndex) {
+                                lineIndex = hitLine
+                                epPage = 0
+                            }
+                            continueEp = ep
+                        } else {
+                            continueEp = -1
+                        }
                     }
                 }
             }
@@ -303,6 +311,7 @@ fun DetailScreen(
             loading = false
             return@LaunchedEffect
         }
+        error = null
         loading = true
         val local = withContext(Dispatchers.IO) { Store.history() }
         runCatching { CmsApi.detail(site, vodId) }

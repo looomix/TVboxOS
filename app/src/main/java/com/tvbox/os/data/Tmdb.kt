@@ -75,8 +75,13 @@ object Tmdb {
         Store.tmdbBearerOverride.isNotBlank() || BuildConfig.TMDB_BEARER.isNotBlank() || BuildConfig.TMDB_API_KEY.isNotBlank()
 
     /** v3 API Key 走 query 参数；Authorization 只接受 v4 token（eyJ 开头） */
-    private fun keyPrefix(): String =
-        BuildConfig.TMDB_API_KEY.takeIf { it.isNotBlank() }?.let { "api_key=$it&" } ?: ""
+    private fun keyPrefix(): String {
+        // 设置页允许覆盖凭证：填的是 v4 token（eyJ 开头）就走 Authorization，填的是 v3 key 就落 api_key 参数。
+        // 之前只看内置的 v3 key，用户手动填 v3 key 会被当成 Bearer 吞掉又不带 api_key，结果必然 401
+        val override = Store.tmdbBearerOverride.trim()
+        val v3Key = if (override.isNotBlank() && !override.startsWith("eyJ")) override else BuildConfig.TMDB_API_KEY
+        return v3Key.takeIf { it.isNotBlank() }?.let { "api_key=$it&" } ?: ""
+    }
 
     private fun authHeaders(): Map<String, String> {
         val bearer = Store.tmdbBearerOverride.ifBlank { BuildConfig.TMDB_BEARER }

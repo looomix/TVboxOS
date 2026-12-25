@@ -87,4 +87,18 @@ class SubtitleTest {
         assertTrue(Subtitle.parse("随便写点什么").isEmpty())
         assertEquals("", Subtitle.cueAt(emptyList(), 0))
     }
+
+    @Test
+    fun `重叠字幕取覆盖当前时刻且开始最晚的一条`() {
+        val cues = listOf(
+            Subtitle.Cue(0, 100_000, "长字幕"),
+            Subtitle.Cue(1_000, 2_000, "短字幕一"),
+            Subtitle.Cue(3_000, 4_000, "短字幕二")
+        )
+        assertEquals("长字幕", Subtitle.cueAt(cues, 50_000))
+        assertEquals("短字幕一", Subtitle.cueAt(cues, 1_500))
+        assertEquals("短字幕二", Subtitle.cueAt(cues, 3_500))
+        assertEquals("", Subtitle.cueAt(cues, 150_000))
+        assertEquals("长字幕", Subtitle.cueAt(cues, 500))
+    }
 }

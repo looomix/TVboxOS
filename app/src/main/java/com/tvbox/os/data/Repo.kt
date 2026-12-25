@@ -56,10 +56,10 @@ object Repo {
         }
         val gen = reloadGeneration.incrementAndGet()
         reloadMutex.withLock {
-            // 排队期间已有更新的请求，直接放弃，避免用旧地址覆盖新地址
-            if (gen != reloadGeneration.get()) {
-                return@withLock _config.value != null && _error.value == null
-            }
+            // 排队期间已有更新的请求，直接放弃：本次调用没有真正应用任何配置，一律返回 false。
+            // 不能返回「当前有配置就算成功」——否则 loadFromUrl 会误以为新地址加载成功并把它保存下来，
+            // 实际生效的却是别的请求拉回来的旧地址配置
+            if (gen != reloadGeneration.get()) return@withLock false
             _error.value = null
             // 整体兜底：大配置源（数百 KB + 上百站点）在慢网下解析也要时间，
             // 给到 45 秒，仍保留超时回落缓存，避免死链时无限转圈。

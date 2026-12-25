@@ -200,6 +200,8 @@ object Downloads {
         android.util.Log.w("Downloads", "failed id=$id reason=$reason")
         synchronized(lock) {
             val t = internal.firstOrNull { it.id == id } ?: return
+            // 任务已被 pause/remove/retry 改过状态（旧任务取消后的滞后回调）：不能再覆盖成失败
+            if (t.status != DOWNLOADING) return
             runCatching { localFile(t).delete() }
             updateLocked(id) { it.copy(status = FAILED, bytes = 0, total = 0, error = reason.take(80)) }
             persistLocked()
@@ -331,7 +333,13 @@ object Downloads {
         } catch (e: kotlinx.coroutines.CancellationException) {
             android.util.Log.i("Downloads", "HLS paused id=${snapshot.id}")
             synchronized(lock) {
-                updateLocked(id) { it.copy(status = PAUSED) }
+                // 与 HTTP 分支一致：只有仍在下载中的任务才转 PAUSED；
+                // 已被 retry/resume/remove 改过状态的不覆盖，否则旧任务收尾会把新状态冲掉
+                updateLocked(id) {
+                    if (it.status == DOWNLOADING)
+                        it.copy(status = PAUSED, bytes = runCatching { file.length() }.getOrDefault(0L))
+                    else it
+                }
                 persistLocked()
             }
             return
@@ -410,6 +418,8 @@ object Downloads {
         } catch (e: Throwable) {
             synchronized(lock) {
                 updateLocked(id) {
+                    // 已被 pause/retry/remove 改过状态的旧任务不覆盖（同 CancellationException 分支）
+                    if (it.status != DOWNLOADING) return@updateLocked it
                     val msg = e.message.orEmpty()
                     val reason = if (msg.contains("ENOSPC", true) || msg.contains("No space left", true))
                         tr("存储空间不足，无法下载") else (e.message?.take(60) ?: tr("下载失败"))

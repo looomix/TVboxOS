@@ -218,4 +218,50 @@ class HlsDownloaderTest {
             out.delete()
         }
     }
+
+    @Test
+    fun `索引残留但成品文件不在时从头下载且进度与已写分片一致`() = runBlocking {
+        // 复现：有 .segidx（旧进度 2）但成品文件已不存在 → 只能从头下；
+        // 第 1 个分片写完时进度必须记成 1，而不是 2+1=3（否则下次续传会整段漏分片）
+        val base = server.url("/v/index.m3u8")
+        server.enqueue(
+            fb(
+                """
+                #EXTM3U
+                #EXTINF:4.0,
+                seg0.ts
+                #EXTINF:4.0,
+                seg1.ts
+                #EXTINF:4.0,
+                seg2.ts
+                #EXT-X-ENDLIST
+                """.trimIndent()
+            )
+        )
+        server.enqueue(fb("AA"))
+        server.enqueue(fb("BB"))
+        server.enqueue(fb("CC"))
+
+        val out = File.createTempFile("hls_segidx_", ".ts")
+        out.delete()
+        val idx = File(out.parentFile, out.name + ".segidx")
+        idx.writeText("2")
+        var calls = 0
+        try {
+            try {
+                HlsDownloader.download(client, base.toString(), out, ua) { _, _ ->
+                    calls++
+                    // 第 1 次是开头的 onProgress(0, total)，第 2 次才是第 1 个分片写完
+                    if (calls == 2) throw kotlinx.coroutines.CancellationException("测试中断")
+                }
+                throw AssertionError("应当在第 1 个分片后中断")
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                // 预期中断
+            }
+            assertEquals("中断时索引必须等于真实已写分片数", "1", idx.readText().trim())
+        } finally {
+            out.delete()
+            idx.delete()
+        }
+    }
 }

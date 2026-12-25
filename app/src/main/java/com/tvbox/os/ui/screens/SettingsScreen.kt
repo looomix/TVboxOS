@@ -410,6 +410,15 @@ fun SettingsScreen(config: AppConfig, onBack: () -> Unit, onReload: () -> Unit) 
                     onSelect = { v ->
                         val m = v.toIntOrNull() ?: 0
                         epgOffset = m; Store.epgOffsetMin = m
+                        // 节目单时间是按偏移量在解析时算好的，改完必须重新解析一次才能生效；
+                        // 已配置 EPG 地址时顺手拉一遍（直播页内存里缓存的旧时间表也会被这次结果替换）
+                        val epgTarget = Store.epgUrl.ifBlank { epg }
+                        if (epgTarget.isNotBlank()) {
+                            scope.launch {
+                                val ok = runCatching { Epg.load(epgTarget, true) }.getOrDefault(false)
+                                say(if (ok) tr("节目单已加载") else tr("节目单没拉到，检查地址"), ok)
+                            }
+                        }
                     }
                 )
                 ToggleRow(tr("自动刷新节目单"), epgAuto) {

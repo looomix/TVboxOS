@@ -96,6 +96,10 @@ object HlsDownloader {
             runCatching { if (idxFile.exists()) idxFile.delete() }
         }
         var written = if (resume) resumeCount else 0
+        // 已写入的分片数基准：只有真正续传时才从 resumeCount 往后算。
+        // 之前这里直接用 resumeCount，遇到「有 .segidx 但成品文件不在了、只好从头下」的情况，
+        // 第 1 个分片就会把进度记成 resumeCount+1，中断后再续传会整段漏掉分片
+        val writtenBase = written
 
         try {
             FileOutputStream(outFile, resume).use { fos ->
@@ -113,8 +117,10 @@ object HlsDownloader {
                     val bytes = fetchBytes(client, seg.url, userAgent, seg.range)
                     fos.write(decryptIfNeeded(bytes, seg.key, seg.iv, client, userAgent, mediaUrl))
                     fos.flush()
-                    written = resumeCount + i + 1
-                    if (written % 20 == 0) runCatching { idxFile.writeText(written.toString()) }
+                    written = writtenBase + i + 1
+                    // 每个分片写完就落一次进度：进程被系统杀掉时索引也和中途落盘的文件严格对齐，
+                    // idx 永远不超过文件里已有的分片数，续传不会重复或漏分片
+                    runCatching { idxFile.writeText(written.toString()) }
                     onProgress(written.toLong(), total)
                 }
             }

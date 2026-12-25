@@ -681,35 +681,40 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
             ?.take(8) ?: return false
         if (sites.isEmpty()) return false
         crossSearching = true
-        val found = withContext(Dispatchers.IO) {
-            val hits = coroutineScope {
-                sites.map { s: Site ->
-                    async {
-                        val vods: List<Vod> = runCatching {
-                            withTimeoutOrNull(10_000L) { CmsApi.search(s, title) }
-                        }.getOrNull() ?: emptyList()
-                        s to vods
-                    }
-                }.awaitAll()
+        // finally：即使协程被取消（退出播放页），也要把「正在跨站搜索」标志放开，
+        // 否则页面回来后会永远跳过跨站换源
+        val found = try {
+            withContext(Dispatchers.IO) {
+                val hits = coroutineScope {
+                    sites.map { s: Site ->
+                        async {
+                            val vods: List<Vod> = runCatching {
+                                withTimeoutOrNull(10_000L) { CmsApi.search(s, title) }
+                            }.getOrNull() ?: emptyList()
+                            s to vods
+                        }
+                    }.awaitAll()
+                }
+                val normTitle = SearchMerge.normalize(title)
+                // 按标题相似度排序候选，优先完全命中
+                val candidates = hits.flatMap { (s, list) ->
+                    list.filter { v -> SearchMerge.normalize(v.name).contains(normTitle) }
+                        .map { s to it }
+                }
+                for ((s: Site, vod: Vod) in candidates.take(6)) {
+                    val detail = runCatching {
+                        withTimeoutOrNull(10_000L) { CmsApi.detail(s, vod.id) }
+                    }.getOrNull()
+                    val playable = detail?.lines.orEmpty()
+                        .map { it.copy(episodes = it.episodes.filter { e -> e.url.isNotBlank() }) }
+                        .filter { it.episodes.isNotEmpty() }
+                    if (playable.isNotEmpty()) return@withContext Triple(s.name, playable, detail?.vod?.pic.orEmpty())
+                }
+                null
             }
-            val normTitle = SearchMerge.normalize(title)
-            // 按标题相似度排序候选，优先完全命中
-            val candidates = hits.flatMap { (s, list) ->
-                list.filter { v -> SearchMerge.normalize(v.name).contains(normTitle) }
-                    .map { s to it }
-            }
-            for ((s: Site, vod: Vod) in candidates.take(6)) {
-                val detail = runCatching {
-                    withTimeoutOrNull(10_000L) { CmsApi.detail(s, vod.id) }
-                }.getOrNull()
-                val playable = detail?.lines.orEmpty()
-                    .map { it.copy(episodes = it.episodes.filter { e -> e.url.isNotBlank() }) }
-                    .filter { it.episodes.isNotEmpty() }
-                if (playable.isNotEmpty()) return@withContext Triple(s.name, playable, detail?.vod?.pic.orEmpty())
-            }
-            null
+        } finally {
+            crossSearching = false
         }
-        crossSearching = false
         if (found == null) return false
         val (siteName, newLines, newPic) = found
         val keep = keepPos
@@ -843,6 +848,10 @@ private fun PlayerScreen(intent: Intent, inPip: Boolean, enterPip: () -> Unit) {
             putExtra("startMs", currentSeekPosition())
             putExtra("speed", speed)
             putExtra("title", title)
+            // 当前正在播的线路/集数可能已经不是启动时 intent 里的值（中途切过集或换过线路），
+            // 必须覆盖成最新值，否则 mpv 页的集数显示、历史记录和切回 Exo 后的续播都会对错集
+            putExtra("lineIndex", lineIndex)
+            putExtra("epIndex", epIndex)
             putExtra("headersJson", PlaybackHeaders.toJson(activeHeaders))
             for (h in activeHeaders) {
                 if (h.key.equals("User-Agent", true)) putExtra("channelUa", h.value)

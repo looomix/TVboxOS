@@ -175,8 +175,8 @@ class MpvPlayerActivity : ComponentActivity() {
                     mode = mode,
                     intent = intent,
                     onFinish = { finish() },
-                    onSwitchExo = { pos, spd, headers, url, auto ->
-                        switchToExo(pos, spd, headers, url, auto)
+                    onSwitchExo = { pos, spd, headers, url, auto, lineIdx, epIdx ->
+                        switchToExo(pos, spd, headers, url, auto, lineIdx, epIdx)
                     }
                 )
             }
@@ -184,9 +184,20 @@ class MpvPlayerActivity : ComponentActivity() {
     }
 
     /** 把当前 intent 参数 + 真实进度/倍速/请求头/地址传给 ExoPlayer 版，实现无缝切内核 */
-    private fun switchToExo(positionMs: Long, speed: Float, headersJson: String, url: String?, autoFallback: Boolean = false) {
+    private fun switchToExo(
+        positionMs: Long,
+        speed: Float,
+        headersJson: String,
+        url: String?,
+        autoFallback: Boolean = false,
+        lineIndex: Int = intent.getIntExtra("lineIndex", 0),
+        epIndex: Int = intent.getIntExtra("epIndex", 0)
+    ) {
         val i = Intent(this, PlayerActivity::class.java)
         intent.extras?.let { i.putExtras(it) }
+        // mpv 页里切过集/换过线路时，intent.extras 里的还是进入 mpv 时的旧值，必须覆盖成当前真实集数
+        i.putExtra("lineIndex", lineIndex)
+        i.putExtra("epIndex", epIndex)
         i.putExtra("startMs", positionMs)
         if (speed > 0f) i.putExtra("speed", speed)
         if (headersJson.isNotBlank()) i.putExtra("headersJson", headersJson)
@@ -204,7 +215,7 @@ private fun MpvScreen(
     mode: String,
     intent: Intent,
     onFinish: () -> Unit,
-    onSwitchExo: (Long, Float, String, String?, Boolean) -> Unit
+    onSwitchExo: (Long, Float, String, String?, Boolean, Int, Int) -> Unit
 ) {
     val siteKey = intent.getStringExtra("siteKey").orEmpty()
     val vodId = intent.getStringExtra("vodId").orEmpty()
@@ -263,7 +274,7 @@ private fun MpvScreen(
     fun fallbackToExo(pos: Long, spd: Float, hdrs: String, url: String?, autoFallback: Boolean = false) {
         if (exoFellBack) return
         exoFellBack = true
-        onSwitchExo(pos, spd, hdrs, url, autoFallback)
+        onSwitchExo(pos, spd, hdrs, url, autoFallback, lineIndex, epIndex)
     }
     // 字幕轨道（含内封 PGS / VobSub 图形字幕）
     var subTracks by remember { mutableStateOf<List<MpvTrack>>(emptyList()) }

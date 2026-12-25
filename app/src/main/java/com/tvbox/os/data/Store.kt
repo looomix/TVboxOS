@@ -572,10 +572,11 @@ object Store {
         if (!f.exists()) return emptyList()
         return runCatching {
             val arr = JSONArray(f.readText())
-            (0 until arr.length()).map { i ->
-                val o = arr.getJSONObject(i)
+            // 逐条容错：单条脏数据只跳过它自己，不能把整份收藏都吞掉
+            (0 until arr.length()).mapNotNull { i ->
+                val o = arr.optJSONObject(i) ?: return@mapNotNull null
                 LiveChannel(o.optString("name"), o.optString("url"), o.optString("group"), o.optString("logo"), o.optString("tvgId"))
-            }
+            }.filter { it.url.isNotBlank() }
         }.getOrDefault(emptyList())
     }
 

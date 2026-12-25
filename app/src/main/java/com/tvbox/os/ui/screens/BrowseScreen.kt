@@ -152,7 +152,8 @@ fun BrowseScreen(
         if (mem.loaded && list.isNotEmpty()) return@LaunchedEffect
         // 首次进入：分类失败不阻塞列表，列表失败再看缓存兜底
         runCatching { CmsApi.categories(site) }.onSuccess { categories = it }
-        loadFirst("")
+        // 上次加载失败后重回本页时 selected 还是上次选的分类，按它加载，避免高亮分类和列表内容对不上
+        loadFirst(selected.first)
     }
 
     fun switchType(id: String, name: String) {
